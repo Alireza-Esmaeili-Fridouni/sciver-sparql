@@ -1,0 +1,634 @@
+{
+    "title": "An accuracy improving method for advertising click through rate prediction based on enhanced xDeepFM model",
+    "abstract": "Advertising click-through rate (CTR) prediction aims to forecast the probability that a user will click on an advertisement in a given context, thus providing enterprises with decision support for product ranking and ad placement. However, CTR prediction faces challenges such as data sparsity and class imbalance, which adversely affect model training effectiveness. Moreover, most current CTR prediction models fail to fully explore the associations among user history, interests, and target advertisements from multiple perspectives, neglecting important information at different levels. To address these issues, this paper proposes an improved CTR prediction model based on the xDeepFM architecture. By integrating a multi-head attention mechanism, the model can simultaneously focus on different aspects of feature interactions, enhancing its ability to learn intricate patterns without significantly increasing computational complexity. Furthermore, replacing the linear model with a Factorization Machine (FM) model improves the handling of high-dimensional sparse data by flexibly capturing both first-order and second-order feature interactions. Experimental results on the Criteo dataset demonstrate that the proposed model outperforms other state-of-the-art methods, showing significant improvements in both AUC and Logloss metrics. This enhancement facilitates better mining of implicit relationships between features and improves the accuracy of advertising CTR prediction.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "In today’s data-driven and information-rich era, the Internet has become a crucial channel for people to acquire information, communicate, and conduct business activities. With the continuous expansion of online advertising scale and the accumulation of user behavior data, driven by economic development, both academia and industry are increasingly focusing on the field of advertising click-through rate (CTR)Sinclair (2020  ###reference_b1###). CTR prediction Sundaram et al. (2020  ###reference_b2###) has emerged as an important research topic in digital marketing. It involves predicting the likelihood that a user will click on an advertisement after viewing it by analyzing relevant ad features and user behavior data, thereby improving ad click performance Gudipudi et al. (2023  ###reference_b3###). This prediction process is not only significant for advertisers’ decision-making but also optimizes advertising placement strategies Gengler and Reynolds (1995  ###reference_b4###), enhancing the utilization of advertising resources. CTR prediction is commonly used in the online advertising Evans (2009  ###reference_b5###) industry and serves as one of the core bases for ad placement, holding great practical significance. It is also a key indicator used by advertisers to measure advertising effectiveness Wiles and Cornwell (1991  ###reference_b6###). Improving the accuracy of CTR prediction is crucial for maximizing the benefits of advertisers, platform providers, and users Wuisan and Handra (2023  ###reference_b7###). An increase in CTR accuracy can lead to higher revenue for advertisers and platforms and, from the user’s perspective, help enhance user experience and increase user engagement Rong et al. (2019  ###reference_b8###).\nTraditional CTR prediction algorithms have played an important role in the advertising field. Their simplicity and effectiveness offer certain advantages in solving ad placement problems, including but not limited to: Logistic Regression (LR) models advertising features using linear weights, demonstrating flexibility in handling various types of features Hosmer Jr et al. (2013  ###reference_b9###). Gradient Boosting Decision Tree (GBDT) automates feature engineering by exploring entropy-based relationships among features, significantly reducing the complexity of manual feature selection Feng et al. (2018  ###reference_b10###). Factorization Machine (FM), by representing features as combinations of factors, effectively captures interactions between features, making it particularly suitable for scenarios with high data sparsity and showcasing exceptional performance Rendle (2010  ###reference_b11###). The GBDT+LR model combines the feature extraction capability of GBDT with the predictive power of LR, addressing the limitations of standalone models in managing both nonlinear feature interactions and inference efficiency He et al. (2014  ###reference_b12###). Specifically, GBDT generates high-order feature combinations, which are then used as input for LR to make predictions. Multilayer Logistic Regression (MLR) extends the traditional LR with a multilayer structure, thereby enhancing its ability to capture complex nonlinear relationships among features Gai et al. (2017  ###reference_b13###).However, traditional CTR prediction algorithms have weak generalization ability under new data distributions and scenarios, which may lead to performance degradation. For highly correlated features, these algorithms are prone to overfitting, instability, and reduced model interpretability. When dealing with large-scale data, the efficiency and performance of traditional algorithms are limited, and they struggle to effectively capture the associations between ads and user contexts, thereby limiting the model’s comprehensiveness.\nIn recent years, deep learning has achieved remarkable success in fields such as computer vision and natural language processingWiriyathammabhum et al. (2016  ###reference_b14###). Its application in click-through rate (CTR) prediction for advertisements has also gained significant traction, driving improvements in both prediction accuracy and efficiency. Compared to traditional machine learning methodsMahesh (2020  ###reference_b15###), deep learning models exhibit superior feature representation capabilities, enabling the automatic extraction and modeling of complex nonlinear relationships within data. This advantage is particularly critical for capturing user behavior patterns, which makes deep learning-based CTR prediction algorithms stand out with significantly enhanced performance, far surpassing traditional methods.In practical applications, Long Short-Term Memory (LSTM) Hochreiter (1997  ###reference_b16###) networks have been widely utilized for modeling the temporal dependencies of user click behaviors, leveraging their superior sequence data modeling capabilities to improve prediction performance. Convolutional Neural Networks (CNNs)O’Shea (2015  ###reference_b17###), through convolutional operations, extract local patterns and efficiently handle high-dimensional sparse features in advertisements, such as text and images. Feedforward Neural Networks (FNNs)Bebis and Georgiopoulos (1994  ###reference_b18###), which combine the feature interaction capabilities of Factorization Machines (FM) with the nonlinear expressive power of deep networks, achieve efficient transformations from sparse data to dense representations via multi-layer fully connected networks.Building on these foundations, Google’s research team proposed the Wide & Deep modelCheng et al. (2016  ###reference_b19###), which integrates shallow logistic regression and deep neural networks (DNNs) to balance memorization of specific features and generalization capability. Subsequently, Guo et al.Guo et al. (2017  ###reference_b20###) optimized this model by replacing logistic regression with Factorization Machines (FM) and sharing the output of the embedding layer, thereby introducing the DeepFM model. This improvement reduced the complexity of feature engineering and enhanced feature interaction capabilities. However, DeepFM still exhibited limitations in modeling high-order feature interactions.To address these shortcomings, Lian et al.Lian et al. (2018  ###reference_b21###)proposed the xDeepFM model, combining the strengths of DeepFM and Deep & Cross Networks (DCN)Wang et al. (2017  ###reference_b22###). By introducing the Compressed Interaction Network (CIN), xDeepFM explicitly models arbitrary high-order feature interactions, significantly enhancing its ability to capture complex user behavior patterns. These advancements illustrate that the application of deep learning in CTR prediction not only improves model performance but also accelerates the evolution of advertising systems toward intelligent solutions.\nxDeepFM fully leverages the advantages of deep learning. The model adopts a deep and cross network structure to jointly model user behavior and user interest evolution, enabling the model to learn both explicit and implicit high-order feature interactions. In this structure, the cross network is responsible for capturing the interaction relationships between user information, while the deep network is used to mine deep features, thereby greatly improving the accuracy of CTR prediction. However, the linear part of the original xDeepFM model mainly relies on shallow linear feature representations, limiting the model’s ability to model nonlinear relationships Wang et al. (2019  ###reference_b23###) and high-order feature interactions. It overlooks the varying degrees of relevance that different low-order feature interactions have with the prediction target and cannot accurately capture differences and trends in user behavior across different time periods, which hinders high-order feature learning.\nTo address these issues, this paper integrates a multi-head attention mechanism into the CTR prediction model based on the xDeepFM model, allowing the model to enhance interactive learning between features and better capture the correlations and weights among different features. Additionally, the FM model is used to replace the linear model component, extracting first-order features and second-order features formed by pairwise combinations of first-order features, learning interaction factors between features, thereby enabling the model to better handle high-dimensional discrete features and improving its ability to model highly sparse data. The FM model offers considerable flexibility in parameter selection and adjustment for fitting low-order features. Experiments demonstrate that introducing the multi-head attention mechanism and using the FM model to replace the linear model component can enhance the model’s ability to model complex feature relationships and perform better on high-dimensional discrete data, thus improving overall prediction performance.\nThe contributions of this paper are as follows:\n(1) Introduced a multi-head attention mechanism into the xDeepFM model to improve model performance.\n(2) Replaced the original LR model in the xDeepFM model with the FM model.\n(3) Achieved significant improvements in prediction accuracy compared to other similar models.\nThe structure of this paper is arranged as follows: Section 2 introduces the proposed improved CTR prediction model and provides a detailed description of each component; Section 3 presents the experimental results; Section 4 discusses the findings and concludes the paper."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "CTR Prediction Model Based on Improved xDeepFM Model",
+            "text": "Although the deep learning recommendation model xDeepFM, used for CTR prediction as a powerful feature interaction framework, has achieved remarkable results, several issues remain. First, the xDeepFM model uses the LR model to extract first-order features, ignoring the varying importance of different features to the target vector. Second, although xDeepFM considers the FM component when processing feature interactions, further optimization is needed in handling feature sparsity to better capture associations between rare features. Additionally, the modeling of temporal correlations is insufficient, particularly in time-sensitive tasks such as CTR prediction, the model may not accurately capture differences and trends in user behavior across different time periods. Therefore, this paper proposes a CTR prediction model based on an improved xDeepFM model, integrating a multi-head attention mechanism into the xDeepFM model and replacing the linear model component with the FM model to address the aforementioned issues."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Overall Structure of the Model",
+            "text": "This paper presents an advertising click-through rate (CTR) prediction method based on an enhanced xDeepFM model, as illustrated in Figure 1. The proposed model incorporates critical improvements to the original xDeepFM framework. Firstly, it introduces a multi-head attention mechanism to more effectively capture the correlations between users’ historical behavior sequences and the advertisements to be predicted. This enhancement allows for the extraction of users’ latent interests while mitigating the interference of irrelevant historical behaviors on the prediction outcomes. Secondly, the model replaces the original linear component with a Factorization Machine (FM) to better learn low-order feature interactions, thereby enhancing the model’s expressive capability. Specifically, the raw features are one-hot encoded Okada et al. (2019  ###reference_b24###) and then passed through an embedding layer to compress and map the high-dimensional sparse features into low-dimensional dense vectors. Subsequently, by integrating FM, Compressed Interaction Network (CIN), and a deep neural network module augmented with a multi-head attention mechanism, the model is capable of explicitly learning high-order feature interactions. Additionally, through multi-level nonlinear transformations, it intricately and implicitly extracts the underlying relationships among users’ histories, interests, and target advertisements Zhang et al. (2021  ###reference_b25###). Finally, the outputs from each module are normalized using a sigmoid function, and parameters are adjusted through appropriate optimization methods to generate the final CTR prediction results.\n###figure_1###"
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Factorization Machine Model",
+            "text": "To overcome the LR model’s limitation in capturing feature interrelationships, we introduced the Factorization Machine (FM) model, which effectively learns complex feature interactions. By incorporating factorized parameters, FM maps each feature into a low-dimensional latent vector space, enabling the model to automatically learn and model complex feature interactions. This approach not only enhances the model’s efficiency in handling feature interactions but also significantly improves overall predictive performance, overcoming many of the inherent deficiencies of traditional LR models. The formula is as follows:\nStyle:  denotes the predicted output of the model. indicates a bias term;  denotes the weight of the  feature;  denotes the value of the  feature;  denotes the value of the  feature; The dot product of vectors  denotes the similarity of two features in the hidden space."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "Compressed Interaction Network",
+            "text": "Figure 2 illustrates the structural design of the Compressed Interaction Network (CIN). The CIN model draws inspiration from convolutional neural networks in the field of computer vision, specifically adopting explicit methods for interactive feature learning, with a particular emphasis on the fine modeling of high-order feature interactions. Its core mechanism employs a series of sub-networks that utilize convolution operations to effectively capture and process feature crossings of varying levels and magnitudes, thereby significantly enhancing the model’s ability to understand and express complex feature relationships.\nThere are  features, each mapped to a -dimensional embedding vector. These  embedding vectors can be represented in matrix form as . The  hidden layer of the network is denoted as , and the neuron output of the current layer is computed based on the output of the previous layer and the embedding vector, which is computed as:\nStyle:  denotes the output vector of the th row of neurons in the th layer;  denotes the output vector of the neuron in row  in layer ;  denotes the output vector of the th row of neurons in the input layer;  denotes the parameter in row  and column  of the parameter matrix;  represents the multiplication of the corresponding dimension elements between the vectors. Next, the sub-networks are summed up by the sum-pooling operation to generate a summarized feature representation, which is computed as:\nGet a pooling vector . The pooling vectors of the  layers are then concatenated to get .\n###figure_2###"
+        },
+        {
+            "section_id": "2.3.1",
+            "parent_section_id": "2.3",
+            "section_name": "2.3.1 Multi-head Attention Layer",
+            "text": "Inspired by the research of Song et al. Song et al. (2019  ###reference_b26###), we combine the attention mechanism with the xDeepFM model, introducing a preposed multi-head attention layer into its architecture, as shown in Figure 3. This attention mechanism adopts the multi-head attention from the Transformer model Vaswani (2017  ###reference_b27###) and incorporates a residual structure Wang et al. (2022  ###reference_b28###) to ensure that the effective information of the original embedding vectors is retained during feature interactions. By introducing a preposed multi-head attention mechanism, the model can automatically identify relevant features, capture complex interaction patterns, and map single features into multiple different subspaces, thereby constructing high-order features with greater expressive ability. This mechanism optimizes model training effectiveness without significantly increasing training complexity.\nAs a preposed module, the multi-head attention layer can finely analyze the relationships between original features and adaptively capture complex feature interaction patterns. Combined with the residual structure, the input embedding vectors are added to the attention outputs to form residual connections, ensuring that the original information of the input features is retained while capturing complex interactions. This retention mechanism ensures that the model does not lose basic information when learning new features. The outputs after residual connections undergo layer normalization to stabilize the training process and improve the model’s robustness, providing rich and optimized feature inputs for the DNN layer. On this basis, the DNN further extracts and combines features using its powerful expressive ability, generating higher-level feature representations. The calculation mechanism of multi-head attention is as follows:\nIn the multi-head attention mechanism, the input vectors are first linearly transformed to form the Query matrix (Q), Key matrix (K), and Value matrix (V). Then, the dot product of the Query matrix (Q) and the Key matrix (K) is calculated to obtain attention scores. To prevent gradient issues in the subsequent Softmax calculation, the dot product result is appropriately scaled, usually by dividing by the square root of the dimensionality of the key vectors.\nThe scaled dot product computation was transformed into an attention weight distribution using the Softmax function. Subsequently, the attention weights were multiplied with the value matrix (V) to obtain the output of the multiple attention. The computational equation is given below:\n###figure_3###"
+        },
+        {
+            "section_id": "2.3.2",
+            "parent_section_id": "2.3",
+            "section_name": "2.3.2 Fusion Output Layer",
+            "text": "This module fuses the high-order feature interaction components processed by the FM, CIN, and Deep modules integrated with the multi-head attention mechanism. The FM model is used to learn second-order relationships between features; the CIN model further extends feature interactions, focusing on learning higher-order interaction relationships, effectively modeling large-scale high-order feature interactions without adding excessive parameters, thereby enhancing the model’s nonlinear expressive ability. The multi-head attention mechanism allows the model to focus on the importance of features from different attention perspectives, helping it better capture the correlations and importance among different features. By integrating the Deep module with the multi-head attention mechanism, the model can more comprehensively consider feature interactions. Finally, the outputs processed by these modules are combined to produce the final CTR prediction result, thereby improving the model’s expressive ability.\nIn this, a Sigmoid function is used to control the output of the model. On the one hand, the model includes both low-order and high-order feature interactions; on the other hand, the model includes both implicit and explicit feature interactions. The resulting output unit is computed as:\nStyle:  denotes the Sigmoid function. , , and  denote the outputs of the FM model, the CIN model, and the Deep module, respectively.  and  denote the learnable parameters.\nThis fusion improves the predictive power and accuracy of the model by integrating the strengths of different models and synthesizing the information learned from these modules, which can capture the complex interactions between features more efficiently and help to predict the user’s clicking behavior more accurately."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Experimental Dataset",
+            "text": "The dataset used in this paper is the Criteo dataset, a public dataset released by Criteo in 2014 for CTR prediction. The records are sorted by time, containing 45 million samples over 7 days, with 13 continuous features and 26 categorical features. The distribution of data feature types in the dataset is shown in Figure 4.\nThis dataset is large-scale, with a high degree of sparsity, embodying the two main characteristics of massive and sparse data in current internet advertising CTR data. Stratified sampling was used to select samples, and 500,000 samples were used for training to avoid inconsistencies in the overall positive and negative sample ratio with the original data, ensuring that the experimental results are not affected.\n###figure_4###"
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Evaluation Metrics",
+            "text": "CTR prediction is essentially a binary classification problem Deng et al. (2021  ###reference_b29###). To evaluate the model’s effectiveness, this paper uses AUC and Logloss as evaluation metrics.\nAUC measures the ability of the model to rank the prediction results Lobo et al. (2008  ###reference_b30###). Specifically, it is the area under the ROC curve Bradley (1997  ###reference_b31###). In binary classification, AUC measures the re-lationship between the model’s True Positive Rate and False Positive Rate under different thresholds, takes into account the model’s performance under different classification thresholds, and is more robust. The specific calculation formula is as follows:\nStyle: rank denotes the ranking of the sample.  represents the sum of the rankings in the positive category sample;  represents the number of positive category samples and  represents the number of negative category samples.\nLogloss measures the difference between the model’s predicted probabilities and the true labels Bishop (1995  ###reference_b32###). Specifically, it measures how well the model’s predicted probabilities for each category match the actual category labels. It is a common metric used to evaluate the performance of classification models, especially in binary and multicategory classification problems. Logloss is widely used as a metric to evaluate model performance in binary classification tasks. The specific formula is as follows:\nStyle:  indicates the total number of samples in the data set;  denotes the actual category label, which can only take two values, 0 or 1. Where 0 means not clicked and 1 means clicked;  denotes the probability that the sample predicted by the model belongs to category 1."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Analysis of Experimental Results",
+            "text": "In the experiments, the dataset was divided into training and test sets in an 8:2 ratio. Under the same experimental environment, keeping the parameters of the CIN component consistent with those in the xDeepFM model, comparative experiments were conducted on the learning rate and key hyperparameters in the multi-head attention mechanism. The performance of the proposed model was compared through four groups of experiments, discussing the impact of different hyperparameter combinations on the model’s prediction results to obtain the optimal hyperparameter combination. During the experiments, AUC and Logloss were used to evaluate the model’s results."
+        },
+        {
+            "section_id": "3.3.1",
+            "parent_section_id": "3.3",
+            "section_name": "3.3.1 Learning Rate Experiment",
+            "text": "In this experiment, we explored the impact of different learning rates on the model’s prediction results. The model test results are shown in Figure 5. We selected eight different learning rates: 0.5, 0.1, 0.08, 0.06, 0.05, 0.001, 0.005, and 0.0001. Under the same number of training iterations, we compared the model’s performance to evaluate their effectiveness during training. According to the AUC and Logloss results in Figure 5, the model achieved the best prediction performance when the learning rate was 0.05.\n###figure_5###"
+        },
+        {
+            "section_id": "3.3.2",
+            "parent_section_id": "3.3",
+            "section_name": "3.3.2 Embedding Vector Dimension Experiment",
+            "text": "In this experiment, we explored the impact of different embedding vector dimensions on the model’s prediction results. The model test results are shown in Table 1 and Figure 6. Based on the experimental results in Section 3.3.1, we set the learning rate of the model to 0.05. Under the same number of training iterations and learning rate, we adjusted the embedding vector dimensions, conducting experiments with dimensions set to 2, 4, 6, and 8 sequentially, comparing the model’s performance under different embedding dimensions to evaluate the model’s effectiveness during training. According to the trends of AUC and Logloss in Figure 6, as the embedding vector dimension increased from 2 to 8, the AUC value increased, and the Logloss value decreased. When the embedding vector dimension was 8, the AUC value was the highest, and the Logloss value was the lowest. According to Table 1, when the embedding vector dimension was 8, the AUC value was 0.7849, and the Logloss value was 0.4629, indicating optimal prediction performance.\n###figure_6###"
+        },
+        {
+            "section_id": "3.3.3",
+            "parent_section_id": "3.3",
+            "section_name": "3.3.3 Number of Attention Heads Experiment",
+            "text": "In this experiment, we explored the impact of different numbers of attention heads in the multi-head attention mechanism on the model’s prediction results. The model test results are shown in Table 2 and Figure 7. Based on the experimental results in Sections 3.3.1 and 3.3.2, we set the learning rate to 0.05 and the embedding vector dimension to 8. Under the same number of training iterations, we adjusted the number of attention heads, conducting experiments with head counts set to 1, 2, 4, and 8 sequentially. According to the trends of AUC and Logloss in Figure 7, when the number of attention heads was 2, the AUC value was the highest, and the Logloss value was the lowest. Specifically, when the number of attention heads was 2, the AUC value was 0.7850, and the Logloss value was 0.4628, indicating optimal prediction performance.\n###figure_7###"
+        },
+        {
+            "section_id": "3.3.4",
+            "parent_section_id": "3.3",
+            "section_name": "3.3.4 Model Comparison Experiment",
+            "text": "To verify the effectiveness and accuracy of the proposed model on massive and sparse real advertising datasets, we compared our model with DeepFM and xDeepFM under the same experimental environment. In the experiments, the dataset was divided into training and test sets in an 8:2 ratio, and a total of 100 epochs were trained. The batch size was set to 2048 for the training set and 4096 for the test set. To ensure the accuracy of the experimental results, we used the same parameters to train each model: embedding dimension Oh Song et al. (2016  ###reference_b33###) was set to 8, the number of attention heads was set to 2, the hidden layer sizes of the DNN component were set to a two-layer decreasing structure of (256, 128), the optimizer was Adam, the learning rate was 0.05, and the learning scheduler was StepLR.\nThe test results of different models on the same dataset are shown in Table 3 and Figures 2 and 3. From the AUC and Logloss metrics, the proposed model outperformed the other two models. Compared with the xDeepFM model, our model’s AUC value increased by 0.0072, and the Logloss value decreased by 0.0061. This comparison indicates that introducing the multi-head attention mechanism and replacing the linear model component with the FM model are effective strategies.\nAdditionally, we compared our model’s test results with other existing models on the same dataset, and the results are as follows."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Discussion",
+            "text": "In this paper, we present an advertisement click-through rate prediction model based on an improved xDeepFM model, aiming to improve the model performance and thus the accuracy of advertisement click-through rate, which in turn enhances the sustainable utilization of network resources. The effectiveness of the proposed improved model in advertisement click rate prediction is verified through experiments, and the results show that the model outperforms other similar models in two evaluation metrics, AUC and Logloss.\nHowever, our work also has some limitations. First, the actual ad click rate prediction task is affected by a variety of factors, including user behavior, ad content, environmental factors, etc., and the complexity of these factors is beyond the consideration of our model. Second, the actual data may have problems such as noise, missing values or outliers, which may affect the training and prediction effect of the model. In addition, the dis-tribution of actual data changes with time and environment, so the model needs to be constantly updated and adapted to new data distributions and patterns.\nIn future research, we will more fully consider the challenges posed by the com-plexity of actual data to better reflect the complexity and diversity in real-world scenarios. By continuously optimizing the model structure and algorithms, we will improve the model’s ability to fit and generalize complex data. Meanwhile, feature engineering and data preprocessing are also key, requiring in-depth research into methods to deal with issues such as noise, missing values and outliers in order to improve the quality and usability of data. In addition, we will explore techniques such as dynamic model updating and migration learning to adapt to changes in data distribution and patterns. By better understanding and solving the challenges in real data, we will further improve the performance and usefulness of ad click rate prediction models."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "Due to the multi-level, nonlinear, and interactive relationships among features in advertising data, traditional methods often cannot effectively capture these complexities. The xDeepFM network, despite being a powerful feature interaction framework for CTR prediction, cannot effectively extract the correlations among user history, interests, and target advertisements. Its linear component mainly relies on shallow linear feature representations, failing to accurately capture differences and trends in user behavior across different time periods, which is not conducive to high-order feature learning. To improve the accuracy of CTR prediction, this paper proposes a CTR prediction model based on an improved xDeepFM model. We approach this from two perspectives: (1)By incorporating a multi-head attention mechanism into the original xDeepFM network model, the improved DNN component can better handle complex relationships among features. This mechanism computes feature relationships at different time points in a distributed manner and calculates internal attention parameters in different subspaces. It enhances the model’s training effectiveness without increasing its computational complexity.(2)We replace the original linear model component of the xDeepFM model with the FM model, enabling the model to automatically capture first-order features and second-order features generated by pairwise combinations of first-order features. This allows the model to better handle high-dimensional discrete features and improves its ability to model highly sparse data.\nWe selected the Criteo dataset to explore the impact of different learning rates and numbers of attention heads on the experimental results and conducted comparative analyses between our proposed model and two other similar CTR prediction models. Experimental results show that the improved model achieved significant performance improvements compared to the original xDeepFM and DeepFM models on the same dataset, verifying the effectiveness of the proposed method. This enhancement not only increases the model’s expressive capacity but also helps to better uncover the implicit relationships among features, further improving the model’s prediction performance."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S3.T1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.1.1\">Embedding</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.2.1\">AUC</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.3.1\">Logloss</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.1.2.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S3.T1.1.2.1.1\">2</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.2.1.2\">0.7819</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.2.1.3\">0.4658</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.3.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S3.T1.1.3.2.1\">4</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.3.2.2\">0.7836</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.3.2.3\">0.4641</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.4.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S3.T1.1.4.3.1\">6</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.4.3.2\">0.7844</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.4.3.3\">0.4635</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.5.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"S3.T1.1.5.4.1\">8</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.5.4.2\">0.7849</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.5.4.3\">0.4629</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Embedding size performance comparison</figcaption>\n</figure>",
+            "capture": "Table 1: Embedding size performance comparison"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T2.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T2.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S3.T2.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.1.1.1.1.1\">Number of Long Attention Head</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T2.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.1.1.1.2.1\">AUC</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T2.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.1.1.1.3.1\">Logloss</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T2.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S3.T2.1.2.1.1\">1</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.1.2.1.2\">0.7846</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.1.2.1.3\">0.4636</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S3.T2.1.3.2.1\">2</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.1.3.2.2\">0.7850</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.1.3.2.3\">0.4628</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S3.T2.1.4.3.1\">4</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.1.4.3.2\">0.7838</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.1.4.3.3\">0.4643</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S3.T2.1.5.4.1\">8</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.1.5.4.2\">0.7849</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.1.5.4.3\">0.4631</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Performance comparison based on the number of long attention heads</figcaption>\n</figure>",
+            "capture": "Table 2: Performance comparison based on the number of long attention heads"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T3.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T3.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S3.T3.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.1.1.1.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S3.T3.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.1.1.2.1\">Criteo Datasets</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.2.2\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"S3.T3.1.2.2.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T3.1.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.2.2.1\">AUC</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T3.1.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.2.3.1\">Logloss</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T3.1.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S3.T3.1.3.1.1\">DeepFM</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.1.3.1.2\">0.7816</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.1.3.1.3\">0.4665</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S3.T3.1.4.2.1\">xDeepFM</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.4.2.2\">0.7778</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.4.2.3\">0.4689</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S3.T3.1.5.3.1\">SEDAFM</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.5.3.2\">0.7757</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.5.3.3\">0.4731</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.6.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S3.T3.1.6.4.1\">MAME-DFM</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.6.4.2\">0.7791</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.6.4.3\">0.4663</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.7.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S3.T3.1.7.5.1\">DTM</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.7.5.2\">0.7625</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.7.5.3\">0.4488</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.8.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S3.T3.1.8.6.1\">DMCNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.8.6.2\">0.7994</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.1.8.6.3\">0.5419</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.9.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S3.T3.1.9.7.1\">Paper Model</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T3.1.9.7.2\">0.7850</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T3.1.9.7.3\">0.4628</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Performance comparison on Criteo Datasets</figcaption>\n</figure>",
+            "capture": "Table 3: Performance comparison on Criteo Datasets"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.15223v1_figure_1.png",
+            "caption": "Figure 1: Overall architecture of the improved xDeepFM model incorporating the multi-head attention mechanism and FM",
+            "url": "http://arxiv.org/html/2411.15223v1/extracted/6014390/Images/model.jpg"
+        },
+        "2": {
+            "figure_path": "2411.15223v1_figure_2.png",
+            "caption": "Figure 2: The Architecture of CIN",
+            "url": "http://arxiv.org/html/2411.15223v1/extracted/6014390/Images/CIN.png"
+        },
+        "3": {
+            "figure_path": "2411.15223v1_figure_3.png",
+            "caption": "Figure 3: Structural diagram of multi-head attention mechanism",
+            "url": "http://arxiv.org/html/2411.15223v1/extracted/6014390/Images/attention.png"
+        },
+        "4": {
+            "figure_path": "2411.15223v1_figure_4.png",
+            "caption": "Figure 4: Distribution of data feature types",
+            "url": "http://arxiv.org/html/2411.15223v1/extracted/6014390/Images/dataset.png"
+        },
+        "5": {
+            "figure_path": "2411.15223v1_figure_5.png",
+            "caption": "Figure 5: Summary of the impact of different learning rates on the predicted outcomes",
+            "url": "http://arxiv.org/html/2411.15223v1/extracted/6014390/Images/learning.png"
+        },
+        "6": {
+            "figure_path": "2411.15223v1_figure_6.png",
+            "caption": "Figure 6: Effect of different Embedding vector dimensions on the prediction results",
+            "url": "http://arxiv.org/html/2411.15223v1/extracted/6014390/Images/Embedding.png"
+        },
+        "7": {
+            "figure_path": "2411.15223v1_figure_7.png",
+            "caption": "Figure 7: Effect of different attention head counts on predicted outcomes",
+            "url": "http://arxiv.org/html/2411.15223v1/extracted/6014390/Images/HeadNumber.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Cracking under pressure: current trends in the global advertising industry.",
+                "author": "John Sinclair.",
+                "venue": "Media International Australia, 174(1):3–16, 2020.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Power of digital marketing in building brands: A review of social media advertisement.",
+                "author": "Rammohan Sundaram, Dr Rajeev Sharma, and Dr Anurag Shakya.",
+                "venue": "International Journal of Management, 11(4), 2020.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Improving internet advertising using click–through rate prediction.",
+                "author": "Rakesh Gudipudi, Sandra Nguyen, Doina Bein, and Sudarshan Kurwadkar.",
+                "venue": "Applied Human Factors and Ergonomics International, 2023.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Consumer understanding and advertising strategy: analysis and strategic translation of laddering data.",
+                "author": "Charles E Gengler and Thomas J Reynolds.",
+                "venue": "Journal of advertising research, 35(4):19–34, 1995.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "The online advertising industry: Economics, evolution, and privacy.",
+                "author": "David S Evans.",
+                "venue": "Journal of economic perspectives, 23(3):37–60, 2009.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "A review of methods utilized in measuring affect, feelings, and emotion in advertising.",
+                "author": "Judith A Wiles and T Bettina Cornwell.",
+                "venue": "Current Issues and Research in Advertising, 13(1-2):241–275, 1991.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Maximizing online marketing strategy with digital advertising.",
+                "author": "Dewi Surya Wuisan and Tessa Handra.",
+                "venue": "Startupreneur Business Digital (SABDA Journal), 2(1):22–30, 2023.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Platform strategies and user stickiness in the online video industry.",
+                "author": "Ke Rong, Fei Xiao, Xiaoyu Zhang, and Jingjing Wang.",
+                "venue": "Technological Forecasting and Social Change, 143:249–259, 2019.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Applied logistic regression.",
+                "author": "David W Hosmer Jr, Stanley Lemeshow, and Rodney X Sturdivant.",
+                "venue": "John Wiley & Sons, 2013.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Multi-layered gradient boosting decision trees.",
+                "author": "Ji Feng, Yang Yu, and Zhi-Hua Zhou.",
+                "venue": "Advances in neural information processing systems, 31, 2018.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Factorization machines.",
+                "author": "Steffen Rendle.",
+                "venue": "In 2010 IEEE International conference on data mining, pages 995–1000. IEEE, 2010.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Practical lessons from predicting clicks on ads at facebook.",
+                "author": "Xinran He, Junfeng Pan, Ou Jin, Tianbing Xu, Bo Liu, Tao Xu, Yanxin Shi, Antoine Atallah, Ralf Herbrich, Stuart Bowers, et al.",
+                "venue": "In Proceedings of the eighth international workshop on data mining for online advertising, pages 1–9, 2014.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Learning piece-wise linear models from large scale data for ad click prediction.",
+                "author": "Kun Gai, Xiaoqiang Zhu, Han Li, Kai Liu, and Zhe Wang.",
+                "venue": "arXiv preprint arXiv:1704.05194, 2017.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Computer vision and natural language processing: recent approaches in multimedia and robotics.",
+                "author": "Peratham Wiriyathammabhum, Douglas Summers-Stay, Cornelia Fermüller, and Yiannis Aloimonos.",
+                "venue": "ACM Computing Surveys (CSUR), 49(4):1–44, 2016.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Machine learning algorithms-a review.",
+                "author": "Batta Mahesh.",
+                "venue": "International Journal of Science and Research (IJSR).[Internet], 9(1):381–386, 2020.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Long short-term memory.",
+                "author": "S Hochreiter.",
+                "venue": "Neural Computation MIT-Press, 1997.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "An introduction to convolutional neural networks.",
+                "author": "K O’Shea.",
+                "venue": "arXiv preprint arXiv:1511.08458, 2015.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Feed-forward neural networks.",
+                "author": "George Bebis and Michael Georgiopoulos.",
+                "venue": "Ieee Potentials, 13(4):27–31, 1994.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Wide & deep learning for recommender systems.",
+                "author": "Heng-Tze Cheng, Levent Koc, Jeremiah Harmsen, Tal Shaked, Tushar Chandra, Hrishi Aradhye, Glen Anderson, Greg Corrado, Wei Chai, Mustafa Ispir, et al.",
+                "venue": "In Proceedings of the 1st workshop on deep learning for recommender systems, pages 7–10, 2016.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Deepfm: a factorization-machine based neural network for ctr prediction.",
+                "author": "Huifeng Guo, Ruiming Tang, Yunming Ye, Zhenguo Li, and Xiuqiang He.",
+                "venue": "arXiv preprint arXiv:1703.04247, 2017.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "xdeepfm: Combining explicit and implicit feature interactions for recommender systems.",
+                "author": "Jianxun Lian, Xiaohuan Zhou, Fuzheng Zhang, Zhongxia Chen, Xing Xie, and Guangzhong Sun.",
+                "venue": "In Proceedings of the 24th ACM SIGKDD international conference on knowledge discovery & data mining, pages 1754–1763, 2018.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Deep & cross network for ad click predictions.",
+                "author": "Ruoxi Wang, Bin Fu, Gang Fu, and Mingliang Wang.",
+                "venue": "In Proceedings of the ADKDD’17, pages 1–7. 2017.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "A survey on csi-based human behavior recognition in through-the-wall scenario.",
+                "author": "Zhengjie Wang, Kangkang Jiang, Yushan Hou, Zehua Huang, Wenwen Dou, Chengming Zhang, and Yinjing Guo.",
+                "venue": "IEEE Access, 7:78772–78793, 2019.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Efficient partition of integer optimization problems with one-hot encoding.",
+                "author": "Shuntaro Okada, Masayuki Ohzeki, and Shinichiro Taguchi.",
+                "venue": "Scientific reports, 9(1):13036, 2019.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Deep learning for click-through rate estimation.",
+                "author": "Weinan Zhang, Jiarui Qin, Wei Guo, Ruiming Tang, and Xiuqiang He.",
+                "venue": "arXiv preprint arXiv:2104.10584, 2021.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Autoint: Automatic feature interaction learning via self-attentive neural networks.",
+                "author": "Weiping Song, Chence Shi, Zhiping Xiao, Zhijian Duan, Yewen Xu, Ming Zhang, and Jian Tang.",
+                "venue": "In Proceedings of the 28th ACM international conference on information and knowledge management, pages 1161–1170, 2019.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Attention is all you need.",
+                "author": "A Vaswani.",
+                "venue": "Advances in Neural Information Processing Systems, 2017.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "A spatial–temporal depth-wise residual network for crop sub-pixel mapping from modis images.",
+                "author": "Yuxian Wang, Yuan Fang, Wenlong Zhong, Rongming Zhuo, Junhuan Peng, and Linlin Xu.",
+                "venue": "Remote Sensing, 14(21):5605, 2022.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Deeplight: Deep lightweight feature interactions for accelerating ctr predictions in ad serving.",
+                "author": "Wei Deng, Junwei Pan, Tian Zhou, Deguang Kong, Aaron Flores, and Guang Lin.",
+                "venue": "In Proceedings of the 14th ACM international conference on Web search and data mining, pages 922–930, 2021.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Auc: a misleading measure of the performance of predictive distribution models.",
+                "author": "Jorge M Lobo, Alberto Jiménez-Valverde, and Raimundo Real.",
+                "venue": "Global ecology and Biogeography, 17(2):145–151, 2008.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "The use of the area under the roc curve in the evaluation of machine learning algorithms.",
+                "author": "Andrew P Bradley.",
+                "venue": "Pattern recognition, 30(7):1145–1159, 1997.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Neural networks for pattern recognition.",
+                "author": "Christopher M Bishop.",
+                "venue": "Oxford university press, 1995.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Deep metric learning via lifted structured feature embedding.",
+                "author": "Hyun Oh Song, Yu Xiang, Stefanie Jegelka, and Silvio Savarese.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 4004–4012, 2016.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.15223v1",
+    "Chart": [
+        "4",
+        "5",
+        "6",
+        "7"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "2.1": [
+                "This paper presents an advertising click-through rate (CTR) prediction method based on an enhanced xDeepFM model, as illustrated in Figure 1.",
+                "The proposed model incorporates critical improvements to the original xDeepFM framework.",
+                "Firstly, it introduces a multi-head attention mechanism to more effectively capture the correlations between users’ historical behavior sequences and the advertisements to be predicted.",
+                "This enhancement allows for the extraction of users’ latent interests while mitigating the interference of irrelevant historical behaviors on the prediction outcomes.",
+                "Secondly, the model replaces the original linear component with a Factorization Machine (FM) to better learn low-order feature interactions, thereby enhancing the model’s expressive capability.",
+                "Specifically, the raw features are one-hot encoded Okada et al.",
+                "(2019 ) and then passed through an embedding layer to compress and map the high-dimensional sparse features into low-dimensional dense vectors.",
+                "Subsequently, by integrating FM, Compressed Interaction Network (CIN), and a deep neural network module augmented with a multi-head attention mechanism, the model is capable of explicitly learning high-order feature interactions.",
+                "Additionally, through multi-level nonlinear transformations, it intricately and implicitly extracts the underlying relationships among users’ histories, interests, and target advertisements Zhang et al.",
+                "(2021 ).",
+                "Finally, the outputs from each module are normalized using a sigmoid function, and parameters are adjusted through appropriate optimization methods to generate the final CTR prediction results."
+            ]
+        },
+        "2": {
+            "2.3": [
+                "Figure 2 illustrates the structural design of the Compressed Interaction Network (CIN).",
+                "The CIN model draws inspiration from convolutional neural networks in the field of computer vision, specifically adopting explicit methods for interactive feature learning, with a particular emphasis on the fine modeling of high-order feature interactions.",
+                "Its core mechanism employs a series of sub-networks that utilize convolution operations to effectively capture and process feature crossings of varying levels and magnitudes, thereby significantly enhancing the model’s ability to understand and express complex feature relationships.",
+                "There are features, each mapped to a -dimensional embedding vector.",
+                "These embedding vectors can be represented in matrix form as .",
+                "The hidden layer of the network is denoted as , and the neuron output of the current layer is computed based on the output of the previous layer and the embedding vector, which is computed as: Style: denotes the output vector of the th row of neurons in the th layer; denotes the output vector of the neuron in row in layer ; denotes the output vector of the th row of neurons in the input layer; denotes the parameter in row and column of the parameter matrix; represents the multiplication of the corresponding dimension elements between the vectors.",
+                "Next, the sub-networks are summed up by the sum-pooling operation to generate a summarized feature representation, which is computed as: Get a pooling vector .",
+                "The pooling vectors of the layers are then concatenated to get ."
+            ]
+        },
+        "3": {
+            "2.3.1": [
+                "Inspired by the research of Song et al.",
+                "Song et al.",
+                "(2019 ), we combine the attention mechanism with the xDeepFM model, introducing a preposed multi-head attention layer into its architecture, as shown in Figure 3.",
+                "This attention mechanism adopts the multi-head attention from the Transformer model Vaswani (2017 ) and incorporates a residual structure Wang et al.",
+                "(2022 ) to ensure that the effective information of the original embedding vectors is retained during feature interactions.",
+                "By introducing a preposed multi-head attention mechanism, the model can automatically identify relevant features, capture complex interaction patterns, and map single features into multiple different subspaces, thereby constructing high-order features with greater expressive ability.",
+                "This mechanism optimizes model training effectiveness without significantly increasing training complexity.",
+                "As a preposed module, the multi-head attention layer can finely analyze the relationships between original features and adaptively capture complex feature interaction patterns.",
+                "Combined with the residual structure, the input embedding vectors are added to the attention outputs to form residual connections, ensuring that the original information of the input features is retained while capturing complex interactions.",
+                "This retention mechanism ensures that the model does not lose basic information when learning new features.",
+                "The outputs after residual connections undergo layer normalization to stabilize the training process and improve the model’s robustness, providing rich and optimized feature inputs for the DNN layer.",
+                "On this basis, the DNN further extracts and combines features using its powerful expressive ability, generating higher-level feature representations.",
+                "The calculation mechanism of multi-head attention is as follows: In the multi-head attention mechanism, the input vectors are first linearly transformed to form the Query matrix (Q), Key matrix (K), and Value matrix (V).",
+                "Then, the dot product of the Query matrix (Q) and the Key matrix (K) is calculated to obtain attention scores.",
+                "To prevent gradient issues in the subsequent Softmax calculation, the dot product result is appropriately scaled, usually by dividing by the square root of the dimensionality of the key vectors.",
+                "The scaled dot product computation was transformed into an attention weight distribution using the Softmax function.",
+                "Subsequently, the attention weights were multiplied with the value matrix (V) to obtain the output of the multiple attention.",
+                "The computational equation is given below:"
+            ]
+        },
+        "4": {
+            "3.1": [
+                "The dataset used in this paper is the Criteo dataset, a public dataset released by Criteo in 2014 for CTR prediction.",
+                "The records are sorted by time, containing 45 million samples over 7 days, with 13 continuous features and 26 categorical features.",
+                "The distribution of data feature types in the dataset is shown in Figure 4.",
+                "This dataset is large-scale, with a high degree of sparsity, embodying the two main characteristics of massive and sparse data in current internet advertising CTR data.",
+                "Stratified sampling was used to select samples, and 500,000 samples were used for training to avoid inconsistencies in the overall positive and negative sample ratio with the original data, ensuring that the experimental results are not affected."
+            ]
+        },
+        "5": {
+            "3.3.1": [
+                "In this experiment, we explored the impact of different learning rates on the model’s prediction results.",
+                "The model test results are shown in Figure 5.",
+                "We selected eight different learning rates: 0.5, 0.1, 0.08, 0.06, 0.05, 0.001, 0.005, and 0.0001.",
+                "Under the same number of training iterations, we compared the model’s performance to evaluate their effectiveness during training.",
+                "According to the AUC and Logloss results in Figure 5, the model achieved the best prediction performance when the learning rate was 0.05."
+            ]
+        },
+        "6": {
+            "3.3.2": [
+                "In this experiment, we explored the impact of different embedding vector dimensions on the model’s prediction results.",
+                "The model test results are shown in Table 1 and Figure 6.",
+                "Based on the experimental results in Section 3.3.1, we set the learning rate of the model to 0.05.",
+                "Under the same number of training iterations and learning rate, we adjusted the embedding vector dimensions, conducting experiments with dimensions set to 2, 4, 6, and 8 sequentially, comparing the model’s performance under different embedding dimensions to evaluate the model’s effectiveness during training.",
+                "According to the trends of AUC and Logloss in Figure 6, as the embedding vector dimension increased from 2 to 8, the AUC value increased, and the Logloss value decreased.",
+                "When the embedding vector dimension was 8, the AUC value was the highest, and the Logloss value was the lowest.",
+                "According to Table 1, when the embedding vector dimension was 8, the AUC value was 0.7849, and the Logloss value was 0.4629, indicating optimal prediction performance."
+            ]
+        },
+        "7": {
+            "3.3.3": [
+                "In this experiment, we explored the impact of different numbers of attention heads in the multi-head attention mechanism on the model’s prediction results.",
+                "The model test results are shown in Table 2 and Figure 7.",
+                "Based on the experimental results in Sections 3.3.1 and 3.3.2, we set the learning rate to 0.05 and the embedding vector dimension to 8.",
+                "Under the same number of training iterations, we adjusted the number of attention heads, conducting experiments with head counts set to 1, 2, 4, and 8 sequentially.",
+                "According to the trends of AUC and Logloss in Figure 7, when the number of attention heads was 2, the AUC value was the highest, and the Logloss value was the lowest.",
+                "Specifically, when the number of attention heads was 2, the AUC value was 0.7850, and the Logloss value was 0.4628, indicating optimal prediction performance."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "3.3.2": [
+                "In this experiment, we explored the impact of different embedding vector dimensions on the model’s prediction results.",
+                "The model test results are shown in Table 1 and Figure 6.",
+                "Based on the experimental results in Section 3.3.1, we set the learning rate of the model to 0.05.",
+                "Under the same number of training iterations and learning rate, we adjusted the embedding vector dimensions, conducting experiments with dimensions set to 2, 4, 6, and 8 sequentially, comparing the model’s performance under different embedding dimensions to evaluate the model’s effectiveness during training.",
+                "According to the trends of AUC and Logloss in Figure 6, as the embedding vector dimension increased from 2 to 8, the AUC value increased, and the Logloss value decreased.",
+                "When the embedding vector dimension was 8, the AUC value was the highest, and the Logloss value was the lowest.",
+                "According to Table 1, when the embedding vector dimension was 8, the AUC value was 0.7849, and the Logloss value was 0.4629, indicating optimal prediction performance."
+            ]
+        },
+        "2": {
+            "3.3.3": [
+                "In this experiment, we explored the impact of different numbers of attention heads in the multi-head attention mechanism on the model’s prediction results.",
+                "The model test results are shown in Table 2 and Figure 7.",
+                "Based on the experimental results in Sections 3.3.1 and 3.3.2, we set the learning rate to 0.05 and the embedding vector dimension to 8.",
+                "Under the same number of training iterations, we adjusted the number of attention heads, conducting experiments with head counts set to 1, 2, 4, and 8 sequentially.",
+                "According to the trends of AUC and Logloss in Figure 7, when the number of attention heads was 2, the AUC value was the highest, and the Logloss value was the lowest.",
+                "Specifically, when the number of attention heads was 2, the AUC value was 0.7850, and the Logloss value was 0.4628, indicating optimal prediction performance."
+            ]
+        },
+        "3": {
+            "3.3.4": [
+                "To verify the effectiveness and accuracy of the proposed model on massive and sparse real advertising datasets, we compared our model with DeepFM and xDeepFM under the same experimental environment.",
+                "In the experiments, the dataset was divided into training and test sets in an 8:2 ratio, and a total of 100 epochs were trained.",
+                "The batch size was set to 2048 for the training set and 4096 for the test set.",
+                "To ensure the accuracy of the experimental results, we used the same parameters to train each model: embedding dimension Oh Song et al.",
+                "(2016 ) was set to 8, the number of attention heads was set to 2, the hidden layer sizes of the DNN component were set to a two-layer decreasing structure of (256, 128), the optimizer was Adam, the learning rate was 0.05, and the learning scheduler was StepLR.",
+                "The test results of different models on the same dataset are shown in Table 3 and Figures 2 and 3.",
+                "From the AUC and Logloss metrics, the proposed model outperformed the other two models.",
+                "Compared with the xDeepFM model, our model’s AUC value increased by 0.0072, and the Logloss value decreased by 0.0061.",
+                "This comparison indicates that introducing the multi-head attention mechanism and replacing the linear model component with the FM model are effective strategies.",
+                "Additionally, we compared our model’s test results with other existing models on the same dataset, and the results are as follows."
+            ]
+        }
+    },
+    "image_result": {
+        "4": {
+            "3.1": {
+                "related_sentences_ids": [
+                    2
+                ]
+            }
+        },
+        "5": {
+            "3.3.1": {
+                "related_sentences_ids": [
+                    1,
+                    4
+                ]
+            }
+        },
+        "6": {
+            "3.3.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "7": {
+            "3.3.3": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    4,
+                    5
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.3.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "2": {
+            "3.3.3": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "3": {
+            "3.3.4": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        }
+    }
+}

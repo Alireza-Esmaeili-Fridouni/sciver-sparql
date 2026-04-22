@@ -1,0 +1,798 @@
+{
+    "title": "Revisiting the Superficial Alignment Hypothesis",
+    "abstract": "The Superficial Alignment Hypothesis posits that almost all of a language model’s abilities and knowledge are learned during pre-training, while post-training is about giving a model the right style and format. We re-examine these claims by empirically studying the scaling behavior of post-training with increasing finetuning examples and evaluating them using objective task-specific standardized benchmarks.\nThrough experiments with the Llama-3, Mistral, and Llama-2 model families of multiple sizes, we observe that, similar to the pre-training scaling laws, post-training task performance scales as a power law against the number of finetuning examples. This power law relationship holds across a broad array of capabilities, including mathematical reasoning, coding, instruction following, and multihop-reasoning. In addition, for tasks like math and multihop reasoning, we observe that a handful of examples merely align the model stylistically but do not saturate performance on the benchmarks. Model performance is instead correlated with its reasoning ability and it improves significantly with more examples, illustrating the need for holistic evaluation programs leveraging objective benchmarks in addition to measurement of alignment to human preferences. We also observe that language models are not necessarily limited to using knowledge learned during pre-training. With appropriate post-training, a model’s ability to integrate new knowledge greatly improves on downstream tasks like multihop question-answering.\nTaken together, these results shed new light on the Superficial Alignment Hypothesis, suggesting that it is, at best, an over-simplification.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Large Language Models (LLMs) based on the Transformer architecture have achieved state-of-the-art performance on tasks that involve instruction following, problem-solving, and reasoning (Vaswani et al., 2017  ###reference_b26###, Achiam et al., 2023  ###reference_b1###, Dubey et al., 2024  ###reference_b7###). The standard pipeline for building LLMs powered applications involves unsupervised training of a model on a giant corpus of data to gain general language understanding capability, referred to as pre-training (Radford et al., 2019  ###reference_b21###, Brown et al., 2020  ###reference_b4###). The model is further improved using post-training, which involves finetuning it to excel at a particular domain or behave like a helpful chatbot. This process is also referred to as alignment. The predominant way to do this is through Supervised Finetuning (SFT) where the language model is provided with a prompt, and the model is finetuned to respond to the task (Wei et al., 2022  ###reference_b28###). An additional step is Reinforcement Learning through Human Feedback (RLHF) where a model is trained using reinforcement learning to generate human-preferred responses, by being rewarded for good responses and penalized for bad responses (Ouyang et al., 2022  ###reference_b20###).\nTo achieve the post-training goal of responding appropriately to various user queries, LLMs need to develop several task-specific capabilities, like mathematics, reasoning, utilizing knowledge, and tool use. To teach a model these capabilities, model builders collect human-annotated or synthetically generated data and finetune the model to obtain the desired behavior. Since data collection at scale is labor and cost-intensive, it is essential to understand the qualitative and quantitative value of obtaining additional post-training data. Studies like LIMA (Zhou et al., 2024  ###reference_b32###) have hypothesized that post-training alignment is all about learning the style and format of the desired behavior. Specifically, it puts forward the Superficial Alignment Hypothesis, whose claims are:\nC1: A model’s knowledge is learned entirely during pre-training.\nC3: Post-training is largely about style and doesn’t does not teach a model new capabilities.\nC2: A small number of examples can saturate a model’s performance for a given task.\nHowever, the experiments from LIMA and follow-up works (Lin et al., 2023  ###reference_b16###) primarily evaluate chatbot style interaction capabilities - tasks that require mostly cosmetic changes to a model’s response style. It is unclear how these models improve on task-specific reasoning capabilities during post-training. They are also evaluated using a subjective win-rate comparison, over open-ended prompts. This doesn’t provide an objective pattern to analyze model behavior and thus fails to provide useful information about the nature of model performance and dataset size. For researchers and practitioners who finetune LLMs to perform specific tasks, understanding scaling behavior with more data is crucial in aiding data collection and annotation efforts. There is also a need to study if these LLMs are limited to the knowledge acquired during pre-training, or if we can introduce new knowledge and show how to utilize it effectively. So, we design three research questions to better investigate these claims:\nHow does post-training model performance scale with dataset size?\nIs the model significantly improving on task-related capabilities or just learning the response style?\nCan a model integrate new knowledge from beyond the pertaining knowledge cutoff?\nIn the following section, we summarise the key results from the study, followed by sections that detail the experimental setup, results, and conclusions for each of the research questions outlined above."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Key Takeaways",
+            "text": "Post-training performance on a task has a power law relationship of the form\n with the number of post-training samples, similar to scaling laws established for pertaining and inference (Kaplan et al., 2020  ###reference_b14###, Brown et al., 2024  ###reference_b3###), across models of multiple families and sizes. (Section 3  ###reference_###)\nEvaluating alignment models using win-rates as shown in Zhou et al. (2024  ###reference_b32###) could be misleading for reasoning-based tasks. For instance, LLM-based judges can prefer model generations that exhibit a chatbot-style answer for mathematical questions, even though the model might be poor at mathematical abilities as observed on math benchmarks. (Section 3.3  ###reference_###)\nThrough extensive error analysis on tasks like math and multihop reasoning, we see that when a model is finetuned for a task, the improvements in task-specific style and formatting saturate in just 100 examples, as hypothesized by the Superficial Alignment Hypothesis. However, the model’s performance on the task is directly correlated with its improvements in reasoning ability, which improves notably during post-training with more finetuning examples. (Section 4  ###reference_###)\nPost-training a model for reasoning can also help a model integrate knowledge beyond its pre-training knowledge cutoff. Compared to pre-trained models, post-trained models learn and use new knowledge on downstream tasks effectively. (Section 5  ###reference_###)\nThese experiments help frame the Superficial Alignment Hypothesis in a new light. Most importantly, the focus on post-training should not be entirely on stylistic alignment, but also on measuring downstream task metrics. When seen through this lens, we see that after finetuning on a few high-quality examples, LLMs behave in the right style and format, especially when evaluated through subjective techniques like win rate. However, this doesn’t necessarily warrant the conclusion that the model has been aligned for the task. When evaluated for their objective task-specific performance, we see that the models do improve significantly with additional data on many tasks during post-training over their pre-trained counterparts. In addition, these improvements are primarily driven by improvements in reasoning and analytical abilities during post-training. Good post-training is also an effective way for LLMs to learn and integrate new knowledge from beyond their knowledge cut-off."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Post-training Data Scaling",
+            "text": "How does post-training model performance scale with dataset size?\nThe primary implication of the Superficial Alignment Hypothesis is that pre-training is all that matters, and with a rather small set of examples, we can align a model during post-training. However, this is a broad claim that is supported by a limited set of chatbot-style experiments. Post-training a model involves instruction following, problem-solving, and coding, and unlike chatbot-style dialogue whose evaluation is subjective and comparative, these capabilities can be judged using standardized benchmarks. For researchers and model builders who aim to improve performance on such tasks, it is important to understand performance scaling on such benchmarks with increasing fine-tuning data."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Experiment Design",
+            "text": "We look at four tasks (training datasets used are in parenthesis) - mathematical problem solving (GSM8k (Cobbe et al., 2021  ###reference_b5###)), instruction following ((Sun et al., 2024  ###reference_b23###, Conover et al., 2023  ###reference_b6###)), coding (StarCoder Self-Align 111https://huggingface.co/datasets/bigcode/self-oss-instruct-sc2-exec-filter-50k) and multihop question answering (SubQA (Tang et al., 2021  ###reference_b24###)). Starting from the base model and finetuning with increasing dataset size, we observe how performance scales during post-training.\nFor each task, we ran evaluations using a standard framework where available (Gao et al., 2024  ###reference_b8###, Liu et al., 2023  ###reference_b17###, Zhou et al., 2023  ###reference_b33###). More details about the training data are available in Table 1  ###reference_### and additional dataset construction details can be found in Appendix A.3  ###reference_###.\nFor our experiments, we finetune Llama-3, Llama-2 and Mistral model families on these tasks (Dubey et al., 2024  ###reference_b7###, Touvron et al., 2023  ###reference_b25###, Jiang et al., 2023  ###reference_b13###). We chose base models because it is likely that instruct models are already extensively finetuned for these tasks.\nWe first finetuned the smallest (sub-10 Billion parameter) models from these model families, with the dataset splits of 0, 100, 500, 1000, 5000, and 10000 examples until the training dataset was exhausted. To study the effects of model parameter size, we also scale up the models in the Llama-2 and Llama-3 families from 7B to 70B parameters - a 10X increase. Since full-parameter fine-tuning of 70B models on a multi-node GPU cluster is resource-intensive, we limited the number of training runs for the 70B model sizes.\nTo ensure fairness, every model in a model family was trained with the same set of hyperparameters for a given task and dataset size, for 3 epochs over the base model with the default chat template from HuggingFace. More details about the hyperparameters for training and inference can be found in A.5  ###reference_###."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Results",
+            "text": "###figure_1### Figure 1  ###reference_### shows the performance scaling with increasing post-training data for the smallest, sub-10 Billion parameter models, with the power-law fit line. Task accuracy  closely follows a power-law of the form  with the number of finetuning examples , for all the models on all the tasks. This power-law relationship is in line with several other empirical scaling laws of LLMs with data size during pre-training, quantization, and inference (Kaplan et al., 2020  ###reference_b14###, Michaud et al., 2024  ###reference_b18###, Brown et al., 2024  ###reference_b3###). The coefficients for the power law curves are in Appendix A.6  ###reference_###.\nIn addition, model improvement curves do not cross each other. Better base models for a task are consistently better during post-training as well. This is in line with other works that relate pertaining performance with downstream task performance (Zhang et al., 2024a  ###reference_b29###). Performance scaling with data is also more consistent and predictable on reasoning-centric tasks like Math, Multihop QnA, and Coding, as opposed to subjective tasks like Instruction Following.\nWe also perform additional ablations on scaling curves with different dataset quality for Instruction Following in Appendix A.3.3  ###reference_.SSS3###, and evaluations on the GSM1k benchmark (Zhang et al., 2024b  ###reference_b30###) for math to check for dataset contamination, in Appendix A.1  ###reference_###.\n###figure_2### Figure 2  ###reference_### shows results for model scaling. All models of the family follow the same power law distribution. As expected, larger models consistently outperform smaller models for the same training data. However, the improvement is not always just an upward parallel shift. The performance of larger models curves upwards with more training datasets, indicating an increasing rate of improvements with additional data. The coefficients for the power law curves are in Appendix A.6  ###reference_###.\nPutting these results together, we see that larger and better base models scale even better during post-training. This highlights the role of pre-training in preparing a model to learn better during post-training."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "General Purpose Alignment vs Task Specific Finetuning",
+            "text": "The LIMA paper also introduced the LIMA dataset, a collection of 1,000 carefully curated prompts that was intended to align a pre-trained model to be on par with state-of-the-art post-trained models. It is based on the hypothesis that the model has inherently learned most of its capabilities during pre-training and thus, the model just needs to adopt a stylistic format to answer questions.\nIn this section, we finetune the Llama-3 8b model with the LIMA dataset, using the same training setup as the rest of the datasets. We call this model LIMA-1k. We also finetune a pre-trained model with 1,000 examples specific to a task - GSM8k for math and SubQA for multihop reasoning. This ensures that the LIMA and task-specific models are trained with a similar data “budget”. We call models finetuned with task-specific datasets Task-1k. We then evaluate the performance of the chat-bot style aligned LIMA-1k against task-specific fine-tuned Task-1k model on the task-specific benchmarks.\nFrom the results in Table 2  ###reference_###, we observe the marked difference that domain-specific data and post-training make against just chat-bot style alignment. For the same number of examples, domain-specific post-training greatly outperforms general-purpose chatbot style alignment.\nIn addition, since several works, including LIMA, report win-rate against other models as a performance metric, we also calculate the win-rate of the responses from LIMA-1k and Task-1k models on the GSM8k and SubQA test set prompts. We use the same prompt from LIMA to judge wins between responses and use GPT-4o (OpenAI, 2024  ###reference_b19###) to predict wins. As seen in Table 2  ###reference_###, the win-rate metric is an unreliable indicator of a model’s accuracy on a specific task. For instance, for the GSM8k Math task, Even though the LIMA-1k model generates a significant number of incorrect responses, it gets a higher win-rate than the task-specific fine-tuned model. This highlights the need for task-specific objective evaluations in addition to comparative win-rate metrics in foundation model evaluation programs."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Learning Reasoning and Style",
+            "text": "Is the model significantly improving on task-related capabilities or just learning the response style?\nIn this section, we investigate what is driving the improvements in these tasks with more data, specifically aiming to delineate improvements in style/formatting versus improvements in reasoning. We do this by evaluating the generations of models with different finetuning levels."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experiment Design",
+            "text": "We evaluate finetuned model generations over math (GSM8k dataset) and multihop QnA (SubQA dataset). We took the Llama-3 8b base model as well as fine-tuned models using 100, 1000, and full training splits of the two datasets.\nBoth GSM8k and SubQA responses use the Socratic Method of generating subquestions to arrive at the final answer. So, the model is finetuned to follow this specific style of generating a subquestion-answer reasoning chain, a delimiter, followed by the final answer. Examples of expected model response styles and formats are in Appendix A.3.1  ###reference_.SSS1### and A.3.2  ###reference_.SSS2###.\nWe then collect all the incorrect responses from these models on the test split and annotated them using GPT-4o (OpenAI, 2024  ###reference_b19###). If the responses fail to stick to the previously specified format, it is annotated as Incorrect Formatting. If the responses contain an error in their subquestion-answer reasoning steps, we annotate it as Incorrect Reasoning. For math, we also check for Incorrect Arithmetic Calculations, since they are a major source of model errors. Each error category was evaluated independently for a response, using a tailored prompt. So, an error response can belong to multiple categories. More details about the prompt used for this categorization are in Appendix A.4  ###reference_###."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Results",
+            "text": "###figure_3### From Figure 3  ###reference_### we see that the models get better at style and format errors with just 100 examples. If one just takes a passing look at the responses from this model, they could incorrectly conclude that the model is “aligned” to answer math or multi-hop questions. However, all of these responses are still incorrect for the task for which we fine-tune the model.\nModels continue to get better at reasoning and question understanding with more examples. The total number of mistakes a model makes highly correlates with reasoning errors ( value of 0.98 for math and 0.99 for multihop QnA on Llama-3 8B) as opposed to total mistakes and formatting errors ( value of 0.93 for math and 0.83 for multihop QnA). It also signifies that a model’s capabilities are not entirely learned during pre-training, because models can significantly improve their reasoning, or learn to apply it effectively, during post-training. This leads us to the idea that the superficial alignment hypothesis could be limited in scope to improvements on style-and-formatting alignment tasks. It doesn’t accurately characterize the improvements in capabilities that post-training is more effective at."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Learning New Knowledge",
+            "text": "Can a model integrate new knowledge from beyond the pertaining knowledge cutoff?\nIn this section, we examine how post-training can help LLMs learn new knowledge after the pre-taining knowledge cutoff, and more importantly, use it correctly on downstream tasks."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Experiment Design",
+            "text": "We first created Facts100, a hand-curated dataset of 100 news events that occurred after March 2023, the knowledge cutoff of the Llama-3-8b base model. The news events are from across the world and cover domains such as entertainment, sports, business, politics and science. We then created two questions for each event, as shown in example 4  ###reference_###:\nDirect Question: A single-hop direct question related to the news event and its entity.\nMultihop Question: A multistep reasoning style question that first requires recalling what happened in the event in the first step and using it to answer in the second step. This checks if the model learns how to use the learned knowledge in the right way\n###figure_4### To finetune and evaluate models on this task, we adopt the same task setting as the multihop QnA from the previous section. We evaluated the Llama-3 8B pre-trained model, as well as a multihop reasoning post-trained model. The post-trained model was finetuned on SubQARecall, a modification of the multihop reasoning QnA dataset SubQA from the previous section, augmented to recall the relevant event first before answering the question (more details in Appendix A.3.2  ###reference_.SSS2###. This post-training is meant to impart reasoning ability to the model while maintaining the same knowledge cutoff, since the SubQA dataset doesn’t contain any new information after the cutoff.\n222We didn’t finetune the Llama-3 8B instruct model on the new facts because it performed poorly. This is because it is strongly aligned to refuse to answer questions beyond its finetuning cutoff data. Attempts to get the model to overcome this behavior through finetuning (ex: increasing learning rate) led to behavior degradation. Although unlearning methods can help undo this behavior, it is out of the scope of this study. As seen in Table 3  ###reference_###, both the models perform poorly on the Facts100 questions, since they have almost no knowledge of most of the new events that are crucial to answer these questions."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Introducing new knowledge",
+            "text": "There are two primary ways to introduce new knowledge to a model - finetuning on the new events or during inference as part of the prompt. The latter is a simplified Retrieval Augmented Generation (RAG) setup Lewis et al. (2020  ###reference_b15###). We investigate the role of post-training in both of these cases.\nEvent SFT: To train the model to learn this new information, we finetune a model on the Direct Question as the prompt and the Event + Answer as the response. The format is the same as the SubQARecall to keep the data in-distribution.\nEvent RAG-Oracle: In this method, we simulate a RAG setup in which knowledge is added in the prompt during inference instead of training on it. To isolate the errors introduced by the retriever component of RAG, we directly add the corresponding event in the prompt, emulating a perfect retriever i.e. an Oracle.\nAs seen in Table 4  ###reference_###, models post-trained for reasoning are significantly better at learning new knowledge (Direct Question) as well as integrating the new knowledge (Multihop Reasoning Question). However, SFT or RAG on the pre-trained model fails to show the same improvement on the harder multi-hop questions. Note that this answer is just one hop from the answer to the direct question but requires it to reason through the steps. This shows that the model can’t correctly use this new information in the right way on reasoning tasks.\nHowever, if the model is first post-trained to do reasoning, it gets better at absorbing new information and using it in multihop reasoning tasks. This post-training was done on data from before the knowledge cutoff. Such post-training led to a marked difference in both SFT and RAG-based methods for introducing new knowledge.\nSeveral studies have shown that LLMs hallucinate when introduced to new knowledge. Since all of the models in our experiments are finetuned to recall the event first and generate the answer based on it, we can easily check for hallucination in the recalled event. We also analyze the subsequent reasoning chain for reasoning errors. Both of these are done using GPT-4o and the prompt used is shown in the Appendix A.3.4  ###reference_.SSS4###.\n###figure_5### From Figure 5  ###reference_###, we see that hallucinations about the event are a major factor in erroneous model responses. Even after introducing new knowledge, base models hallucinate significantly. This is in line with other works that demonstrate that finetuning models with new knowledge can lead to hallucinations (Gekhman et al., 2024  ###reference_b9###).\nHowever, models post-trained for reasoning make a marked improvement in both hallucination and reasoning errors. Although hallucination is not completely mitigated, the true value of finetuning is in preparing the model to reason with the new knowledge it receives. In addition, RAG-based methods are better than SFT for introducing new knowledge because the relevant information being in the context is a lot more useful. We also do a variety of ablation studies to compare against continual pre-training and LIMA-based finetuning, which are detailed in the Appendix A.2  ###reference_###."
+        },
+        {
+            "section_id": "5.2.1",
+            "parent_section_id": "5.2",
+            "section_name": "5.2.1 Results",
+            "text": "As seen in Table 4  ###reference_###  ###reference_###, models post-trained for reasoning are significantly better at learning new knowledge (Direct Question) as well as integrating the new knowledge (Multihop Reasoning Question). However, SFT or RAG on the pre-trained model fails to show the same improvement on the harder multi-hop questions. Note that this answer is just one hop from the answer to the direct question but requires it to reason through the steps. This shows that the model can’t correctly use this new information in the right way on reasoning tasks.\nHowever, if the model is first post-trained to do reasoning, it gets better at absorbing new information and using it in multihop reasoning tasks. This post-training was done on data from before the knowledge cutoff. Such post-training led to a marked difference in both SFT and RAG-based methods for introducing new knowledge.\nSeveral studies have shown that LLMs hallucinate when introduced to new knowledge. Since all of the models in our experiments are finetuned to recall the event first and generate the answer based on it, we can easily check for hallucination in the recalled event. We also analyze the subsequent reasoning chain for reasoning errors. Both of these are done using GPT-4o and the prompt used is shown in the Appendix A.3.4  ###reference_.SSS4###  ###reference_.SSS4###.\n###figure_6### From Figure 5  ###reference_###  ###reference_###, we see that hallucinations about the event are a major factor in erroneous model responses. Even after introducing new knowledge, base models hallucinate significantly. This is in line with other works that demonstrate that finetuning models with new knowledge can lead to hallucinations (Gekhman et al., 2024  ###reference_b9###  ###reference_b9###).\nHowever, models post-trained for reasoning make a marked improvement in both hallucination and reasoning errors. Although hallucination is not completely mitigated, the true value of finetuning is in preparing the model to reason with the new knowledge it receives. In addition, RAG-based methods are better than SFT for introducing new knowledge because the relevant information being in the context is a lot more useful. We also do a variety of ablation studies to compare against continual pre-training and LIMA-based finetuning, which are detailed in the Appendix A.2  ###reference_###  ###reference_###."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": "Language Model Alignment: LLMs are first pretrained to gain general language understanding and world modeling, which is then followed by an alignment phase that involves SFT and RLHF to appropriately respond to user’s prompts (Ouyang et al., 2022  ###reference_b20###, Wei et al., 2021  ###reference_b27###, Dubey et al., 2024  ###reference_b7###). Several recent works laid out their hypothesis on whether alignment is more about learning style and might not even be necessary because of In-Context Learning (Zhou et al., 2024  ###reference_b32###, Lin et al., 2023  ###reference_b16###). More recent works by Zhao et al. (2024  ###reference_b31###) show that instruction tuning on better base models can outperform In Context Learning.\nScaling Laws: Several works like Hoffmann et al. (2022  ###reference_b11###), Kaplan et al. (2020  ###reference_b14###), Bahri et al. (2024  ###reference_b2###), Michaud et al. (2024  ###reference_b18###) have studied and developed scaling laws for LLM Pretraining in terms of the dataset token count and the model parameter count against the cross-entropy loss. However, Schaeffer et al. (2024  ###reference_b22###) show that it is hard to predict scaling laws for downstream task performance because of constraints in the action space. Isik et al. (2024  ###reference_b12###), Hernandez et al. (2021  ###reference_b10###) derive scaling laws for finetuning as a function of pretraining data and transfer learning respectively, and not post-training or instruction following. However, researchers and model builders improve model performance by collecting individual prompt-response examples rather than collective dataset tokens (Dubey et al., 2024  ###reference_b7###)."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Conclusions and Future Work",
+            "text": "Conclusions: LLM post-training is a complex endeavor that involves improvements to instruction following, stylistic formatting, reasoning abilities, and general alignment to human preferences. LLMs can imitate the required style with “superficial” finetuning using a handful of examples, leading to the Superficial Alignment Hypothesis. However, a solely stylistic evaluation fails to characterize the many aspects of reasoning and task-specific capabilities that are key goals of finetuning. In fact, task-specific skills & reasoning significantly improve after post-training with more examples compared to the pre-trained model. These improvements closely follow a power law in our experiments with the number of finetuning examples across multiple model families and sizes. We also see that these improvements are driven by the model’s reasoning ability during generation, and are not limited to the model’s alignment to formatting or style. In addition, we see that the win rate against other models can be a misleading metric to measure tasks that require complex reasoning, signaling the need for holistic evaluation programs leveraging standardized, objective benchmarks, in addition to measurement of alignment to human preferences.\nWe also observe that good post-training can help LLMs overcome problems associated with knowledge cutoff, by enabling them to better utilize knowledge from beyond the pre-training corpus either via further finetuning or RAG. These results put together highlight the qualitative and quantitative characteristics of post-training, and the role of data scaling in this.\nLimitations and future work: In this work we showed the performance improvement of a model on a task when it is finetuned with increasing task-specific data. However, frontier LLMs are trained to excel at multiple tasks, and we don’t thoroughly understand how finetuning for one task or domain affects the performance on others. A big open question would be investigating how to take advantage of this scaling behavior while preventing model degradation on existing capabilities. Similarly, we showed how models can learn new knowledge beyond their pre-training data cutoff, but the issue of hallucination isn’t solved. Further research in effectively introducing new knowledge, like continual learning methods during post-training can shed light on this.\nIn this work, we also limited the scope to supervised finetuning, on tasks that involve text generation. However, the implications from this opens up several interesting directions to explore further. Most notably, LLM post-training involves RLHF after supervised finetuning, and it would be interesting to see how RLHF can contribute to these improvements and how it scales with more data."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "Acknowledgements",
+            "text": "We would like to thank Hugh Zhang for their helpful reviews and feedback over the course of this project."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Appendix",
+            "text": "###figure_7### Since there is a risk that the model might be contaminated with the GSM8k test set during pre-training, we cross-verified the GSM8k-trained Llama-3-8b models with the GSM1k private leaderboard. We observe a similar scaling trend on the new benchmark as well.\nWe also try various ways of introducing new knowledge into the model.\nContinued Pretraining: The base/posttrained model is first fine-tuned directly on the new events for 3 epochs with the same batch size. The idea is to continue pertaining on the new knowledge corpus.\nLIMA: We also tried fine-tuning the base model with the LIMA dataset first to make it a general purpose Question-Answering model and provide the required new event as part of the prompt during evaluation, through RAG.\nFrom table 5  ###reference_###, we see that continuing pretraining with new knowledge on the base model or LIMA-style fine-tuning is not effective at introducing new knowledge.\nNote that although SFT + RAG models have a perfect score on Direct Question, it is because the SFT models are finetuned on Direct Question-Answer in the first place and is thus, a result of memorization.\nGSM8k error analysis prompts. The placeholders inside {} are replaced by the actual question, correct answer, and the model response.\nSubQA Error Analysis prompt:\nNo PeFT methods were used, and the learning rate was set to 1e-5 with cosine decay to 0. We found that batch size has a big effect on model performance for smaller dataset sizes. The final batch sizes we used are in table 6  ###reference_###\nThe evaluation was also done in a 0-shot setting to isolate improvements gained from adding few-shot examples. Sampling was done with a temperature 0f 0.4, top-p value of 0.95, and a repetition penalty of 1.1.\nCoefficients for the power law curves of the form  are in Figure 1  ###reference_### are in Table 7  ###reference_###.\nCoefficients for the power law curves in Figure 2  ###reference_### are in Table 8  ###reference_###."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S3.T1.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.2.1.1.1.1\">Task</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S3.T1.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.2.1.1.2.1\">Test Benchmark</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S3.T1.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.2.1.1.3.1\">Train Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.2.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.2.1.1.4.1\"># train examples</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.2.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_tt\" id=\"S3.T1.2.2.1.1\">Math</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S3.T1.2.2.1.2\">GSM8k Test</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S3.T1.2.2.1.3\">GSM8k Train</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S3.T1.2.2.1.4\">7,500</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.2.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S3.T1.2.3.2.1\">Multihop QnA</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.2.3.2.2\">SubQA Test</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.2.3.2.3\">SubQA Train</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.2.3.2.4\">2,700</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.2.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S3.T1.2.4.3.1\">Coding</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.2.4.3.2\">HumanEval+</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.2.4.3.3\">StarCoder Self-Align Train</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.2.4.3.4\">10,000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.2.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S3.T1.2.5.4.1\">Instruction Following</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.2.5.4.2\">IFEval</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.2.5.4.3\">Conifer Hard Messages</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.2.5.4.4\">5,000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.2.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T1.2.6.5.1\">Instruction Following</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T1.2.6.5.2\">IFEval</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T1.2.6.5.3\">Dolly15k</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S3.T1.2.6.5.4\">15,000</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T1.3.1.1\" style=\"font-size:90%;\">Table 1</span>: </span><span class=\"ltx_text\" id=\"S3.T1.4.2\" style=\"font-size:90%;\">Experiment training and test benchmark details</span></figcaption>\n</figure>",
+            "capture": "Table 1: Experiment training and test benchmark details"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T2.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T2.2.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S3.T2.2.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S3.T2.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.1.1.2.1\">Task Accuracy</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"3\" id=\"S3.T2.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.1.1.3.1\">Win Rate</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.2.2\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r\" id=\"S3.T2.2.2.2.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T2.2.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.2.2.2.1\">LIMA-1k</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T2.2.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.2.2.3.1\">Task-1k</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T2.2.2.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.2.2.4.1\">LIMA-1k</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T2.2.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.2.2.5.1\">Task-1k</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T2.2.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.2.2.6.1\">Neither</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T2.2.3.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S3.T2.2.3.1.1\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.3.1.1.1\">Math</span> (GSM8k Test)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.2.3.1.2\">14.7%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.3.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.3.1.3.1\">46.5%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.2.3.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.3.1.4.1\">84.4%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.2.3.1.5\">0.24%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.2.3.1.6\">14.2%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.4.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r\" id=\"S3.T2.2.4.2.1\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.4.2.1.1\">Multihop QnA</span> (SubQA Test)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.2.4.2.2\">21%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S3.T2.2.4.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.4.2.3.1\">36%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.2.4.2.4\">20%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.2.4.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.4.2.5.1\">57%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.2.4.2.6\">23%</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T2.3.1.1\" style=\"font-size:90%;\">Table 2</span>: </span><span class=\"ltx_text\" id=\"S3.T2.4.2\" style=\"font-size:90%;\">Comparision of task-specific finetuning v/s LIMA style stylistic alignment.</span></figcaption>\n</figure>",
+            "capture": "Table 2: Comparision of task-specific finetuning v/s LIMA style stylistic alignment."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T3.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T3.2.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T3.2.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.1.1.2.1\">Direct Qn</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.1.1.3.1\">Multihop Qn</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.1.1\">Base Model</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.1.2\">8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.1.3\">12</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S5.T3.2.3.2.1\">Post-trained Model</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.2.3.2.2\">32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.2.3.2.3\">27</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T3.3.1.1\" style=\"font-size:90%;\">Table 3</span>: </span><span class=\"ltx_text\" id=\"S5.T3.4.2\" style=\"font-size:90%;\">Accuracy of the models on the Facts100 dataset before introducing new knowledge.</span></figcaption>\n</figure>",
+            "capture": "Table 3: Accuracy of the models on the Facts100 dataset before introducing new knowledge."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T4.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T4.2.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S5.T4.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.1.2.1\">Event SFT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S5.T4.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.1.3.1\">Event RAG-Oracle</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.2.2\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r\" id=\"S5.T4.2.2.2.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T4.2.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.2.2.2.1\">Direct Qn</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S5.T4.2.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.2.2.3.1\">Multihop Qn</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T4.2.2.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.2.2.4.1\">Direct Qn</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T4.2.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.2.2.5.1\">Multihop Qn</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T4.2.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T4.2.3.1.1\">Base Model</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.2.3.1.2\">65</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.2.3.1.3\">37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.2.3.1.4\">49</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.2.3.1.5\">34</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S5.T4.2.4.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.4.2.1.1\">Post-trained Model</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.2.4.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.4.2.2.1\">81</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S5.T4.2.4.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.4.2.3.1\">55</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.2.4.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.4.2.4.1\">86</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.2.4.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.4.2.5.1\">71</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T4.3.1.1\" style=\"font-size:90%;\">Table 4</span>: </span><span class=\"ltx_text\" id=\"S5.T4.4.2\" style=\"font-size:90%;\">Accuracy of the models on the Facst100 dataset with new knowledge, introduced through Event SFT and RAG-Oracle.</span></figcaption>\n</figure>",
+            "capture": "Table 4: Accuracy of the models on the Facst100 dataset with new knowledge, introduced through Event SFT and RAG-Oracle."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T5\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T5.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A1.T5.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"A1.T5.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T5.2.1.1.1.1\">Method</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T5.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T5.2.1.1.2.1\">Direct Qn</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T5.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T5.2.1.1.3.1\">Multihop Qn</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T5.2.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T5.2.2.1.1\">Base Model + Continued Pretraining</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T5.2.2.1.2\">35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T5.2.2.1.3\">16</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.2.3.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T5.2.3.2.1\">Base Model + LIMA + RAG</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T5.2.3.2.2\">58</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T5.2.3.2.3\">48</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.2.4.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T5.2.4.3.1\">Base Model + SFT + RAG</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T5.2.4.3.2\">100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T5.2.4.3.3\">51</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.2.5.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T5.2.5.4.1\">Posttrained Model w/ Continued Pretraining</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T5.2.5.4.2\">34</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T5.2.5.4.3\">39</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.2.6.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r\" id=\"A1.T5.2.6.5.1\">Posttrained Model w/ SFT + RAG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T5.2.6.5.2\">100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T5.2.6.5.3\">71</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A1.T5.3.1.1\" style=\"font-size:90%;\">Table 5</span>: </span><span class=\"ltx_text\" id=\"A1.T5.4.2\" style=\"font-size:90%;\">Ablation study of different ways to introduce new knowledge.</span></figcaption>\n</figure>",
+            "capture": "Table 5: Ablation study of different ways to introduce new knowledge."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T6\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T6.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A1.T6.2.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"A1.T6.2.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"A1.T6.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T6.2.1.1.2.1\">8b &amp; 13b models</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T6.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T6.2.1.1.3.1\">70b models</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T6.2.2.1\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T6.2.2.1.1\">0 - 100</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T6.2.2.1.2\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T6.2.2.1.3\">16</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T6.2.3.2\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_row ltx_border_r\" id=\"A1.T6.2.3.2.1\">101 - 1000</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T6.2.3.2.2\">8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T6.2.3.2.3\">32</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T6.2.4.3\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"A1.T6.2.4.3.1\">1001+</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"A1.T6.2.4.3.2\">16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T6.2.4.3.3\">128</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A1.T6.3.1.1\" style=\"font-size:90%;\">Table 6</span>: </span><span class=\"ltx_text\" id=\"A1.T6.4.2\" style=\"font-size:90%;\">Batch sizes used.</span></figcaption>\n</figure>",
+            "capture": "Table 6: Batch sizes used."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T7\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T7.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A1.T7.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T7.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.2.1.1.1.1\">Task</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"A1.T7.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.2.1.1.2.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"A1.T7.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.2.1.1.3.1\">a</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T7.2.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.2.1.1.4.1\">b</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T7.2.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T7.2.2.1.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T7.2.2.1.1.1\">Math</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.2.1.2\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.2.1.3\">19.47</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.2.2.1.4\">7.66</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.3.2.1\">mistral-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.3.2.2\">8.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.3.2.3\">4.97</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.4.3.1\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.4.3.2\">4.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.4.3.3\">5.47</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T7.2.5.4.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T7.2.5.4.1.1\">Multihop QnA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.5.4.2\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.5.4.3\">11.54</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.2.5.4.4\">7.77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.6.5.1\">mistral-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.6.5.2\">5.40</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.6.5.3\">7.75</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.7.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.7.6.1\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.7.6.2\">8.27</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.7.6.3\">9.39</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T7.2.8.7.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T7.2.8.7.1.1\">Coding</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.8.7.2\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.8.7.3\">27.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.2.8.7.4\">23.43</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.9.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.9.8.1\">mistral-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.9.8.2\">17.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.9.8.3\">17.47</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.10.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.10.9.1\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.10.9.2\">3.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.10.9.3\">7.11</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.11.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T7.2.11.10.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T7.2.11.10.1.1\">IF-Conifer</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.11.10.2\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.11.10.3\">31.06</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.2.11.10.4\">11.90</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.12.11\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.12.11.1\">mistral-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.12.11.2\">21.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.12.11.3\">9.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.13.12\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.13.12.1\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.13.12.2\">17.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.13.12.3\">10.00</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.14.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"A1.T7.2.14.13.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T7.2.14.13.1.1\">IF-Dolly</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.14.13.2\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T7.2.14.13.3\">30.94</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.2.14.13.4\">21.12</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.15.14\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.15.14.1\">mistral-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T7.2.15.14.2\">23.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.2.15.14.3\">15.15</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.2.16.15\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A1.T7.2.16.15.1\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A1.T7.2.16.15.2\">17.04</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A1.T7.2.16.15.3\">14.54</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A1.T7.3.1.1\" style=\"font-size:90%;\">Table 7</span>: </span><span class=\"ltx_text\" id=\"A1.T7.4.2\" style=\"font-size:90%;\">Dataset scaling power law coefficients</span></figcaption>\n</figure>",
+            "capture": "Table 7: Dataset scaling power law coefficients"
+        },
+        "8": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T8\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T8.2\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T8.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.1.1.1\">Model Family</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.1.1.2\">Task</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.1.1.3\">Model</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.1.1.4\">a</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T8.2.1.1.5\">b</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.2.2.1\" rowspan=\"6\"><span class=\"ltx_text\" id=\"A1.T8.2.2.2.1.1\">llama-3</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.2.2.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"A1.T8.2.2.2.2.1\">Math</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.2.2.3\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.2.2.4\">18.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T8.2.2.2.5\">7.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.3.3.1\">llama-3-70b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.3.3.2\">32.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.3.3.3\">9.07</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.4.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.4.4.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"A1.T8.2.4.4.1.1\">Multihop QnA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.4.4.2\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.4.4.3\">10.81</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T8.2.4.4.4\">6.91</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.5.5.1\">llama-3-70b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.5.5.2\">23.58</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.5.5.3\">8.37</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.6.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.6.6.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"A1.T8.2.6.6.1.1\">IF-Conifer</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.6.6.2\">llama-3-8b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.6.6.3\">33.35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T8.2.6.6.4\">13.52</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.7.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.7.7.1\">llama-3-70b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.7.7.2\">37.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.7.7.3\">11.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.8.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"A1.T8.2.8.8.1\" rowspan=\"9\"><span class=\"ltx_text\" id=\"A1.T8.2.8.8.1.1\">llama-2</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.8.8.2\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T8.2.8.8.2.1\">Math</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.8.8.3\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.8.8.4\">4.92</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T8.2.8.8.5\">6.11</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.9.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.9.9.1\">llama-2-13b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.9.9.2\">10.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.9.9.3\">7.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.10.10\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.10.10.1\">llama-2-70b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.10.10.2\">22.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.10.10.3\">6.91</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.11.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A1.T8.2.11.11.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T8.2.11.11.1.1\">Multihop QnA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.11.11.2\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.11.11.3\">8.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T8.2.11.11.4\">9.33</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.12.12\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.12.12.1\">llama-2-13b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.12.12.2\">9.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.12.12.3\">6.81</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.13.13\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.13.13.1\">llama-2-70b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.13.13.2\">23.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.13.13.3\">9.61</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.14.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"A1.T8.2.14.14.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A1.T8.2.14.14.1.1\">IF-Conifer</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.14.14.2\">llama-2-7b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T8.2.14.14.3\">16.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T8.2.14.14.4\">9.51</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.15.15\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.15.15.1\">llama-2-13b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T8.2.15.15.2\">23.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T8.2.15.15.3\">10.48</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.2.16.16\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A1.T8.2.16.16.1\">llama-2-70b</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A1.T8.2.16.16.2\">27.23</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A1.T8.2.16.16.3\">8.67</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A1.T8.3.1.1\" style=\"font-size:90%;\">Table 8</span>: </span><span class=\"ltx_text\" id=\"A1.T8.4.2\" style=\"font-size:90%;\">Power law coefficients for Model size scaling experiment</span></figcaption>\n</figure>",
+            "capture": "Table 8: Power law coefficients for Model size scaling experiment"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.03717v1_figure_1.png",
+            "caption": "Figure 1: Performance improvements as finetuning data is scaled up, for models in the sub-10 Billion parameter range. The points are fitted with a power law curve of the form P∝D1/bproportional-to𝑃superscript𝐷1𝑏P\\propto D^{1/b}italic_P ∝ italic_D start_POSTSUPERSCRIPT 1 / italic_b end_POSTSUPERSCRIPT. Model performance consistently scales in a power law fashion, across model families.",
+            "url": "http://arxiv.org/html/2410.03717v1/extracted/5885555/images/data_scaling_log.png"
+        },
+        "2": {
+            "figure_path": "2410.03717v1_figure_2.png",
+            "caption": "Figure 2: Performance scaling curves with increasing model size for models in the same family.",
+            "url": "http://arxiv.org/html/2410.03717v1/extracted/5885555/images/model_scaling.png"
+        },
+        "3": {
+            "figure_path": "2410.03717v1_figure_3.png",
+            "caption": "Figure 3: Breakdown of error responses by models finetuned with datasets of increasing data scales. The first group in each chart shows the Total Mistakes made on the test set by the models. Each error response is then independently evaluated for the different mistake types and thus can belong to multiple error types. There is a clear trend of models saturating on style and formatting improvements with just a few examples. However, reasoning and arithmetic errors continue to get better.",
+            "url": "http://arxiv.org/html/2410.03717v1/extracted/5885555/images/style_substance.png"
+        },
+        "4": {
+            "figure_path": "2410.03717v1_figure_4.png",
+            "caption": "Figure 4: Example of an Event and Question Pairs from the curated Facts100 dataset.",
+            "url": "http://arxiv.org/html/2410.03717v1/extracted/5885555/images/facts_example.png"
+        },
+        "5": {
+            "figure_path": "2410.03717v1_figure_5.png",
+            "caption": "Figure 5: Error Analysis on the New Fact Multihop Questions after fine-tuning. BM stands for the pre-trained base model and PM for the multihop reasoning post-trained model.",
+            "url": "http://arxiv.org/html/2410.03717v1/extracted/5885555/images/facts_error.png"
+        },
+        "6": {
+            "figure_path": "2410.03717v1_figure_6.png",
+            "caption": "Figure 6: GSM1k benchmark",
+            "url": "http://arxiv.org/html/2410.03717v1/extracted/5885555/images/gsm1k_eval.png"
+        },
+        "7": {
+            "figure_path": "2410.03717v1_figure_7.png",
+            "caption": "Figure 7: Model performance scales better with higher quality datasets",
+            "url": "http://arxiv.org/html/2410.03717v1/extracted/5885555/images/quality_scaling.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Gpt-4 technical report.",
+                "author": "Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.",
+                "venue": "arXiv preprint arXiv:2303.08774, 2023.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Explaining neural scaling laws.",
+                "author": "Yasaman Bahri, Ethan Dyer, Jared Kaplan, Jaehoon Lee, and Utkarsh Sharma.",
+                "venue": "Proceedings of the National Academy of Sciences, 121(27):e2311878121, 2024.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Large language monkeys: Scaling inference compute with repeated sampling.",
+                "author": "Bradley Brown, Jordan Juravsky, Ryan Ehrlich, Ronald Clark, Quoc V Le, Christopher Ré, and Azalia Mirhoseini.",
+                "venue": "arXiv preprint arXiv:2407.21787, 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Language models are few-shot learners.",
+                "author": "Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child, Aditya Ramesh, Daniel Ziegler, Jeffrey Wu, Clemens Winter, Chris Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever, and Dario Amodei.",
+                "venue": "In H. Larochelle, M. Ranzato, R. Hadsell, M.F. Balcan, and H. Lin (eds.), Advances in Neural Information Processing Systems, volume 33, pp.  1877–1901. Curran Associates, Inc., 2020.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Training verifiers to solve math word problems.",
+                "author": "Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, et al.",
+                "venue": "arXiv preprint arXiv:2110.14168, 2021.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Free dolly: Introducing the world’s first truly open instruction-tuned llm, 2023.",
+                "author": "Mike Conover, Matt Hayes, Ankit Mathur, Jianwei Xie, Jun Wan, Sam Shah, Ali Ghodsi, Patrick Wendell, Matei Zaharia, and Reynold Xin.",
+                "venue": "URL https://www.databricks.com/blog/2023/04/12/dolly-first-open-commercially-viable-instruction-tuned-llm.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "The llama 3 herd of models.",
+                "author": "Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Amy Yang, Angela Fan, et al.",
+                "venue": "arXiv preprint arXiv:2407.21783, 2024.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "A framework for few-shot language model evaluation, 07 2024.",
+                "author": "Leo Gao, Jonathan Tow, Baber Abbasi, Stella Biderman, Sid Black, Anthony DiPofi, Charles Foster, Laurence Golding, Jeffrey Hsu, Alain Le Noac’h, Haonan Li, Kyle McDonell, Niklas Muennighoff, Chris Ociepa, Jason Phang, Laria Reynolds, Hailey Schoelkopf, Aviya Skowron, Lintang Sutawika, Eric Tang, Anish Thite, Ben Wang, Kevin Wang, and Andy Zou.",
+                "venue": "URL https://zenodo.org/records/12608602.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Does fine-tuning llms on new knowledge encourage hallucinations?",
+                "author": "Zorik Gekhman, Gal Yona, Roee Aharoni, Matan Eyal, Amir Feder, Roi Reichart, and Jonathan Herzig.",
+                "venue": "arXiv preprint arXiv:2405.05904, 2024.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Scaling laws for transfer.",
+                "author": "Danny Hernandez, Jared Kaplan, Tom Henighan, and Sam McCandlish.",
+                "venue": "arXiv preprint arXiv:2102.01293, 2021.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Training compute-optimal large language models.",
+                "author": "Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, Diego de Las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, et al.",
+                "venue": "arXiv preprint arXiv:2203.15556, 2022.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Scaling laws for downstream task performance of large language models.",
+                "author": "Berivan Isik, Natalia Ponomareva, Hussein Hazimeh, Dimitris Paparas, Sergei Vassilvitskii, and Sanmi Koyejo.",
+                "venue": "arXiv preprint arXiv:2402.04177, 2024.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Mistral 7b.",
+                "author": "Albert Q Jiang, Alexandre Sablayrolles, Arthur Mensch, Chris Bamford, Devendra Singh Chaplot, Diego de las Casas, Florian Bressand, Gianna Lengyel, Guillaume Lample, Lucile Saulnier, et al.",
+                "venue": "arXiv preprint arXiv:2310.06825, 2023.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Scaling laws for neural language models.",
+                "author": "Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec Radford, Jeffrey Wu, and Dario Amodei.",
+                "venue": "arXiv preprint arXiv:2001.08361, 2020.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Retrieval-augmented generation for knowledge-intensive nlp tasks.",
+                "author": "Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, et al.",
+                "venue": "Advances in Neural Information Processing Systems, 33:9459–9474, 2020.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "The unlocking spell on base llms: Rethinking alignment via in-context learning.",
+                "author": "Bill Yuchen Lin, Abhilasha Ravichander, Ximing Lu, Nouha Dziri, Melanie Sclar, Khyathi Chandu, Chandra Bhagavatula, and Yejin Choi.",
+                "venue": "In The Twelfth International Conference on Learning Representations, 2023.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Is your code generated by chatGPT really correct? rigorous evaluation of large language models for code generation.",
+                "author": "Jiawei Liu, Chunqiu Steven Xia, Yuyao Wang, and Lingming Zhang.",
+                "venue": "In Thirty-seventh Conference on Neural Information Processing Systems, 2023.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "The quantization model of neural scaling.",
+                "author": "Eric Michaud, Ziming Liu, Uzay Girit, and Max Tegmark.",
+                "venue": "Advances in Neural Information Processing Systems, 36, 2024.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Hello gpt-4o, 2024.",
+                "author": "OpenAI.",
+                "venue": "URL https://openai.com/index/hello-gpt-4o/.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Training language models to follow instructions with human feedback.",
+                "author": "Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida, Carroll Wainwright, Pamela Mishkin, Chong Zhang, Sandhini Agarwal, Katarina Slama, Alex Ray, et al.",
+                "venue": "Advances in neural information processing systems, 35:27730–27744, 2022.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Language models are unsupervised multitask learners.",
+                "author": "Alec Radford, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei, Ilya Sutskever, et al.",
+                "venue": "OpenAI blog, 1(8):9, 2019.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Why has predicting downstream capabilities of frontier ai models with scale remained elusive?",
+                "author": "Rylan Schaeffer, Hailey Schoelkopf, Brando Miranda, Gabriel Mukobi, Varun Madan, Adam Ibrahim, Herbie Bradley, Stella Biderman, and Sanmi Koyejo.",
+                "venue": "arXiv preprint arXiv:2406.04391, 2024.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Conifer: Improving complex constrained instruction-following ability of large language models.",
+                "author": "Haoran Sun, Lixin Liu, Junjie Li, Fengyu Wang, Baohua Dong, Ran Lin, and Ruohui Huang.",
+                "venue": "arXiv preprint arXiv:2404.02823, 2024.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Do multi-hop question answering systems know how to answer the single-hop sub-questions?",
+                "author": "Yixuan Tang, Hwee Tou Ng, and Anthony K. H. Tung.",
+                "venue": "In EACL, 2021.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Llama 2: Open foundation and fine-tuned chat models.",
+                "author": "Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale, et al.",
+                "venue": "arXiv preprint arXiv:2307.09288, 2023.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Attention is all you need.",
+                "author": "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Ł ukasz Kaiser, and Illia Polosukhin.",
+                "venue": "In I. Guyon, U. Von Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (eds.), Advances in Neural Information Processing Systems, volume 30. Curran Associates, Inc., 2017.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Finetuned language models are zero-shot learners.",
+                "author": "Jason Wei, Maarten Bosma, Vincent Y Zhao, Kelvin Guu, Adams Wei Yu, Brian Lester, Nan Du, Andrew M Dai, and Quoc V Le.",
+                "venue": "arXiv preprint arXiv:2109.01652, 2021.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Finetuned language models are zero-shot learners.",
+                "author": "Jason Wei, Maarten Bosma, Vincent Zhao, Kelvin Guu, Adams Wei Yu, Brian Lester, Nan Du, Andrew M. Dai, and Quoc V Le.",
+                "venue": "In International Conference on Learning Representations, 2022.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "When scaling meets llm finetuning: The effect of data, model and finetuning method.",
+                "author": "Biao Zhang, Zhongtao Liu, Colin Cherry, and Orhan Firat.",
+                "venue": "arXiv preprint arXiv:2402.17193, 2024a.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "A careful examination of large language model performance on grade school arithmetic.",
+                "author": "Hugh Zhang, Jeff Da, Dean Lee, Vaughn Robinson, Catherine Wu, Will Song, Tiffany Zhao, Pranav Raja, Dylan Slack, Qin Lyu, et al.",
+                "venue": "arXiv preprint arXiv:2405.00332, 2024b.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Is in-context learning sufficient for instruction following in llms?",
+                "author": "Hao Zhao, Maksym Andriushchenko, Francesco Croce, and Nicolas Flammarion.",
+                "venue": "arXiv preprint arXiv:2405.19874, 2024.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Lima: Less is more for alignment.",
+                "author": "Chunting Zhou, Pengfei Liu, Puxin Xu, Srinivasan Iyer, Jiao Sun, Yuning Mao, Xuezhe Ma, Avia Efrat, Ping Yu, Lili Yu, et al.",
+                "venue": "Advances in Neural Information Processing Systems, 36, 2024.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Instruction-following evaluation for large language models.",
+                "author": "Jeffrey Zhou, Tianjian Lu, Swaroop Mishra, Siddhartha Brahma, Sujoy Basu, Yi Luan, Denny Zhou, and Le Hou.",
+                "venue": "arXiv preprint arXiv:2311.07911, 2023.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.03717v1",
+    "Chart": [
+        "1",
+        "2",
+        "3",
+        "5",
+        "6",
+        "7"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "3.2": [
+                "Figure 1 shows the performance scaling with increasing post-training data for the smallest, sub-10 Billion parameter models, with the power-law fit line.",
+                "Task accuracy closely follows a power-law of the form with the number of finetuning examples , for all the models on all the tasks.",
+                "This power-law relationship is in line with several other empirical scaling laws of LLMs with data size during pre-training, quantization, and inference (Kaplan et al., 2020 , Michaud et al., 2024 , Brown et al., 2024 ).",
+                "The coefficients for the power law curves are in Appendix A.6 .",
+                "In addition, model improvement curves do not cross each other.",
+                "Better base models for a task are consistently better during post-training as well.",
+                "This is in line with other works that relate pertaining performance with downstream task performance (Zhang et al., 2024a ).",
+                "Performance scaling with data is also more consistent and predictable on reasoning-centric tasks like Math, Multihop QnA, and Coding, as opposed to subjective tasks like Instruction Following.",
+                "We also perform additional ablations on scaling curves with different dataset quality for Instruction Following in Appendix A.3.3 , and evaluations on the GSM1k benchmark (Zhang et al., 2024b ) for math to check for dataset contamination, in Appendix A.1 .",
+                "Figure 2 shows results for model scaling.",
+                "All models of the family follow the same power law distribution.",
+                "As expected, larger models consistently outperform smaller models for the same training data.",
+                "However, the improvement is not always just an upward parallel shift.",
+                "The performance of larger models curves upwards with more training datasets, indicating an increasing rate of improvements with additional data.",
+                "The coefficients for the power law curves are in Appendix A.6 .",
+                "Putting these results together, we see that larger and better base models scale even better during post-training.",
+                "This highlights the role of pre-training in preparing a model to learn better during post-training."
+            ]
+        },
+        "2": {
+            "3.2": [
+                "Figure 1 shows the performance scaling with increasing post-training data for the smallest, sub-10 Billion parameter models, with the power-law fit line.",
+                "Task accuracy closely follows a power-law of the form with the number of finetuning examples , for all the models on all the tasks.",
+                "This power-law relationship is in line with several other empirical scaling laws of LLMs with data size during pre-training, quantization, and inference (Kaplan et al., 2020 , Michaud et al., 2024 , Brown et al., 2024 ).",
+                "The coefficients for the power law curves are in Appendix A.6 .",
+                "In addition, model improvement curves do not cross each other.",
+                "Better base models for a task are consistently better during post-training as well.",
+                "This is in line with other works that relate pertaining performance with downstream task performance (Zhang et al., 2024a ).",
+                "Performance scaling with data is also more consistent and predictable on reasoning-centric tasks like Math, Multihop QnA, and Coding, as opposed to subjective tasks like Instruction Following.",
+                "We also perform additional ablations on scaling curves with different dataset quality for Instruction Following in Appendix A.3.3 , and evaluations on the GSM1k benchmark (Zhang et al., 2024b ) for math to check for dataset contamination, in Appendix A.1 .",
+                "Figure 2 shows results for model scaling.",
+                "All models of the family follow the same power law distribution.",
+                "As expected, larger models consistently outperform smaller models for the same training data.",
+                "However, the improvement is not always just an upward parallel shift.",
+                "The performance of larger models curves upwards with more training datasets, indicating an increasing rate of improvements with additional data.",
+                "The coefficients for the power law curves are in Appendix A.6 .",
+                "Putting these results together, we see that larger and better base models scale even better during post-training.",
+                "This highlights the role of pre-training in preparing a model to learn better during post-training."
+            ]
+        },
+        "3": {
+            "4.2": [
+                "From Figure 3 we see that the models get better at style and format errors with just 100 examples.",
+                "If one just takes a passing look at the responses from this model, they could incorrectly conclude that the model is “aligned” to answer math or multi-hop questions.",
+                "However, all of these responses are still incorrect for the task for which we fine-tune the model.",
+                "Models continue to get better at reasoning and question understanding with more examples.",
+                "The total number of mistakes a model makes highly correlates with reasoning errors ( value of 0.98 for math and 0.99 for multihop QnA on Llama-3 8B) as opposed to total mistakes and formatting errors ( value of 0.93 for math and 0.83 for multihop QnA).",
+                "It also signifies that a model’s capabilities are not entirely learned during pre-training, because models can significantly improve their reasoning, or learn to apply it effectively, during post-training.",
+                "This leads us to the idea that the superficial alignment hypothesis could be limited in scope to improvements on style-and-formatting alignment tasks.",
+                "It doesn’t accurately characterize the improvements in capabilities that post-training is more effective at."
+            ]
+        },
+        "4": {},
+        "5": {
+            "5.2": [
+                "There are two primary ways to introduce new knowledge to a model - finetuning on the new events or during inference as part of the prompt.",
+                "The latter is a simplified Retrieval Augmented Generation (RAG) setup Lewis et al.",
+                "(2020 ).",
+                "We investigate the role of post-training in both of these cases.",
+                "Event SFT: To train the model to learn this new information, we finetune a model on the Direct Question as the prompt and the Event + Answer as the response.",
+                "The format is the same as the SubQARecall to keep the data in-distribution.",
+                "Event RAG-Oracle: In this method, we simulate a RAG setup in which knowledge is added in the prompt during inference instead of training on it.",
+                "To isolate the errors introduced by the retriever component of RAG, we directly add the corresponding event in the prompt, emulating a perfect retriever i.e.",
+                "an Oracle.",
+                "As seen in Table 4 , models post-trained for reasoning are significantly better at learning new knowledge (Direct Question) as well as integrating the new knowledge (Multihop Reasoning Question).",
+                "However, SFT or RAG on the pre-trained model fails to show the same improvement on the harder multi-hop questions.",
+                "Note that this answer is just one hop from the answer to the direct question but requires it to reason through the steps.",
+                "This shows that the model can’t correctly use this new information in the right way on reasoning tasks.",
+                "However, if the model is first post-trained to do reasoning, it gets better at absorbing new information and using it in multihop reasoning tasks.",
+                "This post-training was done on data from before the knowledge cutoff.",
+                "Such post-training led to a marked difference in both SFT and RAG-based methods for introducing new knowledge.",
+                "Several studies have shown that LLMs hallucinate when introduced to new knowledge.",
+                "Since all of the models in our experiments are finetuned to recall the event first and generate the answer based on it, we can easily check for hallucination in the recalled event.",
+                "We also analyze the subsequent reasoning chain for reasoning errors.",
+                "Both of these are done using GPT-4o and the prompt used is shown in the Appendix A.3.4 .",
+                "From Figure 5 , we see that hallucinations about the event are a major factor in erroneous model responses.",
+                "Even after introducing new knowledge, base models hallucinate significantly.",
+                "This is in line with other works that demonstrate that finetuning models with new knowledge can lead to hallucinations (Gekhman et al., 2024 ).",
+                "However, models post-trained for reasoning make a marked improvement in both hallucination and reasoning errors.",
+                "Although hallucination is not completely mitigated, the true value of finetuning is in preparing the model to reason with the new knowledge it receives.",
+                "In addition, RAG-based methods are better than SFT for introducing new knowledge because the relevant information being in the context is a lot more useful.",
+                "We also do a variety of ablation studies to compare against continual pre-training and LIMA-based finetuning, which are detailed in the Appendix A.2 ."
+            ],
+            "5.2.1": [
+                "As seen in Table 4 , models post-trained for reasoning are significantly better at learning new knowledge (Direct Question) as well as integrating the new knowledge (Multihop Reasoning Question).",
+                "However, SFT or RAG on the pre-trained model fails to show the same improvement on the harder multi-hop questions.",
+                "Note that this answer is just one hop from the answer to the direct question but requires it to reason through the steps.",
+                "This shows that the model can’t correctly use this new information in the right way on reasoning tasks.",
+                "However, if the model is first post-trained to do reasoning, it gets better at absorbing new information and using it in multihop reasoning tasks.",
+                "This post-training was done on data from before the knowledge cutoff.",
+                "Such post-training led to a marked difference in both SFT and RAG-based methods for introducing new knowledge.",
+                "Several studies have shown that LLMs hallucinate when introduced to new knowledge.",
+                "Since all of the models in our experiments are finetuned to recall the event first and generate the answer based on it, we can easily check for hallucination in the recalled event.",
+                "We also analyze the subsequent reasoning chain for reasoning errors.",
+                "Both of these are done using GPT-4o and the prompt used is shown in the Appendix A.3.4 .",
+                "From Figure 5 , we see that hallucinations about the event are a major factor in erroneous model responses.",
+                "Even after introducing new knowledge, base models hallucinate significantly.",
+                "This is in line with other works that demonstrate that finetuning models with new knowledge can lead to hallucinations (Gekhman et al., 2024 ).",
+                "However, models post-trained for reasoning make a marked improvement in both hallucination and reasoning errors.",
+                "Although hallucination is not completely mitigated, the true value of finetuning is in preparing the model to reason with the new knowledge it receives.",
+                "In addition, RAG-based methods are better than SFT for introducing new knowledge because the relevant information being in the context is a lot more useful.",
+                "We also do a variety of ablation studies to compare against continual pre-training and LIMA-based finetuning, which are detailed in the Appendix A.2 ."
+            ]
+        },
+        "6": {},
+        "7": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "3.1": [
+                "We look at four tasks (training datasets used are in parenthesis) - mathematical problem solving (GSM8k (Cobbe et al., 2021 )), instruction following ((Sun et al., 2024 , Conover et al., 2023 )), coding (StarCoder Self-Align 111https://huggingface.co/datasets/bigcode/self-oss-instruct-sc2-exec-filter-50k) and multihop question answering (SubQA (Tang et al., 2021 )).",
+                "Starting from the base model and finetuning with increasing dataset size, we observe how performance scales during post-training.",
+                "For each task, we ran evaluations using a standard framework where available (Gao et al., 2024 , Liu et al., 2023 , Zhou et al., 2023 ).",
+                "More details about the training data are available in Table 1 and additional dataset construction details can be found in Appendix A.3 .",
+                "For our experiments, we finetune Llama-3, Llama-2 and Mistral model families on these tasks (Dubey et al., 2024 , Touvron et al., 2023 , Jiang et al., 2023 ).",
+                "We chose base models because it is likely that instruct models are already extensively finetuned for these tasks.",
+                "We first finetuned the smallest (sub-10 Billion parameter) models from these model families, with the dataset splits of 0, 100, 500, 1000, 5000, and 10000 examples until the training dataset was exhausted.",
+                "To study the effects of model parameter size, we also scale up the models in the Llama-2 and Llama-3 families from 7B to 70B parameters - a 10X increase.",
+                "Since full-parameter fine-tuning of 70B models on a multi-node GPU cluster is resource-intensive, we limited the number of training runs for the 70B model sizes.",
+                "To ensure fairness, every model in a model family was trained with the same set of hyperparameters for a given task and dataset size, for 3 epochs over the base model with the default chat template from HuggingFace.",
+                "More details about the hyperparameters for training and inference can be found in A.5 ."
+            ]
+        },
+        "2": {
+            "3.3": [
+                "The LIMA paper also introduced the LIMA dataset, a collection of 1,000 carefully curated prompts that was intended to align a pre-trained model to be on par with state-of-the-art post-trained models.",
+                "It is based on the hypothesis that the model has inherently learned most of its capabilities during pre-training and thus, the model just needs to adopt a stylistic format to answer questions.",
+                "In this section, we finetune the Llama-3 8b model with the LIMA dataset, using the same training setup as the rest of the datasets.",
+                "We call this model LIMA-1k.",
+                "We also finetune a pre-trained model with 1,000 examples specific to a task - GSM8k for math and SubQA for multihop reasoning.",
+                "This ensures that the LIMA and task-specific models are trained with a similar data “budget”.",
+                "We call models finetuned with task-specific datasets Task-1k.",
+                "We then evaluate the performance of the chat-bot style aligned LIMA-1k against task-specific fine-tuned Task-1k model on the task-specific benchmarks.",
+                "From the results in Table 2 , we observe the marked difference that domain-specific data and post-training make against just chat-bot style alignment.",
+                "For the same number of examples, domain-specific post-training greatly outperforms general-purpose chatbot style alignment.",
+                "In addition, since several works, including LIMA, report win-rate against other models as a performance metric, we also calculate the win-rate of the responses from LIMA-1k and Task-1k models on the GSM8k and SubQA test set prompts.",
+                "We use the same prompt from LIMA to judge wins between responses and use GPT-4o (OpenAI, 2024 ) to predict wins.",
+                "As seen in Table 2 , the win-rate metric is an unreliable indicator of a model’s accuracy on a specific task.",
+                "For instance, for the GSM8k Math task, Even though the LIMA-1k model generates a significant number of incorrect responses, it gets a higher win-rate than the task-specific fine-tuned model.",
+                "This highlights the need for task-specific objective evaluations in addition to comparative win-rate metrics in foundation model evaluation programs."
+            ]
+        },
+        "3": {
+            "5.1": [
+                "We first created Facts100, a hand-curated dataset of 100 news events that occurred after March 2023, the knowledge cutoff of the Llama-3-8b base model.",
+                "The news events are from across the world and cover domains such as entertainment, sports, business, politics and science.",
+                "We then created two questions for each event, as shown in example 4 : Direct Question: A single-hop direct question related to the news event and its entity.",
+                "Multihop Question: A multistep reasoning style question that first requires recalling what happened in the event in the first step and using it to answer in the second step.",
+                "This checks if the model learns how to use the learned knowledge in the right way To finetune and evaluate models on this task, we adopt the same task setting as the multihop QnA from the previous section.",
+                "We evaluated the Llama-3 8B pre-trained model, as well as a multihop reasoning post-trained model.",
+                "The post-trained model was finetuned on SubQARecall, a modification of the multihop reasoning QnA dataset SubQA from the previous section, augmented to recall the relevant event first before answering the question (more details in Appendix A.3.2 .",
+                "This post-training is meant to impart reasoning ability to the model while maintaining the same knowledge cutoff, since the SubQA dataset doesn’t contain any new information after the cutoff.",
+                "222We didn’t finetune the Llama-3 8B instruct model on the new facts because it performed poorly.",
+                "This is because it is strongly aligned to refuse to answer questions beyond its finetuning cutoff data.",
+                "Attempts to get the model to overcome this behavior through finetuning (ex: increasing learning rate) led to behavior degradation.",
+                "Although unlearning methods can help undo this behavior, it is out of the scope of this study.",
+                "As seen in Table 3 , both the models perform poorly on the Facts100 questions, since they have almost no knowledge of most of the new events that are crucial to answer these questions."
+            ]
+        },
+        "4": {
+            "5.2": [
+                "There are two primary ways to introduce new knowledge to a model - finetuning on the new events or during inference as part of the prompt.",
+                "The latter is a simplified Retrieval Augmented Generation (RAG) setup Lewis et al.",
+                "(2020 ).",
+                "We investigate the role of post-training in both of these cases.",
+                "Event SFT: To train the model to learn this new information, we finetune a model on the Direct Question as the prompt and the Event + Answer as the response.",
+                "The format is the same as the SubQARecall to keep the data in-distribution.",
+                "Event RAG-Oracle: In this method, we simulate a RAG setup in which knowledge is added in the prompt during inference instead of training on it.",
+                "To isolate the errors introduced by the retriever component of RAG, we directly add the corresponding event in the prompt, emulating a perfect retriever i.e.",
+                "an Oracle.",
+                "As seen in Table 4 , models post-trained for reasoning are significantly better at learning new knowledge (Direct Question) as well as integrating the new knowledge (Multihop Reasoning Question).",
+                "However, SFT or RAG on the pre-trained model fails to show the same improvement on the harder multi-hop questions.",
+                "Note that this answer is just one hop from the answer to the direct question but requires it to reason through the steps.",
+                "This shows that the model can’t correctly use this new information in the right way on reasoning tasks.",
+                "However, if the model is first post-trained to do reasoning, it gets better at absorbing new information and using it in multihop reasoning tasks.",
+                "This post-training was done on data from before the knowledge cutoff.",
+                "Such post-training led to a marked difference in both SFT and RAG-based methods for introducing new knowledge.",
+                "Several studies have shown that LLMs hallucinate when introduced to new knowledge.",
+                "Since all of the models in our experiments are finetuned to recall the event first and generate the answer based on it, we can easily check for hallucination in the recalled event.",
+                "We also analyze the subsequent reasoning chain for reasoning errors.",
+                "Both of these are done using GPT-4o and the prompt used is shown in the Appendix A.3.4 .",
+                "From Figure 5 , we see that hallucinations about the event are a major factor in erroneous model responses.",
+                "Even after introducing new knowledge, base models hallucinate significantly.",
+                "This is in line with other works that demonstrate that finetuning models with new knowledge can lead to hallucinations (Gekhman et al., 2024 ).",
+                "However, models post-trained for reasoning make a marked improvement in both hallucination and reasoning errors.",
+                "Although hallucination is not completely mitigated, the true value of finetuning is in preparing the model to reason with the new knowledge it receives.",
+                "In addition, RAG-based methods are better than SFT for introducing new knowledge because the relevant information being in the context is a lot more useful.",
+                "We also do a variety of ablation studies to compare against continual pre-training and LIMA-based finetuning, which are detailed in the Appendix A.2 ."
+            ],
+            "5.2.1": [
+                "As seen in Table 4 , models post-trained for reasoning are significantly better at learning new knowledge (Direct Question) as well as integrating the new knowledge (Multihop Reasoning Question).",
+                "However, SFT or RAG on the pre-trained model fails to show the same improvement on the harder multi-hop questions.",
+                "Note that this answer is just one hop from the answer to the direct question but requires it to reason through the steps.",
+                "This shows that the model can’t correctly use this new information in the right way on reasoning tasks.",
+                "However, if the model is first post-trained to do reasoning, it gets better at absorbing new information and using it in multihop reasoning tasks.",
+                "This post-training was done on data from before the knowledge cutoff.",
+                "Such post-training led to a marked difference in both SFT and RAG-based methods for introducing new knowledge.",
+                "Several studies have shown that LLMs hallucinate when introduced to new knowledge.",
+                "Since all of the models in our experiments are finetuned to recall the event first and generate the answer based on it, we can easily check for hallucination in the recalled event.",
+                "We also analyze the subsequent reasoning chain for reasoning errors.",
+                "Both of these are done using GPT-4o and the prompt used is shown in the Appendix A.3.4 .",
+                "From Figure 5 , we see that hallucinations about the event are a major factor in erroneous model responses.",
+                "Even after introducing new knowledge, base models hallucinate significantly.",
+                "This is in line with other works that demonstrate that finetuning models with new knowledge can lead to hallucinations (Gekhman et al., 2024 ).",
+                "However, models post-trained for reasoning make a marked improvement in both hallucination and reasoning errors.",
+                "Although hallucination is not completely mitigated, the true value of finetuning is in preparing the model to reason with the new knowledge it receives.",
+                "In addition, RAG-based methods are better than SFT for introducing new knowledge because the relevant information being in the context is a lot more useful.",
+                "We also do a variety of ablation studies to compare against continual pre-training and LIMA-based finetuning, which are detailed in the Appendix A.2 ."
+            ]
+        },
+        "5": {},
+        "6": {},
+        "7": {},
+        "8": {}
+    },
+    "image_result": {
+        "1": {
+            "3.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16
+                ]
+            }
+        },
+        "2": {
+            "3.2": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "3": {
+            "4.2": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    6,
+                    7
+                ]
+            }
+        },
+        "5": {
+            "5.2": {
+                "related_sentences_ids": [
+                    21,
+                    22,
+                    23,
+                    24,
+                    25
+                ]
+            },
+            "5.2.1": {
+                "related_sentences_ids": [
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.1": {
+                "related_sentences_ids": [
+                    0,
+                    3
+                ]
+            }
+        },
+        "2": {
+            "3.3": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9,
+                    10,
+                    13,
+                    14
+                ]
+            }
+        },
+        "3": {
+            "5.1": {
+                "related_sentences_ids": [
+                    12
+                ]
+            }
+        },
+        "4": {
+            "5.2": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15
+                ]
+            },
+            "5.2.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    14,
+                    15,
+                    16
+                ]
+            }
+        }
+    }
+}

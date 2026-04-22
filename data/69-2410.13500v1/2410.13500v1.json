@@ -1,0 +1,1103 @@
+{
+    "title": "SAda-Net: A Self-Supervised Adaptive Stereo Estimation CNN For Remote Sensing Image Data",
+    "abstract": "Stereo estimation has made many advancements in recent years with the introduction of deep-learning. However the traditional supervised approach to deep-learning requires the creation of accurate and plentiful ground-truth data, which is expensive to create and not available in many situations. This is especially true for remote sensing applications, where there is an excess of available data without proper ground truth.\nTo tackle this problem, we propose a self-supervised CNN with self-improving adaptive abilities. In the first iteration, the created disparity map is inaccurate and noisy. Leveraging the left-right consistency check, we get a sparse but more accurate disparity map which is used as an initial pseudo ground-truth. This pseudo ground-truth is then adapted and updated after every epoch in the training step of the network.\nWe use the sum of inconsistent points in order to track the network convergence.\nThe code for our method is publicly available at:\nhttps://github.com/thedodo/SAda-Net",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Stereo Vision has been a major topic of computer vision for many years. The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses. 3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality. 3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.\nThe stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement. While traditional methods, such as SGM [1  ###reference_b1###] or MGM [2  ###reference_b2###] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning. Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance. One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data. Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains. Furthermore, the generality of networks trained on a specific domain is questionable. Previous works, such as the work from L. Hu et al. [3  ###reference_b3###] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents. The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it. Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Fig. 2  ###reference_###. In this example, taken from the DFC2019 [11  ###reference_b11###] dataset, a building can be seen in the image that is not present in the ground truth disparity data.\n###figure_1### We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process. Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself. Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4  ###reference_b4###]. Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4  ###reference_b4###][5  ###reference_b5###]. Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step. We use the left-right consistency check [6  ###reference_b6###] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct. This pseudo ground-truth is then consistently updated after each training step. The evolution of such a ground truth over the epochs can be seen in Fig. 6  ###reference_###. Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network. We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process. An overview of the whole method is illustrated in Fig. 1  ###reference_###.\n###figure_2### ###figure_3### ###figure_4### In summary, our contributions are as follows:\nWe create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.\nWe create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases. With only  total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.\nWe show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": "Our work is based on previous works on stereo methods and self-supervised machine learning.\nTraditional stereo methods use handcrafted features and similarity functions in order to match corresponding image points between two rectified image frames of the same scene. They can be grouped into three major groups, differing in their approach. Local approaches  [7  ###reference_b7###] [8  ###reference_b8###] are fast but in general lack the accuracy of other methods. Global methods [9  ###reference_b9###] [10  ###reference_b10###] on the other hand have high accuracy, however their computational complexity make them unsuitable for many real life tasks. Semi-global approaches are a good trade-off between accuracy and computational complexity and are therefore the most popular used methods.\nSemi-global matching (SGM) [1  ###reference_b1###] from H. Hirschmüller approximates a 2D smoothness constraint by using multiple 1D line optimizations for each pixel in order to refine the overall accuracy of the disparity estimation.\nG. Facciolo et al. [2  ###reference_b2###] improves on this principle, by creating and using different aggregation elements. Instead of using the 16 cardinal directions for cost propagation, such as described by the Semi-global matching method, he creates and uses more complex structures. This helps with the block artefacts that can be produced by the update scheme of Semi-global matching. Even with the advances of machine-learning based methods, More global matching (MGM) is still a viable method that produces good results for real life examples and is therefore still a popular method in the remote-sensing community.\nDeep learning stereo estimation has been an successful endeavour in the last decade. One of the first deep learning based stereo methods is by J. Zbontar and Y. LeCun called MC-CNN [16  ###reference_b16###]. In this work they popularized the shared-weight siamese network structure for stereo estimation. Variations of this structure has since been adapted by many state-of the art learning based stereo methods [17  ###reference_b17###][18  ###reference_b18###][19  ###reference_b19###][20  ###reference_b20###][21  ###reference_b21###][25  ###reference_b25###].\nIn their work, J. Zbontar and Y. LeCun furthermore define the training task as a binary classification task, where matching image patches are defined as the positive classes and non-matching patches are defined as the negative classes. The training goal is then to maximize the similarity of positive class samples while minimizing the similarity of negative samples.\nGC-Net [21  ###reference_b21###] uses 3D convolutions in order to regularize the cost-volume and uses soft-argmin for subpixel accuracy. Ga-Net [19  ###reference_b19###] improves upon the results of GC-Net by getting rid of many of the time- and memory-intensive 3D convolutions. Instead they introduce a cost-aggregation block that uses less 3D convolutions and consists of a semi-global and local aggregation part in order to refine the cost-volume.\nIn their work J.R. Chang et al.  [20  ###reference_b20###] use a pyramid stereo matching network. They first use a pyramid pooling structure in order to improve context information for trained image features. Afterwards they create a cost-volume using this trained features. In the last step, the cost-volume is fed into stacked hourglass module using 3D-convolutions and a regression task is used for the final depth prediction.\nJ. Li et al. uses convolutional GRUs in a multi-level fashion in order to improve information propagation across the image. Their method, called RAFT-stereo [25  ###reference_b25###] uses iterative refinement, traditionally used for optical flow estimation for the stereo task. They extract correlation features from the images at different resolutions and use the recurrency of the GRUs in order to iteratively improve the disparity estimation.\nFollowing MC-CNN [16  ###reference_b16###], our method uses a variation of the shared-weight siamese network structure. We use the same definition of the training classes as MC-CNN. We reformulate the min-max problem as a hinge-loss function. This is the same formulation that has been used in FC-DCNN [17  ###reference_b17###] and FCDSN-DC [18  ###reference_b18###].\nSelf-supervised machine learning refers to the task of learning a model without having corresponding human-annotated labels. In recent years, this method of training has seen success on a wide area of computer vision tasks including depth estimation.\nMonoDepth by C. Godard et al. [22  ###reference_b22###] is among the most popular self-supervised depth estimation networks. While in their case, inference can be done on a single image frame (Monocular Depth Estimation), the method is trained on two image frames (Binocular or Stereo Depth Estimation). C. Godard et al. improves upon this method with their second version called MonoDepthv2 [5  ###reference_b5###]. In particular they use an improved photo-consistency loss and introduce a mask that finds image points without any ego-motion. For the final prediction they use multi-scale images. With these additions they produce considerably better results.\nMa F. et al. create a self-supervised Sparse-to-Dense deep learning approach for monocular depth prediction in their work [30  ###reference_b30###]. They create a deep regression network that takes sparse 3D LiDAR (Light Detection and Ranging) points for supervision and use stereo color images and the photometric warping loss together with a smoothing loss in order to predict a dense depth map.\nP. Knöbelreiter et al. in their work [31  ###reference_b31###] use their pre-trained CNN-CRF [34  ###reference_b34###] model in order to generate ground truth data for the Vaihingen dataset for 3D reconstruction [33  ###reference_b33###]. They first create the disparity maps using their pre-trained model, then remove inconsistent points using the left-right consistency check. The so created disparity maps are then used in order to fine-tune their already trained network. This leads to an improvement of the reconstructed scene.\nIn this work, instead of a warping or photo-consistency loss we introduce an adaptive pseudo ground-truth loss. We directly predict occluded points (i.e. points without ego-motion) by using the left-right consistency check [6  ###reference_b6###] and do not rely on any additional input data."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Remote-sensing Stereo Matching",
+            "text": "In this work we use the area of interest (AOI) from the 2019 IEEE Data Fusion Contest (DFC2019) [11  ###reference_b11###]. Furthermore we use the satellite stereo pipeline s2p [13  ###reference_b13###] for the tiling, rectification and projection step.\nThis dataset also provides a digital surface model (dsm) for the AOI, which was created using a LiDAR scan. We use this provided dsm for metric evaluation in our work. For the evaluations, the metrics as described by M.Bosch in their work  [26  ###reference_b26###] is used. An RGB image of the area of interest used in this evaluation, as well as an example of an extracted rectified reference tile, the disparity map predicted by our method and the resulting projected dsm can be seen in Fig. 3  ###reference_###.\n###figure_5### ###figure_6### ###figure_7### ###figure_8### For this area, a ground truth dataset for the stereo matching task has been created. Rectified image pairs together with corresponding disparities have been released to the public.\nHowever, we only use the ground truth for the calculation of the end-point error, not for training itself. For the training, we use satellite images from the SpaceNet challenge dataset [28  ###reference_b28###] of the same area of interest. To this end we use the panchromatic, not the multispectral images provided by the WorldView-3 satellite [27  ###reference_b27###] as this band has a ground resolution of 0.31m per pixel while the eight-band multispectral imagery has a ground resolution of 1.24m per pixel."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Training Loop and Network",
+            "text": "###figure_9### ###figure_10### Fig. 4  ###reference_### is a visual representation of how the training loop of our method works. First, two stereo rectified satellite images are put into our CNN which creates the disparity estimation for each frame. In the next step, the left-right consistency check [6  ###reference_b6###] is used in order to get rid of inconsistent points which creates the sparse disparity map. This sparse disparity map is then used for the training patch creation for the current iteration. Using this patch, the hinge-loss is calculated and then back-propagated through the network. Fig. 5  ###reference_### shows more detailed illustrations of our network (orange dashed box) and how the patches used for training are created (green dashed box).\nOur network consists of two main parts. The first part learns rich and deep image features of the satellite images, the second trains similarity functions between extracted features, improving upon handcrafted similarity functions.\nThe output of the feature extraction network part is a 60-dimensional image, e.g. . For the sake of interpretability, we continue to show the panchromatic image in Fig. 5  ###reference_###. The trained deep feature images of the reference and the second image are concatenated and used as input for the similarity function part, the output is a 1 dimensional similarity measurement e.g. .\nThe green dashed box shows how the sparse disparity map of the current iteration is used for training patch creation. First, a patch around a random point with a consistent disparity value (in the current sparse ground truth) is chosen. The corresponding patch (in the same location) from the panchromatic reference image is extracted. Then the disparity value is used in order to get the position of the matching patch in the second image. A random small offset along the horizontal axis is then added for the non matching crop of the second image. After each training epoch, the sparse disparity maps are updated again and used as pseudo ground truth for the next epoch."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Implementation Details",
+            "text": "We implement our method using Python3, pytorch 1.8.0 [15  ###reference_b15###] and Cuda 12.4. We use gdal 2.4.2 for the manipulation of geo-tiffs and OpenCV [23  ###reference_b23###] for other image manipulation. A single NVIDIA GeForce RTX 3090 consumer grade GPU is used for training. The network is trained using the Adam optimizer [14  ###reference_b14###] with a learning rate of . We use randomly cropped patches from the reference and second image with a size of  and a total batch-size of  for training.\nThey are trained using a hinge-loss which maximizes the similarity between matching image patches and minimizes the similarity between close non-matching patches. Let  be the similarity between two matching image patches extracted from the reference and the second image and  be the similarity between two non-matching image patches, then the loss is defined as a hinge-loss, as seen in Eq. 1  ###reference_###.\nFollowing previous works called FCDSN-DC [18  ###reference_b18###] abd FC-DCNN [17  ###reference_b17###] this loss is implemented using ReLU [32  ###reference_b32###], which leads to a slight reformulation.\nThe adapted loss can be seen in Eq. 2  ###reference_###."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Pseudo Ground-Truth",
+            "text": "Our self-supervised training is based on an adaptive sparse-to-dense update scheme. For the initial step, the disparity map is calculated using the panchromatic image features from the satellite image with the cosine similarity function. Then, the left-right consistency check [6  ###reference_b6###] is used in order to remove inconsistent points. The left-right consistency check is defined in Eq. 3  ###reference_###.\n###figure_11### ###figure_12### ###figure_13### ###figure_14### ###figure_15### This evolution of the predicted disparity map can be seen in Fig. 6  ###reference_###. It shows that even if you start with a very sparse disparity map as initial ground truth, our update scheme produces dense and accurate maps after only 300 training epochs. Furthermore, it shows that in early epochs of the training process, only easy to match image points, such as corners or edges of foreground objects (i.e. roads and buildings) are consistent. Using this strongly matching pixels as a starting point, the network slowly learns more ambiguous image features. In theory, if no strong matching image points are found in the initial disparity map, the network could get stuck early during training, however this has never happened in practise during our experiments.\nThe second row of Fig. 6  ###reference_### shows the total number of inconsistent points used for the tracking. In our experiments, if the number of inconsistent points increases for 50 consecutive epochs, we stop the training process.\nWe argue, that the total sum of such removed points correlates with the amount of incorrect points and this can therefore be used for tracking network convergence and early-stopping.\nIn order to show this, we conduct an experiment on 20 randomly chosen image pairs for the training split and 20 randomly chosen image pairs for the test split from the 2019 IEEE Data Fusion Contest 2019 (DFC2019) [11  ###reference_b11###] challenge. We use the end-point error, as defined in Eq. 4  ###reference_### in order to track the accuracy of the disparity map. The threshold  gives the number of how close the prediction has to be to the ground truth in order to be counted as correct. For example when using the 4-point error (), every predicted point which is within the range of  to the ground truth is counted as being a correctly predicted image point."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Sub-Pixel Enhancement",
+            "text": "We follow the work of V.C. Miclea et al. [29  ###reference_b29###] for our sub-pixel enhancement scheme. While many methods use machine learning to learn sub-pixel residuals for the disparity estimation, the feasibility and accuracy of those methods in a self-supervised training framework is an open research question to the best of our knowledge. The algorithm we use in our method is defined as follows:\nHere,  is the chosen integer disparity value for the image point we want to get the sub-pixel value for. Depending on the implementation, this is either the position with the highest or lowest value in the cost volume. This cost (or similarity) is defined as . Following  is the cost of the next pixel to the left of the highest matching pixel and  is the next pixel to the right of the most similar image point in the second image. In our implementation, the sub-pixel enhancement is used on the consistent points not removed by the left-right consistency check. It is not used in order to find more inconsistent points in the disparity map."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "In this section, we compare the scores produced by our method with the scores of other popular deep learning based methods and the baseline method used by the s2p [13  ###reference_b13###] software MGM [2  ###reference_b2###].\nWe use the publicly available trained weights for the other deep learning methods. We do not retrain or fine-tune the well-known state-of-the-art methods, because we want to show their accuracy if there is no possibility of fine-tuning or training from scratch because no ground truth data exists for the specific scene. Even though ground truth depth data is available for this particular AOI, it is missing for most remote-sensing data.\n###table_1### We extend the s2p [13  ###reference_b13###] pipeline, where the default matching algorithm is switched with our method or other deep learning based matching methods respectively for the experiment shown in Tab.1  ###reference_###.\nAs Tab. 1  ###reference_### shows our self-supervised method outperforms all other evaluated methods in the evaluated area of interest with the exception of precision, where PSMNet is slightly better. However PSMNet produces a less complete digital surface model, which can be seen by the lower completeness and f-score. Therefore we argue that our method still compares favourably.\nA result of our method, showing parts of the digital surface model of Jacksonville can be seen in Fig. 7  ###reference_###.\n###figure_16###"
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Ablation Study",
+            "text": "In this section we perform some ablation studies in order to show the validity and impact of our method. We perform every experiment on the same real life scenes taken from the WorldView-3 satellite as before, namely an area in Jacksonville, Florida USA.\nFirst, we show our method only using the feature extractor part of the network with cosine similarity and no sub-pixel enhancement. Then, we use the feature extractor as well as the trained similarity part and no sub-pixel enhancement. The last step then shows the accuracy of feature extractor, trained similarity and sub-pixel enhancement together.\n###table_2### Tab. 2  ###reference_### shows that the scores improve with each step, with the exception of the precision. This is expected as only using the trained feature extraction part of our method also leads to the sparsest reconstruction out of all three experiments conducted. As the whole area of interest is rather large, it is more difficult to show small differences between the methods. Therefore, to better illustrate the difference between only using the feature extractor and using the feature extractor plus trained similarity function, we show the disparity map of a small section from this ablation study created by these two methods in Fig. 8  ###reference_###. Here one can see, that only training the feature extractor leads to a less complete reconstruction (inconsistent points are illustrated in black) when compared to training both the feature extractor as well as the similarity function.\n###figure_17### ###figure_18###"
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Point Error Analysis",
+            "text": "To further motivate the impact of our modules we conduct another experiment using the end-point metric and completion score in percentage from the available ground truth disparity from the DFC2019 dataset  [11  ###reference_b11###]. Instead of projecting our prediction into 3D space and comparing it to the ground-truth digital surface model, where each point which is within 1m of the ground truth is counted as correct, we use the 4-point error and the 2-point error as to compare the 2D disparity maps for accuracy. For this  in Eq. 4  ###reference_### is set to  and  respectively. We furthermore omit the sub-pixel enhancement for the evaluation, as we do not use it to detect additional inconsistent points, instead using it to refine consistent points in the disparity map.\nFor this evaluation we select 20 random images from the dataset and remove samples with structures missing in the ground truth, such as Fig. 2  ###reference_### or interference created by passing planes. Due to the difficulty of creating ground truth disparities for aerial imagery, the ground truth disparity of flat surfaces in the disparity map observed in the data set can vary by up to four pixels. Therefore we argue that the 4-point error is the best measurement for this specific dataset. However as the sub-pixel enhancement impacts lower threshold end-point errors more, we also report on the 2-point error in this experiment.\n###table_3### The first column of Tab. 3  ###reference_### shows the accuracy of our trained feature extractor with the cosine similarity function. The second column shows the improvement of the accuracy when the similarity function is trained as well. The last column shows the improvement in accuracy when the sub-pixel enhancement as defined in Eq. 5  ###reference_### is used on the consistent points of the previous experiment.\nTab. 3  ###reference_### shows the improvement in accuracy for each added step of our method for the train split as well as the test split. One can see that the accuracy of the method is stable for untrained samples, only sacrificing slightly on accuracy and completeness. Furthermore it shows that the sub-pixel enhancement improves the accuracy of higher threshold end-point errors, such as the 4-point error, only slightly. However it has an impact on the accuracy of lower threshold end-point errors, such as the 2-point error. In order to motivate the correlation between the number of inconsistent points with the number of wrongly predicted points, Fig. 9  ###reference_### shows the evolution of both for the train and test split of this experiment. The blue line shows the total amount of inconsistent points which are removed using the left-right consistency check of the predicted output of the network after each training step. The red line shows the total amount of wrongly predicted image points after each training step. Fig. 9  ###reference_### visualizes the correlation between the two metrics and that they converge to the same local minimum.\n###figure_19### ###figure_20###"
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Additional Datasets",
+            "text": "In order to show the generality and robustness of our method, we perform additional experiments on datasets from different domains.\nTo this end, we use the same hyperparameters, stopping criteria and training setup as for the previous experiments. We show qualitative and quantitative results for this experiments. As we want to cover a broad range of different domains, we train and evaluate our method on a dataset with indoor scenes, namely Middlebury [35  ###reference_b35###] as well as a dataset for autonomous driving called KITTI2015 [36  ###reference_b36###].\n###table_4### ###figure_21### ###figure_22### ###figure_23### ###figure_24### Tab. 4  ###reference_### shows different end-point errors of our method for Middlebury and KITTI2015.\nFig. 10  ###reference_### shows the left image and the predicted disparity map of our method for this image for one example of the Middlebury dataset and one example of the KITTI2015 dataset after training."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this work, we have presented a fully self-supervised adaptive stereo method based on deep learning for remote-sensing application we call Self-Supervised adaptive convolutional neural network or in short SAda-Net. We introduce a novel self-supervised training method which is based on adaptively updating the ground truth that is created by our network in each training step. To this end, we remove noisy and incorrect points from the map using the left-right consistency check.\nWe argued for the feasibility of tracking inconsistent points in order to track the training process and network convergence if no other information is present. We then evaluated our method on a challenging real-life satellite imagery from the WorldView-3 satellite. We have shown that our method is able to compete with other state-of the art methods. While fine-tuning the trained weights of the evaluated methods on the new scenes can improve the accuracy of the specific method, we argue that accurate ground truth is often missing and too expensive to create. We therefore argue that our method, that does not rely on costly ground truth data but rather can use any satellite imagery for training is a step towards truly autonomous stereo vision for remote sensing."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Comparison on Jacksonville data</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S5.T1.1\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S5.T1.1.1.1\">Method</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T1.1.1.2\">MGM <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.13500v1#bib.bib2\" title=\"\">2</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T1.1.1.3\">SAdaNet (ours)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T1.1.1.4\">PSMNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.13500v1#bib.bib20\" title=\"\">20</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T1.1.1.5\">RaftStereo <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.13500v1#bib.bib25\" title=\"\">25</a>]</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.1.2.1\">recall</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.2.2\">0.894</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.2.3.1\">0.906</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.2.4\">0.800</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.2.5\">0.828</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.1.3.1\">precision</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.3.2\">0.843</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.3.3\">0.836</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.3.4.1\">0.891</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.3.5\">0.829</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.1.4.1\">jaccardIndex</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.4.2\">0.767</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.4.3.1\">0.769</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.4.4\">0.731</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.4.5\">0.707</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.1.5.1\">f-score</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.5.2\">0.868</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.5.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.5.3.1\">0.870</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.5.4\">0.8445</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.5.5\">0.828</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 1: Comparison on Jacksonville data"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Ablation study on Jacksonville data</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S5.T2.1\">\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S5.T2.1.1.1\">Method</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.1.1.2\">cosine similarity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.1.1.3\">trained similarity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.1.1.4\">\n<span class=\"ltx_text\" id=\"S5.T2.1.1.4.1\"></span> <span class=\"ltx_text\" id=\"S5.T2.1.1.4.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S5.T2.1.1.4.2.1\">\n<span class=\"ltx_tr\" id=\"S5.T2.1.1.4.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T2.1.1.4.2.1.1.1\">trained similarity +</span></span>\n<span class=\"ltx_tr\" id=\"S5.T2.1.1.4.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T2.1.1.4.2.1.2.1\">sub-pixel enhancement</span></span>\n</span></span><span class=\"ltx_text\" id=\"S5.T2.1.1.4.3\"></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.1.2.1\">recall</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.2.2\">0.896</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.2.3\">0.902</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.2.4.1\">0.906</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.1.3.1\">precision</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.3.2.1\">0.837</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.3.3\">0.834</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.3.4\">0.836</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.1.4.1\">jaccardIndex</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.4.2\">0.763</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.4.3\">0.765</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.4.4.1\">0.769</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.1.5.1\">f-score</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.1.5.2\">0.865</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.1.5.3\">0.867</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.1.5.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.5.4.1\">0.870</span></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 2: Ablation study on Jacksonville data"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Ablation study on DFC2019 data</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S5.T3.1\">\n<tr class=\"ltx_tr\" id=\"S5.T3.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S5.T3.1.1.1\">Method</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T3.1.1.2\">cosine similarity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T3.1.1.3\">trained similarity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T3.1.1.4\">\n<span class=\"ltx_text\" id=\"S5.T3.1.1.4.1\"></span> <span class=\"ltx_text\" id=\"S5.T3.1.1.4.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S5.T3.1.1.4.2.1\">\n<span class=\"ltx_tr\" id=\"S5.T3.1.1.4.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T3.1.1.4.2.1.1.1\">trained similarity +</span></span>\n<span class=\"ltx_tr\" id=\"S5.T3.1.1.4.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T3.1.1.4.2.1.2.1\">sub-pixel enhancement</span></span>\n</span></span><span class=\"ltx_text\" id=\"S5.T3.1.1.4.3\"></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S5.T3.1.2.1\">Train</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.1.3.1\">4-PE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.3.2\">12.064</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.3.3\">8.979</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.1.3.4.1\">8.514</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.1.4.1\">2-PE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.4.2\">27.376</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.4.3\">24.124</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.1.4.4.1\">18.079</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.1.5.1\">completion</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.5.2\">85.755</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.5.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.1.5.3.1\">90.245</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.5.4\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S5.T3.1.6.1\">Test</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.1.7.1\">4-PE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.7.2\">15.692</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.7.3\">13.399</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.7.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.1.7.4.1\">13.396</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.1.8.1\">2-PE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.8.2\">32.753</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.8.3\">30.191</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.8.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.1.8.4.1\">24.557</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.1.9.1\">completion</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T3.1.9.2\">82.748</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T3.1.9.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.1.9.3.1\">84.603</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T3.1.9.4\">-</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 3: Ablation study on DFC2019 data"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Results of our method on datasets from different domains</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S5.T4.1\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1\">Dataset</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.2\">4-PE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3\">3-PE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4\">2-PE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5\">1-PE</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.2.1\">Middlebury</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.2.2\">18.054</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.2.3\">19.820</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.2.4\">22.526</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.2.5\">29.196</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.3.1\">KITTI2015</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T4.1.3.2\">5.613</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T4.1.3.3\">8.260</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T4.1.3.4\">16.337</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T4.1.3.5\">41.51</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 4: Results of our method on datasets from different domains"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.13500v1_figure_1.png",
+            "caption": "Figure 1: Overview of our method. The input consists of two stereo rectified satellite image tiles. Our method does not need any additional input in order to be trained. We use the satellite stereo pipeline software (s2p) in order to project our depth estimation into world coordinates and create a point cloud as well as a digital surface model (dsm).",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/Netzwerk_2024_neu.png"
+        },
+        "2(a)": {
+            "figure_path": "2410.13500v1_figure_2(a).png",
+            "caption": "Figure 2: This image shows one example of the 2019 IEEE Data Fusion Contest (DFC2019) [11] data set where the scene has changed between capturing the ground truth data and the image data. F.l.t.r.: rectified reference image, rectified second image and ground truth disparity map. The large building visible in the panchromatic images is missing in the disparity map.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/building_gone/004_left.png"
+        },
+        "2(b)": {
+            "figure_path": "2410.13500v1_figure_2(b).png",
+            "caption": "Figure 2: This image shows one example of the 2019 IEEE Data Fusion Contest (DFC2019) [11] data set where the scene has changed between capturing the ground truth data and the image data. F.l.t.r.: rectified reference image, rectified second image and ground truth disparity map. The large building visible in the panchromatic images is missing in the disparity map.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/building_gone/004_right.png"
+        },
+        "2(c)": {
+            "figure_path": "2410.13500v1_figure_2(c).png",
+            "caption": "Figure 2: This image shows one example of the 2019 IEEE Data Fusion Contest (DFC2019) [11] data set where the scene has changed between capturing the ground truth data and the image data. F.l.t.r.: rectified reference image, rectified second image and ground truth disparity map. The large building visible in the panchromatic images is missing in the disparity map.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/building_gone/gt_4.png"
+        },
+        "3(a)": {
+            "figure_path": "2410.13500v1_figure_3(a).png",
+            "caption": "Figure 3: First row: AOI from Jacksonville, Florida USA using the RGB bands of the multispectral image instead of the panchromatic image for the sake of better visualization. This image was captured using the WorldView-3 [27] satellite in january 2015. Second row f.l.t.r: one reference tile of the area of interest, the predicted disparity map and the projected digital surface model that resulted from it.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/21JAN15_1_resized.png"
+        },
+        "3(b)": {
+            "figure_path": "2410.13500v1_figure_3(b).png",
+            "caption": "Figure 3: First row: AOI from Jacksonville, Florida USA using the RGB bands of the multispectral image instead of the panchromatic image for the sake of better visualization. This image was captured using the WorldView-3 [27] satellite in january 2015. Second row f.l.t.r: one reference tile of the area of interest, the predicted disparity map and the projected digital surface model that resulted from it.",
+            "url": "http://arxiv.org/html/2410.13500v1/x1.png"
+        },
+        "3(c)": {
+            "figure_path": "2410.13500v1_figure_3(c).png",
+            "caption": "Figure 3: First row: AOI from Jacksonville, Florida USA using the RGB bands of the multispectral image instead of the panchromatic image for the sake of better visualization. This image was captured using the WorldView-3 [27] satellite in january 2015. Second row f.l.t.r: one reference tile of the area of interest, the predicted disparity map and the projected digital surface model that resulted from it.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/sample_jack/disp.png"
+        },
+        "3(d)": {
+            "figure_path": "2410.13500v1_figure_3(d).png",
+            "caption": "Figure 3: First row: AOI from Jacksonville, Florida USA using the RGB bands of the multispectral image instead of the panchromatic image for the sake of better visualization. This image was captured using the WorldView-3 [27] satellite in january 2015. Second row f.l.t.r: one reference tile of the area of interest, the predicted disparity map and the projected digital surface model that resulted from it.",
+            "url": "http://arxiv.org/html/2410.13500v1/x2.png"
+        },
+        "4": {
+            "figure_path": "2410.13500v1_figure_4.png",
+            "caption": "Figure 4: Schematic of our training loop.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/Disp_creation_new.png"
+        },
+        "5": {
+            "figure_path": "2410.13500v1_figure_5.png",
+            "caption": "Figure 5: Detailed illustration of the CNN and patch creation part of our training loop.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/MatchingandCNN.png"
+        },
+        "6(a)": {
+            "figure_path": "2410.13500v1_figure_6(a).png",
+            "caption": "Figure 6: Evolution of the disparity map used as ground truth for self-supervision. F.l.t.r.: Epoch 0, Epoch 40, Epoch 60 and Epoch 300. The evolution of the number of inconsistent points can be seen in the second row plot. The blue lines indicate the shown disparity maps.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/evolution/epoch0_error1340985.png"
+        },
+        "6(b)": {
+            "figure_path": "2410.13500v1_figure_6(b).png",
+            "caption": "Figure 6: Evolution of the disparity map used as ground truth for self-supervision. F.l.t.r.: Epoch 0, Epoch 40, Epoch 60 and Epoch 300. The evolution of the number of inconsistent points can be seen in the second row plot. The blue lines indicate the shown disparity maps.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/evolution/epoch40_error1167351.png"
+        },
+        "6(c)": {
+            "figure_path": "2410.13500v1_figure_6(c).png",
+            "caption": "Figure 6: Evolution of the disparity map used as ground truth for self-supervision. F.l.t.r.: Epoch 0, Epoch 40, Epoch 60 and Epoch 300. The evolution of the number of inconsistent points can be seen in the second row plot. The blue lines indicate the shown disparity maps.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/evolution/epoch60_error237518.png"
+        },
+        "6(d)": {
+            "figure_path": "2410.13500v1_figure_6(d).png",
+            "caption": "Figure 6: Evolution of the disparity map used as ground truth for self-supervision. F.l.t.r.: Epoch 0, Epoch 40, Epoch 60 and Epoch 300. The evolution of the number of inconsistent points can be seen in the second row plot. The blue lines indicate the shown disparity maps.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/evolution/epoch300_error045849.png"
+        },
+        "6(e)": {
+            "figure_path": "2410.13500v1_figure_6(e).png",
+            "caption": "Figure 6: Evolution of the disparity map used as ground truth for self-supervision. F.l.t.r.: Epoch 0, Epoch 40, Epoch 60 and Epoch 300. The evolution of the number of inconsistent points can be seen in the second row plot. The blue lines indicate the shown disparity maps.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/evolution/label_nrincons_neu.png"
+        },
+        "7": {
+            "figure_path": "2410.13500v1_figure_7.png",
+            "caption": "Figure 7: Part of the digital surface model of the evaluated area created by our method.",
+            "url": "http://arxiv.org/html/2410.13500v1/x3.png"
+        },
+        "8(a)": {
+            "figure_path": "2410.13500v1_figure_8(a).png",
+            "caption": "Figure 8: Left: Disparity map created using only the feature extractor network. Right: Disparity map created using both the trained feature extractor and the trained similarity function. Missing predictions are marked in black.",
+            "url": "http://arxiv.org/html/2410.13500v1/x4.png"
+        },
+        "8(b)": {
+            "figure_path": "2410.13500v1_figure_8(b).png",
+            "caption": "Figure 8: Left: Disparity map created using only the feature extractor network. Right: Disparity map created using both the trained feature extractor and the trained similarity function. Missing predictions are marked in black.",
+            "url": "http://arxiv.org/html/2410.13500v1/x5.png"
+        },
+        "9(a)": {
+            "figure_path": "2410.13500v1_figure_9(a).png",
+            "caption": "Figure 9: Evolution of the number of inconsistent points (blue) and the end-point error of the training split (first row) and test split (second row).",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/epe_incons/train_evo_inconsepe.png"
+        },
+        "9(b)": {
+            "figure_path": "2410.13500v1_figure_9(b).png",
+            "caption": "Figure 9: Evolution of the number of inconsistent points (blue) and the end-point error of the training split (first row) and test split (second row).",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/epe_incons/test_evo_inconsepe.png"
+        },
+        "10(a)": {
+            "figure_path": "2410.13500v1_figure_10(a).png",
+            "caption": "Figure 10: Qualitative results of our method. From left to right, top to bottom: left image of an indoor scene from the Middlebury dataset, the resulting disparity map after training, left image of a driving scene from the KITTI2015 dataset, the resulting disparity map after training.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/mb/im0.png"
+        },
+        "10(b)": {
+            "figure_path": "2410.13500v1_figure_10(b).png",
+            "caption": "Figure 10: Qualitative results of our method. From left to right, top to bottom: left image of an indoor scene from the Middlebury dataset, the resulting disparity map after training, left image of a driving scene from the KITTI2015 dataset, the resulting disparity map after training.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/mb/sada_mb.png"
+        },
+        "10(c)": {
+            "figure_path": "2410.13500v1_figure_10(c).png",
+            "caption": "Figure 10: Qualitative results of our method. From left to right, top to bottom: left image of an indoor scene from the Middlebury dataset, the resulting disparity map after training, left image of a driving scene from the KITTI2015 dataset, the resulting disparity map after training.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/kitti/000169_10.png"
+        },
+        "10(d)": {
+            "figure_path": "2410.13500v1_figure_10(d).png",
+            "caption": "Figure 10: Qualitative results of our method. From left to right, top to bottom: left image of an indoor scene from the Middlebury dataset, the resulting disparity map after training, left image of a driving scene from the KITTI2015 dataset, the resulting disparity map after training.",
+            "url": "http://arxiv.org/html/2410.13500v1/extracted/5934478/img/kitti/kittitraineddisp.png"
+        }
+    },
+    "validation": true,
+    "references": [],
+    "url": "http://arxiv.org/html/2410.13500v1",
+    "Chart": [
+        "6(e)",
+        "9(a)",
+        "9(b)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ]
+        },
+        "2(a)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "5.2": [
+                "To further motivate the impact of our modules we conduct another experiment using the end-point metric and completion score in percentage from the available ground truth disparity from the DFC2019 dataset [11 ].",
+                "Instead of projecting our prediction into 3D space and comparing it to the ground-truth digital surface model, where each point which is within 1m of the ground truth is counted as correct, we use the 4-point error and the 2-point error as to compare the 2D disparity maps for accuracy.",
+                "For this in Eq.",
+                "4 is set to and respectively.",
+                "We furthermore omit the sub-pixel enhancement for the evaluation, as we do not use it to detect additional inconsistent points, instead using it to refine consistent points in the disparity map.",
+                "For this evaluation we select 20 random images from the dataset and remove samples with structures missing in the ground truth, such as Figure 2 or interference created by passing planes.",
+                "Due to the difficulty of creating ground truth disparities for aerial imagery, the ground truth disparity of flat surfaces in the disparity map observed in the data set can vary by up to four pixels.",
+                "Therefore we argue that the 4-point error is the best measurement for this specific dataset.",
+                "However as the sub-pixel enhancement impacts lower threshold end-point errors more, we also report on the 2-point error in this experiment.",
+                "The first column of Table 3 shows the accuracy of our trained feature extractor with the cosine similarity function.",
+                "The second column shows the improvement of the accuracy when the similarity function is trained as well.",
+                "The last column shows the improvement in accuracy when the sub-pixel enhancement as defined in Eq.",
+                "5 is used on the consistent points of the previous experiment.",
+                "Table 3 shows the improvement in accuracy for each added step of our method for the train split as well as the test split.",
+                "One can see that the accuracy of the method is stable for untrained samples, only sacrificing slightly on accuracy and completeness.",
+                "Furthermore it shows that the sub-pixel enhancement improves the accuracy of higher threshold end-point errors, such as the 4-point error, only slightly.",
+                "However it has an impact on the accuracy of lower threshold end-point errors, such as the 2-point error.",
+                "In order to motivate the correlation between the number of inconsistent points with the number of wrongly predicted points, Figure 9 shows the evolution of both for the train and test split of this experiment.",
+                "The blue line shows the total amount of inconsistent points which are removed using the left-right consistency check of the predicted output of the network after each training step.",
+                "The red line shows the total amount of wrongly predicted image points after each training step.",
+                "Figure 9 visualizes the correlation between the two metrics and that they converge to the same local minimum."
+            ]
+        },
+        "2(b)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "5.2": [
+                "To further motivate the impact of our modules we conduct another experiment using the end-point metric and completion score in percentage from the available ground truth disparity from the DFC2019 dataset [11 ].",
+                "Instead of projecting our prediction into 3D space and comparing it to the ground-truth digital surface model, where each point which is within 1m of the ground truth is counted as correct, we use the 4-point error and the 2-point error as to compare the 2D disparity maps for accuracy.",
+                "For this in Eq.",
+                "4 is set to and respectively.",
+                "We furthermore omit the sub-pixel enhancement for the evaluation, as we do not use it to detect additional inconsistent points, instead using it to refine consistent points in the disparity map.",
+                "For this evaluation we select 20 random images from the dataset and remove samples with structures missing in the ground truth, such as Figure 2 or interference created by passing planes.",
+                "Due to the difficulty of creating ground truth disparities for aerial imagery, the ground truth disparity of flat surfaces in the disparity map observed in the data set can vary by up to four pixels.",
+                "Therefore we argue that the 4-point error is the best measurement for this specific dataset.",
+                "However as the sub-pixel enhancement impacts lower threshold end-point errors more, we also report on the 2-point error in this experiment.",
+                "The first column of Table 3 shows the accuracy of our trained feature extractor with the cosine similarity function.",
+                "The second column shows the improvement of the accuracy when the similarity function is trained as well.",
+                "The last column shows the improvement in accuracy when the sub-pixel enhancement as defined in Eq.",
+                "5 is used on the consistent points of the previous experiment.",
+                "Table 3 shows the improvement in accuracy for each added step of our method for the train split as well as the test split.",
+                "One can see that the accuracy of the method is stable for untrained samples, only sacrificing slightly on accuracy and completeness.",
+                "Furthermore it shows that the sub-pixel enhancement improves the accuracy of higher threshold end-point errors, such as the 4-point error, only slightly.",
+                "However it has an impact on the accuracy of lower threshold end-point errors, such as the 2-point error.",
+                "In order to motivate the correlation between the number of inconsistent points with the number of wrongly predicted points, Figure 9 shows the evolution of both for the train and test split of this experiment.",
+                "The blue line shows the total amount of inconsistent points which are removed using the left-right consistency check of the predicted output of the network after each training step.",
+                "The red line shows the total amount of wrongly predicted image points after each training step.",
+                "Figure 9 visualizes the correlation between the two metrics and that they converge to the same local minimum."
+            ]
+        },
+        "2(c)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "5.2": [
+                "To further motivate the impact of our modules we conduct another experiment using the end-point metric and completion score in percentage from the available ground truth disparity from the DFC2019 dataset [11 ].",
+                "Instead of projecting our prediction into 3D space and comparing it to the ground-truth digital surface model, where each point which is within 1m of the ground truth is counted as correct, we use the 4-point error and the 2-point error as to compare the 2D disparity maps for accuracy.",
+                "For this in Eq.",
+                "4 is set to and respectively.",
+                "We furthermore omit the sub-pixel enhancement for the evaluation, as we do not use it to detect additional inconsistent points, instead using it to refine consistent points in the disparity map.",
+                "For this evaluation we select 20 random images from the dataset and remove samples with structures missing in the ground truth, such as Figure 2 or interference created by passing planes.",
+                "Due to the difficulty of creating ground truth disparities for aerial imagery, the ground truth disparity of flat surfaces in the disparity map observed in the data set can vary by up to four pixels.",
+                "Therefore we argue that the 4-point error is the best measurement for this specific dataset.",
+                "However as the sub-pixel enhancement impacts lower threshold end-point errors more, we also report on the 2-point error in this experiment.",
+                "The first column of Table 3 shows the accuracy of our trained feature extractor with the cosine similarity function.",
+                "The second column shows the improvement of the accuracy when the similarity function is trained as well.",
+                "The last column shows the improvement in accuracy when the sub-pixel enhancement as defined in Eq.",
+                "5 is used on the consistent points of the previous experiment.",
+                "Table 3 shows the improvement in accuracy for each added step of our method for the train split as well as the test split.",
+                "One can see that the accuracy of the method is stable for untrained samples, only sacrificing slightly on accuracy and completeness.",
+                "Furthermore it shows that the sub-pixel enhancement improves the accuracy of higher threshold end-point errors, such as the 4-point error, only slightly.",
+                "However it has an impact on the accuracy of lower threshold end-point errors, such as the 2-point error.",
+                "In order to motivate the correlation between the number of inconsistent points with the number of wrongly predicted points, Figure 9 shows the evolution of both for the train and test split of this experiment.",
+                "The blue line shows the total amount of inconsistent points which are removed using the left-right consistency check of the predicted output of the network after each training step.",
+                "The red line shows the total amount of wrongly predicted image points after each training step.",
+                "Figure 9 visualizes the correlation between the two metrics and that they converge to the same local minimum."
+            ]
+        },
+        "3(a)": {
+            "3": [
+                "In this work we use the area of interest (AOI) from the 2019 IEEE Data Fusion Contest (DFC2019) [11 ].",
+                "Furthermore we use the satellite stereo pipeline s2p [13 ] for the tiling, rectification and projection step.",
+                "This dataset also provides a digital surface model (dsm) for the AOI, which was created using a LiDAR scan.",
+                "We use this provided dsm for metric evaluation in our work.",
+                "For the evaluations, the metrics as described by M.Bosch in their work [26 ] is used.",
+                "An RGB image of the area of interest used in this evaluation, as well as an example of an extracted rectified reference tile, the disparity map predicted by our method and the resulting projected dsm can be seen in Figure 3 .",
+                "For this area, a ground truth dataset for the stereo matching task has been created.",
+                "Rectified image pairs together with corresponding disparities have been released to the public.",
+                "However, we only use the ground truth for the calculation of the end-point error, not for training itself.",
+                "For the training, we use satellite images from the SpaceNet challenge dataset [28 ] of the same area of interest.",
+                "To this end we use the panchromatic, not the multispectral images provided by the WorldView-3 satellite [27 ] as this band has a ground resolution of 0.31m per pixel while the eight-band multispectral imagery has a ground resolution of 1.24m per pixel."
+            ]
+        },
+        "3(b)": {
+            "3": [
+                "In this work we use the area of interest (AOI) from the 2019 IEEE Data Fusion Contest (DFC2019) [11 ].",
+                "Furthermore we use the satellite stereo pipeline s2p [13 ] for the tiling, rectification and projection step.",
+                "This dataset also provides a digital surface model (dsm) for the AOI, which was created using a LiDAR scan.",
+                "We use this provided dsm for metric evaluation in our work.",
+                "For the evaluations, the metrics as described by M.Bosch in their work [26 ] is used.",
+                "An RGB image of the area of interest used in this evaluation, as well as an example of an extracted rectified reference tile, the disparity map predicted by our method and the resulting projected dsm can be seen in Figure 3 .",
+                "For this area, a ground truth dataset for the stereo matching task has been created.",
+                "Rectified image pairs together with corresponding disparities have been released to the public.",
+                "However, we only use the ground truth for the calculation of the end-point error, not for training itself.",
+                "For the training, we use satellite images from the SpaceNet challenge dataset [28 ] of the same area of interest.",
+                "To this end we use the panchromatic, not the multispectral images provided by the WorldView-3 satellite [27 ] as this band has a ground resolution of 0.31m per pixel while the eight-band multispectral imagery has a ground resolution of 1.24m per pixel."
+            ]
+        },
+        "3(c)": {
+            "3": [
+                "In this work we use the area of interest (AOI) from the 2019 IEEE Data Fusion Contest (DFC2019) [11 ].",
+                "Furthermore we use the satellite stereo pipeline s2p [13 ] for the tiling, rectification and projection step.",
+                "This dataset also provides a digital surface model (dsm) for the AOI, which was created using a LiDAR scan.",
+                "We use this provided dsm for metric evaluation in our work.",
+                "For the evaluations, the metrics as described by M.Bosch in their work [26 ] is used.",
+                "An RGB image of the area of interest used in this evaluation, as well as an example of an extracted rectified reference tile, the disparity map predicted by our method and the resulting projected dsm can be seen in Figure 3 .",
+                "For this area, a ground truth dataset for the stereo matching task has been created.",
+                "Rectified image pairs together with corresponding disparities have been released to the public.",
+                "However, we only use the ground truth for the calculation of the end-point error, not for training itself.",
+                "For the training, we use satellite images from the SpaceNet challenge dataset [28 ] of the same area of interest.",
+                "To this end we use the panchromatic, not the multispectral images provided by the WorldView-3 satellite [27 ] as this band has a ground resolution of 0.31m per pixel while the eight-band multispectral imagery has a ground resolution of 1.24m per pixel."
+            ]
+        },
+        "3(d)": {
+            "3": [
+                "In this work we use the area of interest (AOI) from the 2019 IEEE Data Fusion Contest (DFC2019) [11 ].",
+                "Furthermore we use the satellite stereo pipeline s2p [13 ] for the tiling, rectification and projection step.",
+                "This dataset also provides a digital surface model (dsm) for the AOI, which was created using a LiDAR scan.",
+                "We use this provided dsm for metric evaluation in our work.",
+                "For the evaluations, the metrics as described by M.Bosch in their work [26 ] is used.",
+                "An RGB image of the area of interest used in this evaluation, as well as an example of an extracted rectified reference tile, the disparity map predicted by our method and the resulting projected dsm can be seen in Figure 3 .",
+                "For this area, a ground truth dataset for the stereo matching task has been created.",
+                "Rectified image pairs together with corresponding disparities have been released to the public.",
+                "However, we only use the ground truth for the calculation of the end-point error, not for training itself.",
+                "For the training, we use satellite images from the SpaceNet challenge dataset [28 ] of the same area of interest.",
+                "To this end we use the panchromatic, not the multispectral images provided by the WorldView-3 satellite [27 ] as this band has a ground resolution of 0.31m per pixel while the eight-band multispectral imagery has a ground resolution of 1.24m per pixel."
+            ]
+        },
+        "4": {
+            "4": [
+                "Figure 4 is a visual representation of how the training loop of our method works.",
+                "First, two stereo rectified satellite images are put into our CNN which creates the disparity estimation for each frame.",
+                "In the next step, the left-right consistency check [6 ] is used in order to get rid of inconsistent points which creates the sparse disparity map.",
+                "This sparse disparity map is then used for the training patch creation for the current iteration.",
+                "Using this patch, the hinge-loss is calculated and then back-propagated through the network.",
+                "Figure 5 shows more detailed illustrations of our network (orange dashed box) and how the patches used for training are created (green dashed box).",
+                "Our network consists of two main parts.",
+                "The first part learns rich and deep image features of the satellite images, the second trains similarity functions between extracted features, improving upon handcrafted similarity functions.",
+                "The output of the feature extraction network part is a 60-dimensional image, e.g.",
+                "For the sake of interpretability, we continue to show the panchromatic image in Figure 5 .",
+                "The trained deep feature images of the reference and the second image are concatenated and used as input for the similarity function part, the output is a 1 dimensional similarity measurement e.g.",
+                "The green dashed box shows how the sparse disparity map of the current iteration is used for training patch creation.",
+                "First, a patch around a random point with a consistent disparity value (in the current sparse ground truth) is chosen.",
+                "The corresponding patch (in the same location) from the panchromatic reference image is extracted.",
+                "Then the disparity value is used in order to get the position of the matching patch in the second image.",
+                "A random small offset along the horizontal axis is then added for the non matching crop of the second image.",
+                "After each training epoch, the sparse disparity maps are updated again and used as pseudo ground truth for the next epoch."
+            ]
+        },
+        "5": {
+            "4": [
+                "Figure 4 is a visual representation of how the training loop of our method works.",
+                "First, two stereo rectified satellite images are put into our CNN which creates the disparity estimation for each frame.",
+                "In the next step, the left-right consistency check [6 ] is used in order to get rid of inconsistent points which creates the sparse disparity map.",
+                "This sparse disparity map is then used for the training patch creation for the current iteration.",
+                "Using this patch, the hinge-loss is calculated and then back-propagated through the network.",
+                "Figure 5 shows more detailed illustrations of our network (orange dashed box) and how the patches used for training are created (green dashed box).",
+                "Our network consists of two main parts.",
+                "The first part learns rich and deep image features of the satellite images, the second trains similarity functions between extracted features, improving upon handcrafted similarity functions.",
+                "The output of the feature extraction network part is a 60-dimensional image, e.g.",
+                "For the sake of interpretability, we continue to show the panchromatic image in Figure 5 .",
+                "The trained deep feature images of the reference and the second image are concatenated and used as input for the similarity function part, the output is a 1 dimensional similarity measurement e.g.",
+                "The green dashed box shows how the sparse disparity map of the current iteration is used for training patch creation.",
+                "First, a patch around a random point with a consistent disparity value (in the current sparse ground truth) is chosen.",
+                "The corresponding patch (in the same location) from the panchromatic reference image is extracted.",
+                "Then the disparity value is used in order to get the position of the matching patch in the second image.",
+                "A random small offset along the horizontal axis is then added for the non matching crop of the second image.",
+                "After each training epoch, the sparse disparity maps are updated again and used as pseudo ground truth for the next epoch."
+            ]
+        },
+        "6(a)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "4.2": [
+                "Our self-supervised training is based on an adaptive sparse-to-dense update scheme.",
+                "For the initial step, the disparity map is calculated using the panchromatic image features from the satellite image with the cosine similarity function.",
+                "Then, the left-right consistency check [6 ] is used in order to remove inconsistent points.",
+                "The left-right consistency check is defined in Eq.",
+                "This evolution of the predicted disparity map can be seen in Figure 6 .",
+                "It shows that even if you start with a very sparse disparity map as initial ground truth, our update scheme produces dense and accurate maps after only 300 training epochs.",
+                "Furthermore, it shows that in early epochs of the training process, only easy to match image points, such as corners or edges of foreground objects (i.e.",
+                "roads and buildings) are consistent.",
+                "Using this strongly matching pixels as a starting point, the network slowly learns more ambiguous image features.",
+                "In theory, if no strong matching image points are found in the initial disparity map, the network could get stuck early during training, however this has never happened in practise during our experiments.",
+                "The second row of Figure 6 shows the total number of inconsistent points used for the tracking.",
+                "In our experiments, if the number of inconsistent points increases for 50 consecutive epochs, we stop the training process.",
+                "We argue, that the total sum of such removed points correlates with the amount of incorrect points and this can therefore be used for tracking network convergence and early-stopping.",
+                "In order to show this, we conduct an experiment on 20 randomly chosen image pairs for the training split and 20 randomly chosen image pairs for the test split from the 2019 IEEE Data Fusion Contest 2019 (DFC2019) [11 ] challenge.",
+                "We use the end-point error, as defined in Eq.",
+                "4 in order to track the accuracy of the disparity map.",
+                "The threshold gives the number of how close the prediction has to be to the ground truth in order to be counted as correct.",
+                "For example when using the 4-point error (), every predicted point which is within the range of to the ground truth is counted as being a correctly predicted image point."
+            ]
+        },
+        "6(b)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "4.2": [
+                "Our self-supervised training is based on an adaptive sparse-to-dense update scheme.",
+                "For the initial step, the disparity map is calculated using the panchromatic image features from the satellite image with the cosine similarity function.",
+                "Then, the left-right consistency check [6 ] is used in order to remove inconsistent points.",
+                "The left-right consistency check is defined in Eq.",
+                "This evolution of the predicted disparity map can be seen in Figure 6 .",
+                "It shows that even if you start with a very sparse disparity map as initial ground truth, our update scheme produces dense and accurate maps after only 300 training epochs.",
+                "Furthermore, it shows that in early epochs of the training process, only easy to match image points, such as corners or edges of foreground objects (i.e.",
+                "roads and buildings) are consistent.",
+                "Using this strongly matching pixels as a starting point, the network slowly learns more ambiguous image features.",
+                "In theory, if no strong matching image points are found in the initial disparity map, the network could get stuck early during training, however this has never happened in practise during our experiments.",
+                "The second row of Figure 6 shows the total number of inconsistent points used for the tracking.",
+                "In our experiments, if the number of inconsistent points increases for 50 consecutive epochs, we stop the training process.",
+                "We argue, that the total sum of such removed points correlates with the amount of incorrect points and this can therefore be used for tracking network convergence and early-stopping.",
+                "In order to show this, we conduct an experiment on 20 randomly chosen image pairs for the training split and 20 randomly chosen image pairs for the test split from the 2019 IEEE Data Fusion Contest 2019 (DFC2019) [11 ] challenge.",
+                "We use the end-point error, as defined in Eq.",
+                "4 in order to track the accuracy of the disparity map.",
+                "The threshold gives the number of how close the prediction has to be to the ground truth in order to be counted as correct.",
+                "For example when using the 4-point error (), every predicted point which is within the range of to the ground truth is counted as being a correctly predicted image point."
+            ]
+        },
+        "6(c)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "4.2": [
+                "Our self-supervised training is based on an adaptive sparse-to-dense update scheme.",
+                "For the initial step, the disparity map is calculated using the panchromatic image features from the satellite image with the cosine similarity function.",
+                "Then, the left-right consistency check [6 ] is used in order to remove inconsistent points.",
+                "The left-right consistency check is defined in Eq.",
+                "This evolution of the predicted disparity map can be seen in Figure 6 .",
+                "It shows that even if you start with a very sparse disparity map as initial ground truth, our update scheme produces dense and accurate maps after only 300 training epochs.",
+                "Furthermore, it shows that in early epochs of the training process, only easy to match image points, such as corners or edges of foreground objects (i.e.",
+                "roads and buildings) are consistent.",
+                "Using this strongly matching pixels as a starting point, the network slowly learns more ambiguous image features.",
+                "In theory, if no strong matching image points are found in the initial disparity map, the network could get stuck early during training, however this has never happened in practise during our experiments.",
+                "The second row of Figure 6 shows the total number of inconsistent points used for the tracking.",
+                "In our experiments, if the number of inconsistent points increases for 50 consecutive epochs, we stop the training process.",
+                "We argue, that the total sum of such removed points correlates with the amount of incorrect points and this can therefore be used for tracking network convergence and early-stopping.",
+                "In order to show this, we conduct an experiment on 20 randomly chosen image pairs for the training split and 20 randomly chosen image pairs for the test split from the 2019 IEEE Data Fusion Contest 2019 (DFC2019) [11 ] challenge.",
+                "We use the end-point error, as defined in Eq.",
+                "4 in order to track the accuracy of the disparity map.",
+                "The threshold gives the number of how close the prediction has to be to the ground truth in order to be counted as correct.",
+                "For example when using the 4-point error (), every predicted point which is within the range of to the ground truth is counted as being a correctly predicted image point."
+            ]
+        },
+        "6(d)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "4.2": [
+                "Our self-supervised training is based on an adaptive sparse-to-dense update scheme.",
+                "For the initial step, the disparity map is calculated using the panchromatic image features from the satellite image with the cosine similarity function.",
+                "Then, the left-right consistency check [6 ] is used in order to remove inconsistent points.",
+                "The left-right consistency check is defined in Eq.",
+                "This evolution of the predicted disparity map can be seen in Figure 6 .",
+                "It shows that even if you start with a very sparse disparity map as initial ground truth, our update scheme produces dense and accurate maps after only 300 training epochs.",
+                "Furthermore, it shows that in early epochs of the training process, only easy to match image points, such as corners or edges of foreground objects (i.e.",
+                "roads and buildings) are consistent.",
+                "Using this strongly matching pixels as a starting point, the network slowly learns more ambiguous image features.",
+                "In theory, if no strong matching image points are found in the initial disparity map, the network could get stuck early during training, however this has never happened in practise during our experiments.",
+                "The second row of Figure 6 shows the total number of inconsistent points used for the tracking.",
+                "In our experiments, if the number of inconsistent points increases for 50 consecutive epochs, we stop the training process.",
+                "We argue, that the total sum of such removed points correlates with the amount of incorrect points and this can therefore be used for tracking network convergence and early-stopping.",
+                "In order to show this, we conduct an experiment on 20 randomly chosen image pairs for the training split and 20 randomly chosen image pairs for the test split from the 2019 IEEE Data Fusion Contest 2019 (DFC2019) [11 ] challenge.",
+                "We use the end-point error, as defined in Eq.",
+                "4 in order to track the accuracy of the disparity map.",
+                "The threshold gives the number of how close the prediction has to be to the ground truth in order to be counted as correct.",
+                "For example when using the 4-point error (), every predicted point which is within the range of to the ground truth is counted as being a correctly predicted image point."
+            ]
+        },
+        "6(e)": {
+            "1": [
+                "Stereo Vision has been a major topic of computer vision for many years.",
+                "The goal of stereo vision is to extract 3D information of a scene using two neighboring images showing the same scene taken from different camera poses.",
+                "3D scene information is useful for many important applications, such as robotics, autonomous driving, 3D scene reconstructions or virtual and augmented reality.",
+                "3D reconstruction of urban aerial images is particular important for a multitude of use-cases, such as urban planning, environmental monitoring or disaster management and prevention.",
+                "The stereo estimation algorithm consists of four main steps, namely: feature extraction, matching cost calculation, disparity estimation and disparity refinement.",
+                "While traditional methods, such as SGM [1 ] or MGM [2 ] use handcrafted functions and features for the stereo estimation algorithm, recent work has seen major improvements by exchanging one or all of the steps using deep learning.",
+                "Deep-learning approaches, especially the use of convolutional neural networks, in short CNNs have been successfully applied to many areas of computer vision, often improving upon traditional methods in speed and performance.",
+                "One of the biggest drawbacks of deep learning methods however, is the reliance on accurate ground-truth data.",
+                "Creating such ground truth data is time consuming and expensive and therefore reliable ground-truth data sources are not available for many domains.",
+                "Furthermore, the generality of networks trained on a specific domain is questionable.",
+                "Previous works, such as the work from L. Hu et al.",
+                "[3 ] have shown that the generality of models is especially difficult for satellite images when trained with data from different continents.",
+                "The creation of such ground truth for specific scenes is costly and often many hours of manual labour are needed for it.",
+                "Especially creating detailed ground-truth data for the 3D-reconstruction task of urban scenes is often a futile task, as the scene will likely have changed by the time the data set is completed, as can be seen in Figure 2 .",
+                "In this example, taken from the DFC2019 [11 ] dataset, a building can be seen in the image that is not present in the ground truth disparity data.",
+                "We tackle this problem by creating a training routine that is completely independent from any such created ground truth and only uses the rectified panchromatic images as input in order to guide the training process.",
+                "Other such self-supervised stereo methods use the photo-consistency loss for training by warping one image using the estimated disparity map to warp the other image and then calculating the similarity between the warped image and itself.",
+                "Using this loss on its own however will lead to some artefacts, especially for homogeneous areas [4 ].",
+                "Therefore, many works suggest to use a combined loss, for instance combining the photo-consistency loss with some sort of regularization term, like disparity smoothness or correspondence consistency between the prediction for the left and right image frame [4 ][5 ].",
+                "Instead of the photo-consistency loss, we use a ’pseudo-ground truth’ created by our initialization step.",
+                "We use the left-right consistency check [6 ] in order to remove inconsistent points from the disparity map and consider the remaining disparity values as already correct.",
+                "This pseudo ground-truth is then consistently updated after each training step.",
+                "The evolution of such a ground truth over the epochs can be seen in Figure 6 .",
+                "Furthermore we show that the amount of inconsistent points correlates strongly with the amount of incorrect points and can therefore be used to track the training process of the network.",
+                "We show that while some consistent points in the ground truth are wrong, it does not influence the overall accuracy of the training process.",
+                "An overview of the whole method is illustrated in Figure 1 .",
+                "In summary, our contributions are as follows: We create a novel training scheme based on the left-right consistency check that does not rely on any ground-truth data, making our training truly self-supervised.",
+                "We create a CNN structure that is simple, lightweight and usable on most commercial hardware and yields good results for many different use-cases.",
+                "With only total trainable weights, it is lightweight when compared to other deep learning stereo methods which often use millions of trainable parameters.",
+                "We show that our method produces good results on difficult real life scenes taken from the WorldView-3 satellite."
+            ],
+            "4.2": [
+                "Our self-supervised training is based on an adaptive sparse-to-dense update scheme.",
+                "For the initial step, the disparity map is calculated using the panchromatic image features from the satellite image with the cosine similarity function.",
+                "Then, the left-right consistency check [6 ] is used in order to remove inconsistent points.",
+                "The left-right consistency check is defined in Eq.",
+                "This evolution of the predicted disparity map can be seen in Figure 6 .",
+                "It shows that even if you start with a very sparse disparity map as initial ground truth, our update scheme produces dense and accurate maps after only 300 training epochs.",
+                "Furthermore, it shows that in early epochs of the training process, only easy to match image points, such as corners or edges of foreground objects (i.e.",
+                "roads and buildings) are consistent.",
+                "Using this strongly matching pixels as a starting point, the network slowly learns more ambiguous image features.",
+                "In theory, if no strong matching image points are found in the initial disparity map, the network could get stuck early during training, however this has never happened in practise during our experiments.",
+                "The second row of Figure 6 shows the total number of inconsistent points used for the tracking.",
+                "In our experiments, if the number of inconsistent points increases for 50 consecutive epochs, we stop the training process.",
+                "We argue, that the total sum of such removed points correlates with the amount of incorrect points and this can therefore be used for tracking network convergence and early-stopping.",
+                "In order to show this, we conduct an experiment on 20 randomly chosen image pairs for the training split and 20 randomly chosen image pairs for the test split from the 2019 IEEE Data Fusion Contest 2019 (DFC2019) [11 ] challenge.",
+                "We use the end-point error, as defined in Eq.",
+                "4 in order to track the accuracy of the disparity map.",
+                "The threshold gives the number of how close the prediction has to be to the ground truth in order to be counted as correct.",
+                "For example when using the 4-point error (), every predicted point which is within the range of to the ground truth is counted as being a correctly predicted image point."
+            ]
+        },
+        "7": {
+            "5": [
+                "In this section, we compare the scores produced by our method with the scores of other popular deep learning based methods and the baseline method used by the s2p [13 ] software MGM [2 ].",
+                "We use the publicly available trained weights for the other deep learning methods.",
+                "We do not retrain or fine-tune the well-known state-of-the-art methods, because we want to show their accuracy if there is no possibility of fine-tuning or training from scratch because no ground truth data exists for the specific scene.",
+                "Even though ground truth depth data is available for this particular AOI, it is missing for most remote-sensing data.",
+                "We extend the s2p [13 ] pipeline, where the default matching algorithm is switched with our method or other deep learning based matching methods respectively for the experiment shown in Table 1 .",
+                "As Table 1 shows our self-supervised method outperforms all other evaluated methods in the evaluated area of interest with the exception of precision, where PSMNet is slightly better.",
+                "However PSMNet produces a less complete digital surface model, which can be seen by the lower completeness and f-score.",
+                "Therefore we argue that our method still compares favourably.",
+                "A result of our method, showing parts of the digital surface model of Jacksonville can be seen in Figure 7 ."
+            ]
+        },
+        "8(a)": {
+            "5.1": [
+                "In this section we perform some ablation studies in order to show the validity and impact of our method.",
+                "We perform every experiment on the same real life scenes taken from the WorldView-3 satellite as before, namely an area in Jacksonville, Florida USA.",
+                "First, we show our method only using the feature extractor part of the network with cosine similarity and no sub-pixel enhancement.",
+                "Then, we use the feature extractor as well as the trained similarity part and no sub-pixel enhancement.",
+                "The last step then shows the accuracy of feature extractor, trained similarity and sub-pixel enhancement together.",
+                "Table 2 shows that the scores improve with each step, with the exception of the precision.",
+                "This is expected as only using the trained feature extraction part of our method also leads to the sparsest reconstruction out of all three experiments conducted.",
+                "As the whole area of interest is rather large, it is more difficult to show small differences between the methods.",
+                "Therefore, to better illustrate the difference between only using the feature extractor and using the feature extractor plus trained similarity function, we show the disparity map of a small section from this ablation study created by these two methods in Figure 8 .",
+                "Here one can see, that only training the feature extractor leads to a less complete reconstruction (inconsistent points are illustrated in black) when compared to training both the feature extractor as well as the similarity function."
+            ]
+        },
+        "8(b)": {
+            "5.1": [
+                "In this section we perform some ablation studies in order to show the validity and impact of our method.",
+                "We perform every experiment on the same real life scenes taken from the WorldView-3 satellite as before, namely an area in Jacksonville, Florida USA.",
+                "First, we show our method only using the feature extractor part of the network with cosine similarity and no sub-pixel enhancement.",
+                "Then, we use the feature extractor as well as the trained similarity part and no sub-pixel enhancement.",
+                "The last step then shows the accuracy of feature extractor, trained similarity and sub-pixel enhancement together.",
+                "Table 2 shows that the scores improve with each step, with the exception of the precision.",
+                "This is expected as only using the trained feature extraction part of our method also leads to the sparsest reconstruction out of all three experiments conducted.",
+                "As the whole area of interest is rather large, it is more difficult to show small differences between the methods.",
+                "Therefore, to better illustrate the difference between only using the feature extractor and using the feature extractor plus trained similarity function, we show the disparity map of a small section from this ablation study created by these two methods in Figure 8 .",
+                "Here one can see, that only training the feature extractor leads to a less complete reconstruction (inconsistent points are illustrated in black) when compared to training both the feature extractor as well as the similarity function."
+            ]
+        },
+        "9(a)": {
+            "5.2": [
+                "To further motivate the impact of our modules we conduct another experiment using the end-point metric and completion score in percentage from the available ground truth disparity from the DFC2019 dataset [11 ].",
+                "Instead of projecting our prediction into 3D space and comparing it to the ground-truth digital surface model, where each point which is within 1m of the ground truth is counted as correct, we use the 4-point error and the 2-point error as to compare the 2D disparity maps for accuracy.",
+                "For this in Eq.",
+                "4 is set to and respectively.",
+                "We furthermore omit the sub-pixel enhancement for the evaluation, as we do not use it to detect additional inconsistent points, instead using it to refine consistent points in the disparity map.",
+                "For this evaluation we select 20 random images from the dataset and remove samples with structures missing in the ground truth, such as Figure 2 or interference created by passing planes.",
+                "Due to the difficulty of creating ground truth disparities for aerial imagery, the ground truth disparity of flat surfaces in the disparity map observed in the data set can vary by up to four pixels.",
+                "Therefore we argue that the 4-point error is the best measurement for this specific dataset.",
+                "However as the sub-pixel enhancement impacts lower threshold end-point errors more, we also report on the 2-point error in this experiment.",
+                "The first column of Table 3 shows the accuracy of our trained feature extractor with the cosine similarity function.",
+                "The second column shows the improvement of the accuracy when the similarity function is trained as well.",
+                "The last column shows the improvement in accuracy when the sub-pixel enhancement as defined in Eq.",
+                "5 is used on the consistent points of the previous experiment.",
+                "Table 3 shows the improvement in accuracy for each added step of our method for the train split as well as the test split.",
+                "One can see that the accuracy of the method is stable for untrained samples, only sacrificing slightly on accuracy and completeness.",
+                "Furthermore it shows that the sub-pixel enhancement improves the accuracy of higher threshold end-point errors, such as the 4-point error, only slightly.",
+                "However it has an impact on the accuracy of lower threshold end-point errors, such as the 2-point error.",
+                "In order to motivate the correlation between the number of inconsistent points with the number of wrongly predicted points, Figure 9 shows the evolution of both for the train and test split of this experiment.",
+                "The blue line shows the total amount of inconsistent points which are removed using the left-right consistency check of the predicted output of the network after each training step.",
+                "The red line shows the total amount of wrongly predicted image points after each training step.",
+                "Figure 9 visualizes the correlation between the two metrics and that they converge to the same local minimum."
+            ]
+        },
+        "9(b)": {
+            "5.2": [
+                "To further motivate the impact of our modules we conduct another experiment using the end-point metric and completion score in percentage from the available ground truth disparity from the DFC2019 dataset [11 ].",
+                "Instead of projecting our prediction into 3D space and comparing it to the ground-truth digital surface model, where each point which is within 1m of the ground truth is counted as correct, we use the 4-point error and the 2-point error as to compare the 2D disparity maps for accuracy.",
+                "For this in Eq.",
+                "4 is set to and respectively.",
+                "We furthermore omit the sub-pixel enhancement for the evaluation, as we do not use it to detect additional inconsistent points, instead using it to refine consistent points in the disparity map.",
+                "For this evaluation we select 20 random images from the dataset and remove samples with structures missing in the ground truth, such as Figure 2 or interference created by passing planes.",
+                "Due to the difficulty of creating ground truth disparities for aerial imagery, the ground truth disparity of flat surfaces in the disparity map observed in the data set can vary by up to four pixels.",
+                "Therefore we argue that the 4-point error is the best measurement for this specific dataset.",
+                "However as the sub-pixel enhancement impacts lower threshold end-point errors more, we also report on the 2-point error in this experiment.",
+                "The first column of Table 3 shows the accuracy of our trained feature extractor with the cosine similarity function.",
+                "The second column shows the improvement of the accuracy when the similarity function is trained as well.",
+                "The last column shows the improvement in accuracy when the sub-pixel enhancement as defined in Eq.",
+                "5 is used on the consistent points of the previous experiment.",
+                "Table 3 shows the improvement in accuracy for each added step of our method for the train split as well as the test split.",
+                "One can see that the accuracy of the method is stable for untrained samples, only sacrificing slightly on accuracy and completeness.",
+                "Furthermore it shows that the sub-pixel enhancement improves the accuracy of higher threshold end-point errors, such as the 4-point error, only slightly.",
+                "However it has an impact on the accuracy of lower threshold end-point errors, such as the 2-point error.",
+                "In order to motivate the correlation between the number of inconsistent points with the number of wrongly predicted points, Figure 9 shows the evolution of both for the train and test split of this experiment.",
+                "The blue line shows the total amount of inconsistent points which are removed using the left-right consistency check of the predicted output of the network after each training step.",
+                "The red line shows the total amount of wrongly predicted image points after each training step.",
+                "Figure 9 visualizes the correlation between the two metrics and that they converge to the same local minimum."
+            ]
+        },
+        "10(a)": {
+            "5.3": [
+                "In order to show the generality and robustness of our method, we perform additional experiments on datasets from different domains.",
+                "To this end, we use the same hyperparameters, stopping criteria and training setup as for the previous experiments.",
+                "We show qualitative and quantitative results for this experiments.",
+                "As we want to cover a broad range of different domains, we train and evaluate our method on a dataset with indoor scenes, namely Middlebury [35 ] as well as a dataset for autonomous driving called KITTI2015 [36 ].",
+                "Table 4 shows different end-point errors of our method for Middlebury and KITTI2015.",
+                "Figure 10 shows the left image and the predicted disparity map of our method for this image for one example of the Middlebury dataset and one example of the KITTI2015 dataset after training."
+            ]
+        },
+        "10(b)": {
+            "5.3": [
+                "In order to show the generality and robustness of our method, we perform additional experiments on datasets from different domains.",
+                "To this end, we use the same hyperparameters, stopping criteria and training setup as for the previous experiments.",
+                "We show qualitative and quantitative results for this experiments.",
+                "As we want to cover a broad range of different domains, we train and evaluate our method on a dataset with indoor scenes, namely Middlebury [35 ] as well as a dataset for autonomous driving called KITTI2015 [36 ].",
+                "Table 4 shows different end-point errors of our method for Middlebury and KITTI2015.",
+                "Figure 10 shows the left image and the predicted disparity map of our method for this image for one example of the Middlebury dataset and one example of the KITTI2015 dataset after training."
+            ]
+        },
+        "10(c)": {
+            "5.3": [
+                "In order to show the generality and robustness of our method, we perform additional experiments on datasets from different domains.",
+                "To this end, we use the same hyperparameters, stopping criteria and training setup as for the previous experiments.",
+                "We show qualitative and quantitative results for this experiments.",
+                "As we want to cover a broad range of different domains, we train and evaluate our method on a dataset with indoor scenes, namely Middlebury [35 ] as well as a dataset for autonomous driving called KITTI2015 [36 ].",
+                "Table 4 shows different end-point errors of our method for Middlebury and KITTI2015.",
+                "Figure 10 shows the left image and the predicted disparity map of our method for this image for one example of the Middlebury dataset and one example of the KITTI2015 dataset after training."
+            ]
+        },
+        "10(d)": {
+            "5.3": [
+                "In order to show the generality and robustness of our method, we perform additional experiments on datasets from different domains.",
+                "To this end, we use the same hyperparameters, stopping criteria and training setup as for the previous experiments.",
+                "We show qualitative and quantitative results for this experiments.",
+                "As we want to cover a broad range of different domains, we train and evaluate our method on a dataset with indoor scenes, namely Middlebury [35 ] as well as a dataset for autonomous driving called KITTI2015 [36 ].",
+                "Table 4 shows different end-point errors of our method for Middlebury and KITTI2015.",
+                "Figure 10 shows the left image and the predicted disparity map of our method for this image for one example of the Middlebury dataset and one example of the KITTI2015 dataset after training."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "5": [
+                "In this section, we compare the scores produced by our method with the scores of other popular deep learning based methods and the baseline method used by the s2p [13 ] software MGM [2 ].",
+                "We use the publicly available trained weights for the other deep learning methods.",
+                "We do not retrain or fine-tune the well-known state-of-the-art methods, because we want to show their accuracy if there is no possibility of fine-tuning or training from scratch because no ground truth data exists for the specific scene.",
+                "Even though ground truth depth data is available for this particular AOI, it is missing for most remote-sensing data.",
+                "We extend the s2p [13 ] pipeline, where the default matching algorithm is switched with our method or other deep learning based matching methods respectively for the experiment shown in Table 1 .",
+                "As Table 1 shows our self-supervised method outperforms all other evaluated methods in the evaluated area of interest with the exception of precision, where PSMNet is slightly better.",
+                "However PSMNet produces a less complete digital surface model, which can be seen by the lower completeness and f-score.",
+                "Therefore we argue that our method still compares favourably.",
+                "A result of our method, showing parts of the digital surface model of Jacksonville can be seen in Figure 7 ."
+            ]
+        },
+        "2": {
+            "5.1": [
+                "In this section we perform some ablation studies in order to show the validity and impact of our method.",
+                "We perform every experiment on the same real life scenes taken from the WorldView-3 satellite as before, namely an area in Jacksonville, Florida USA.",
+                "First, we show our method only using the feature extractor part of the network with cosine similarity and no sub-pixel enhancement.",
+                "Then, we use the feature extractor as well as the trained similarity part and no sub-pixel enhancement.",
+                "The last step then shows the accuracy of feature extractor, trained similarity and sub-pixel enhancement together.",
+                "Table 2 shows that the scores improve with each step, with the exception of the precision.",
+                "This is expected as only using the trained feature extraction part of our method also leads to the sparsest reconstruction out of all three experiments conducted.",
+                "As the whole area of interest is rather large, it is more difficult to show small differences between the methods.",
+                "Therefore, to better illustrate the difference between only using the feature extractor and using the feature extractor plus trained similarity function, we show the disparity map of a small section from this ablation study created by these two methods in Figure 8 .",
+                "Here one can see, that only training the feature extractor leads to a less complete reconstruction (inconsistent points are illustrated in black) when compared to training both the feature extractor as well as the similarity function."
+            ]
+        },
+        "3": {
+            "5.2": [
+                "To further motivate the impact of our modules we conduct another experiment using the end-point metric and completion score in percentage from the available ground truth disparity from the DFC2019 dataset [11 ].",
+                "Instead of projecting our prediction into 3D space and comparing it to the ground-truth digital surface model, where each point which is within 1m of the ground truth is counted as correct, we use the 4-point error and the 2-point error as to compare the 2D disparity maps for accuracy.",
+                "For this in Eq.",
+                "4 is set to and respectively.",
+                "We furthermore omit the sub-pixel enhancement for the evaluation, as we do not use it to detect additional inconsistent points, instead using it to refine consistent points in the disparity map.",
+                "For this evaluation we select 20 random images from the dataset and remove samples with structures missing in the ground truth, such as Figure 2 or interference created by passing planes.",
+                "Due to the difficulty of creating ground truth disparities for aerial imagery, the ground truth disparity of flat surfaces in the disparity map observed in the data set can vary by up to four pixels.",
+                "Therefore we argue that the 4-point error is the best measurement for this specific dataset.",
+                "However as the sub-pixel enhancement impacts lower threshold end-point errors more, we also report on the 2-point error in this experiment.",
+                "The first column of Table 3 shows the accuracy of our trained feature extractor with the cosine similarity function.",
+                "The second column shows the improvement of the accuracy when the similarity function is trained as well.",
+                "The last column shows the improvement in accuracy when the sub-pixel enhancement as defined in Eq.",
+                "5 is used on the consistent points of the previous experiment.",
+                "Table 3 shows the improvement in accuracy for each added step of our method for the train split as well as the test split.",
+                "One can see that the accuracy of the method is stable for untrained samples, only sacrificing slightly on accuracy and completeness.",
+                "Furthermore it shows that the sub-pixel enhancement improves the accuracy of higher threshold end-point errors, such as the 4-point error, only slightly.",
+                "However it has an impact on the accuracy of lower threshold end-point errors, such as the 2-point error.",
+                "In order to motivate the correlation between the number of inconsistent points with the number of wrongly predicted points, Figure 9 shows the evolution of both for the train and test split of this experiment.",
+                "The blue line shows the total amount of inconsistent points which are removed using the left-right consistency check of the predicted output of the network after each training step.",
+                "The red line shows the total amount of wrongly predicted image points after each training step.",
+                "Figure 9 visualizes the correlation between the two metrics and that they converge to the same local minimum."
+            ]
+        },
+        "4": {
+            "5.3": [
+                "In order to show the generality and robustness of our method, we perform additional experiments on datasets from different domains.",
+                "To this end, we use the same hyperparameters, stopping criteria and training setup as for the previous experiments.",
+                "We show qualitative and quantitative results for this experiments.",
+                "As we want to cover a broad range of different domains, we train and evaluate our method on a dataset with indoor scenes, namely Middlebury [35 ] as well as a dataset for autonomous driving called KITTI2015 [36 ].",
+                "Table 4 shows different end-point errors of our method for Middlebury and KITTI2015.",
+                "Figure 10 shows the left image and the predicted disparity map of our method for this image for one example of the Middlebury dataset and one example of the KITTI2015 dataset after training."
+            ]
+        }
+    },
+    "image_result": {
+        "6(e)": {
+            "1": {
+                "related_sentences_ids": [
+                    22,
+                    23,
+                    24,
+                    25
+                ]
+            },
+            "4.2": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "9(a)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        },
+        "9(b)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "2": {
+            "5.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "3": {
+            "5.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    5,
+                    8,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        },
+        "4": {
+            "5.3": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        }
+    }
+}

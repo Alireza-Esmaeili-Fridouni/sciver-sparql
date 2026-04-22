@@ -1,0 +1,942 @@
+{
+    "title": "TART \\scalerel* X : An Open-Source Tool-Augmented Framework for Explainable Table-Based Reasoning",
+    "abstract": "Current Large Language Models (LLMs) exhibit limited ability to understand table structures and to apply precise numerical reasoning, which is crucial for tasks such as table question answering (TQA) and table-based fact verification (TFV). To address these challenges, we introduce our Tool-Augmented Reasoning framework for Tables (TART), which integrates LLMs with specialized tools. TART contains three key components: a table formatter to ensure accurate data representation, a tool maker to develop specific computational tools, and an explanation generator to maintain explainability. We also present the ToolTab dataset, a new benchmark designed specifically for training LLMs in table–tool integration. Our experiments indicate that TART achieves substantial improvements over existing methods (e.g., Chain-of-Thought) by improving both the precision of data processing and the clarity of the reasoning process. Notably, TART paired with CodeLlama achieves 90.0% of the accuracy of the closed-sourced LLM GPT-3.5-turbo, highlighting its robustness in diverse real-world scenarios. All the code and data are available at https://github.com/XinyuanLu00/TART.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Tabular data is prevalent across multiple fields such as scientific research, financial reporting, and healthcare records [11  ###reference_b11###]. Manual handling of such data can be both routine and error-prone, or may require specialized skills, highlighting the need for automated table reasoning [2  ###reference_b2###].\nTypical table-based reasoning tasks include  table question answering (TQA), which extracts precise information from tables to answer given queries [7  ###reference_b7###, 48  ###reference_b48###, 25  ###reference_b25###], and table-based fact verification (TFV), which verifies the correctness of statements by cross-referencing them with facts stored in tables [33  ###reference_b33###, 22  ###reference_b22###].\n###figure_1### ###figure_2### Modern large language models (LLMs) such as GPT-4 [26  ###reference_b26###] have shown remarkable reasoning capabilities across a variety of tasks, spurring interest in their application to table-based tasks [41  ###reference_b41###]. However, table-based reasoning presents unique challenges for LLMs, which are primarily trained on sequential text data [44  ###reference_b44###], as illustrated by a real-world example in Figure 1  ###reference_###.\n(1) Understanding and operating on the structure of teh table: LLMs must adapt to the non-linear format of the tables, which demands unique reasoning skills such as recognizing headers, interpreting the roles of the rows and the columns, and precisely extracting information from relevant table cells. (2) Precise numerical reasoning: Tables often contain quantitative information that requires precise calculations and comparisons. LLMs must perform operations such as summation, averaging, or trend analysis accurately, often over multiple cells or tables, which is a shift from their usual text-based reasoning tasks [15  ###reference_b15###, 18  ###reference_b18###]. (3) Reasoning planning: LLMs often need to plan several reasoning steps ahead.\nThis includes decomposing the original question, determining which table parts are relevant and anticipating intermediate calculations or data transformations.\nExisting approaches that use LLMs for table-based reasoning can be broadly classified into two categories. One is chain-of-thought (CoT) reasoning [37  ###reference_b37###], in which the model is prompted to perform step-by-step reasoning over the input table flattened as a textual sequence [44  ###reference_b44###, 16  ###reference_b16###, 4  ###reference_b4###, 41  ###reference_b41###]. Despite its flexibility, CoT often lacks precision in tabular operations and numerical reasoning, such as sorting, counting, and filtering [39  ###reference_b39###]. On the other hand, program-based reasoning (PoT) [12  ###reference_b12###, 5  ###reference_b5###] prompts the model to generate SQL or Python code to enable precise reasoning [19  ###reference_b19###, 45  ###reference_b45###, 36  ###reference_b36###, 39  ###reference_b39###]. However, this method tends to struggle with planning and its reasoning is less understandable for humans [45  ###reference_b45###]. Therefore, there is potential value in integrating the advantages of program-based and textual reasoning, to achieve both high precision and explainability in table-based reasoning.\nInspired by the recent paradigm of tool-augmented language models [35  ###reference_b35###, 31  ###reference_b31###], we propose Tool-Augmented Reasoning framework for Tables (TART), which integrates external tool calling into the chain-of-thought reasoning process, as shown in Figure 2  ###reference_###.\nInitially, TART processes the input table using a specialized module table formatter to clean and to format the raw table data, preparing it for the subsequent table operations. Subsequently, the tool maker calls specialized tools (Python functions) for tabular manipulation and numerical reasoning (e.g., adding columns, selecting rows, and grouping). Alongside these tools, TART also crafts a reasoning plan that outlines the programmatic calling sequence of the tools, specifying the necessary arguments and the expected return values for each call.\nFinally, following the structured reasoning plan, the explanation generator produces a hybrid text-and-program output, integrating calls to external tools into coherent, human-readable chain-of-thought explanations. Hence, TART efficiently delegates table operations and precise numerical calculations to generated tools, while preserving the planning and explainability of CoT.\nTo train the modules in TART, we further synthesize the ToolTab dataset by distilling knowledge from a teacher LLM. We evaluate TART on nine different table-based reasoning benchmarks. The results highlight the effectiveness of integrating task-specific tools for enhancing complex reasoning capabilities. Notably, TART consistently outperformed the CoT baseline, achieving near-parity with GPT-3.5-turbo on several benchmarks, showcasing its practical utility in real-world scenarios."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": "Table-based reasoning tasks involve interpreting and manipulating data from structured tabular sources to answer questions, verify facts, or generate summaries. Early approaches used executable SQL or SPARQL to interact with tabular data [42  ###reference_b42###, 43  ###reference_b43###], or graph neural networks to better encode table structures [46  ###reference_b46###, 40  ###reference_b40###]. However, they typically suffer from poor generalization capabilities due to their reliance on specific table formats and linguistic patterns.\nRecently, large language models (LLMs) have shown great potential in improving table-based reasoning tasks. Pioneering studies have focused on developing table pre-training strategies, where LLMs are trained with sentence-table pairs to enhance their general table reasoning capabilities [6  ###reference_b6###, 15  ###reference_b15###, 47  ###reference_b47###, 13  ###reference_b13###, 41  ###reference_b41###]. Subsequent work further explored different reasoning strategies to improve efficacy. For example, Ye et al.[41  ###reference_b41###] proposed using LLMs as decomposers to effectively reason over tables by breaking down large tables into smaller sub-evidence and complex questions into simpler sub-questions. Want et al.[36  ###reference_b36###] introduced the Chain-of-Table framework, where tabular data is explicitly used in the reasoning chain for intermediate thoughts.\nReAcTable [45  ###reference_b45###] combined reactive and proactive reasoning strategies to improve accuracy and retrieval from complex tables.\nDespite these advances, these approaches primarily rely on pure textual reasoning, such as chain-of-thought, which sacrifices the precision required for table manipulations and numerical reasoning, both crucial for table-based reasoning.\nTo address these limitations, TART extends the use of LLMs with integrated external tools, aimed at improving reasoning precision with function execution while maintaining explainability with LLM-based reasoning. Unlike previous methods that focus on a single reasoning strategy, TART enhances table reasoning with multiple strategies: formatting tables for better data representation, calling tools for precise calculation, and generating user-friendly explanations that clarify the reasoning process."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Methodology",
+            "text": "Generally, a table-based reasoning model, , parameterized by , takes an input query  and a table  to produce a response . Based on this generic formulation, the nature of  and  differs depending on the specific table reasoning task:\nin table-based QA,  is a question and  is the answer; in table-based fact verification,  is a claim and  is its veracity label; in table summarization,  specifies the requirement and  is the summary. A table  is characterized by a caption  and its contents , where  and  represent the number of rows and columns, respectively. Each cell  contains data .\nTo build an accurate and explainable table-reasoning framework, our proposed Tool-Augmented Reasoning framework for Tables (TART) integrates the call to external tools into the chain-of-thought reasoning process. TART consists of three reasoning modules (Figure 2  ###reference_###):\n\\small{\\textbf{1}}⃝ Table Formatter; \\small{\\textbf{2}}⃝ Tool Maker; \\small{\\textbf{3}}⃝ Explanation Generator.\n1. Table Formatter. TART first transforms the original table  with guidance from the query  into a formatted table . The formatter optimizes data formats, aligns columns, and adjusts data types as needed for the query, producing a well-formatted table that is used in subsequent reasoning.\n2. Tool Maker. Given  , the tool maker generates a set of candidate tools  useful for solving . It also develops a reasoning plan  that details the high-level reasoning, which includes the tool calling order, as well as the necessary arguments and the expected return values for the tool calls.\n3. Explanation Generator. Given the reasoning plan  as a programmatic guide for chain-of-thought reasoning, the explanation generator is responsible for producing a user-friendly explanation  that incorporates the use of the tools. The explanation also concludes with the final answer , derived from the execution of the reasoning plan ."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Table Formatter",
+            "text": "We first train a specialized open-sourced large language model as the table formatter , which transforms the noisy raw input table , into a more structured and manageable format, , to facilitate subsequent reasoning\nwhere the output table  is formatted in three aspects. (1) Data Cleaning: the model formats the cell values, such as removing currency symbols and textual footnotes to facilitate the execution of external functions to perform table operations or numerical reasoning. (2) Data Standardization: It converts different data representations into a uniform format, e.g., transforms the data from formats like “MM/DD/YYYY” to a consistent “YYYY-MM-DD” format across the entire table. (3) Error Handling: the model is also responsible for fixing obvious errors or missing values in the table, such as automatically inferring header names for columns without the table headers. We introduce the table formatter to ensure that the data in the input table is uniform and optimized for subsequent reasoning, especially to make it more compatible with function execution. In practice, we transform the formatted table  into a Python array, facilitating easier interpretation and processing by subsequent reasoning modules."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Tool Maker",
+            "text": "Recent studies have shown that LLMs have the capability of synthesizing relevant tools by understanding the problem context and creating solutions based on the crafted tools [31  ###reference_b31###, 3  ###reference_b3###, 35  ###reference_b35###]. Motivated by this, we train another specialized LLM  as a tool maker, which takes as input the reformatted table  and the query  to generate a set of candidate tools  and develops a reasoning plan  that details the high-level reasoning steps.\nThe tool set  consists of  specialized tools and each tool  is a Python function that performs table operations (e.g., get_column_by_name), numerical reasoning (e.g., average, argmax), or higher-level functions (e.g., linear_regression). In table-based reasoning, these automated tools are essential to handle reasoning tasks that textual-based LLMs cannot address effectively, thereby significantly enhancing their problem-solving capacities.\nUnlike previous work that manually defined a small number () of hand-crafted tools [20  ###reference_b20###, 27  ###reference_b27###] or retrieved tools from a predefined set [29  ###reference_b29###, 23  ###reference_b23###], we choose to train a specialized tool maker model that learns to generate tools dynamically, based on the specifics of the table and the context of the problem.\nThis approach not only preserves the model’s ability to “extract” previously encountered tools from its parametric memory, but also empowers the model to create novel tools as needed for unique problems, as shown in Section 4.4  ###reference_###.\nWhile generating tools offers greater flexibility, it is crucial to prevent the tool maker from creating overly-specific tools (e.g., count_people_on_third_floor), as this would hinder its ability to generalize to new problems. To address this issue, we incorporate tool abstraction and tool deduplication steps when constructing synthetic data for training the module (elaborated on in Section 3.4  ###reference_###).\nIn addition to generating useful tools, the model also constructs a high-level reasoning plan , which outlines how the tools should be applied. The reasoning plan is formulated as a sequence of  function calls. Each function call  includes the function , the argument  passed to the function, and the variable  that stores the result of the function call .\nThis reasoning plan acts as a programmatic blueprint, guiding the table-based reasoning process. Both the tool set  and the reasoning plan  are then provided to the explanation generator, which produces the final explainable reasoning output."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Explanation Generator",
+            "text": "While program-based reasoning plans are precise, they are often difficult for non-expert users to understand. Moreover, certain types of reasoning, such as commonsense or narrative-based reasoning, are better communicated in natural language. To address this, TART incorporates a specialized module called the explanation generator , which generates chain-of-thought natural language explanations integrated with function calls, following the steps outlined in the reasoning plan\nThe final output  of TART provides detailed explanations for the function calls. For example, the function call get_column_by_name is explained as, “First, retrieve the column listing snowfall in inches.” Additionally, the explanation generator groups related function calls together to create coherent and easy-to-follow explanations, as illustrated in Figure 2  ###reference_###."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "Model Training",
+            "text": "As no prior work adopts the tool-augmented LLM framework for table reasoning, there does not exist training data to train the modules Table Formatter, Tool Maker and Explanation Generator (, , and ) in TART. Previous studies have demonstrated that smaller LLMs can learn from distilling the generated outputs of larger teacher LLMs that have better reasoning capabilities [38  ###reference_b38###, 34  ###reference_b34###, 17  ###reference_b17###]. Following this, we use a teacher LLM  to first synthesize tool-integrated solution trajectories for a set of seed table-based reasoning tasks. These high-quality solution trajectories serve as the blueprint from which we automatically extract and rearrange their components to build training sets for , , and , the three modules used in TART.\nFor all modules, we use GPT-4 as the teacher LLM  to generate training data. As shown in Table 4  ###reference_###, we select five diverse table reasoning datasets: two from TQA and three from TFV, spanning general knowledge (Wikipedia) as well as domains such as finance, health, and scientific documents. These datasets provide a broad range of reasoning types. We few-shot prompt  to generate tool-integrated solutions for training instances for each dataset. In each solution, the model is prompted to clean the table, invent useful tools, and propose a reasoning plan along with explanations. We provide our prompt in Appendix F  ###reference_###.\nAfter generating the solutions, we evaluate the final answers against the ground truth, retaining only the instances with correct answers. Subsequently, we refine the solutions by removing overly specific tools through tool abstraction and tool deduplication. Tool abstraction filters out tools that appear only once, keeping those with broader applicability. Tool deduplication consolidates similar tools that perform the same function, but have different names or implementations (e.g., add and sum). As a result, we obtain 11,701, 9,916, and 9,916 training instances for the table formatter , tool maker , and explanation generator , respectively. We refer to this training dataset as ToolTab, with detailed statistics provided in Table 5  ###reference_###.\nInstruction fine-tuning [24  ###reference_b24###, 10  ###reference_b10###] has emerged as a critical strategy that directs LLMs to adhere to specified instructions, facilitating their reasoning capability across a wide range of table-based tasks. Therefore, we use open-source LLMs with instruction tuning as the backbone models for the modules of TART, specifically Llama2-7B [32  ###reference_b32###], Llama3-8B, CodeLlama-7B [30  ###reference_b30###] and Deepseek-Coder-7B-Instruct-V1.5 [14  ###reference_b14###]. We fine-tune all TART modules independently on their respective training datasets from ToolTab, using the standard next-token prediction objective."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Main Results",
+            "text": "We first evaluate TART and the baselines on in-domain datasets, where their training sets are used to construct ToolTab. The experimental results, as shown in Table 1  ###reference_###, reveal a notable performance improvement in our model compared to baseline models. We have four major observations.\n1. TART consistently outperforms CoT across all four backbone models and datasets. For example, with CodeLlama-7b as the backbone model, TART outperforms DirectQA and CoT by 16.3% and 41.9% on average, respectively. This highlights the effectiveness of integrating task-specific tools in enhancing complex reasoning capabilities.\n2. With CodeLlama-7b as the backbone model of TART, it achieves the highest accuracy increase of 41.9%., whereas Llama3-8b shows the least improvement of 22.7%. This discrepancy is likely because of CodeLlama-7b’s specialized pre-training in coding tasks, which enhances the capabilities of creating tools for structured queries and operations.\n3. The performance gains of TART also vary for different datasets, with FinQA showing the highest increase, while PubHealthTab shows the least. This discrepancy suggests that the financial focus of the FinQA dataset, which demands extensive numerical reasoning and structured data manipulation, benefits significantly from the TART approach.\n4. Using closed-source models (GPT-3.5-turbo and GPT-4) as the backbone models for TART achieves an average accuracy of 74.9, significantly outperforming the open-source counterparts, which average at 60.0 accuracy. Nonetheless, the highest-performing open-source model DeepSeek-7b reaches up to 90.0% of GPT-3.5-turbo’s performance and 77.6% of GPT-4, illustrating the competitiveness of open-source models in the creation and use of tools despite the model size gap."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Out-of-Domain Results",
+            "text": "We hypothesize that the TART has enhanced generalization capabilities compared to CoT due to its ability to create and use general tools. To validate this, we further evaluate TART across four different out-of-domain (OOD) datasets: HiTab (HIT), WikiTableQuestion (WTQ), TAT-QA (TAT), and HybridQA (HYQ). The results are shown in Table 2  ###reference_###.\nThe TART method demonstrates variable effectiveness, with notable improvements in certain contexts. For instance, it achieves an average accuracy increase of 29.3% on the WTQ dataset, indicating robust domain-transfer capabilities. The Deepseek-7b backbone model particularly excels, with 30.6% increase in accuracy. We hypothesize that this superiority stems from its pre-training on coding tasks, which equips it with the capability of effectively creating and using tools in novel domains, surpassing pure-text-based pretraining models such as Llama-2-7b. The analysis in Section 4.4  ###reference_### supports our hypothesis, suggesting that TART excels in developing generic table reasoning functions that generalize well across different domains."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Impact of Foundation Models",
+            "text": "To explore the optimal module combinations within the TART framework, we explore various pairings of table formatter and toolmaker modules shown in Table 3  ###reference_###. We find that using Llama-3-8B as the table formatter and DeepSeek-7B as the tool maker achieves the best average execution rate (76.8) and accuracy (68.6). This aligns with our expectations given that Llama-3-8B excels in processing long tables while DeepSeek-7B, with its pre-training on code, demonstrates superior capability in tool creation. Detailed results are shown in Table 6  ###reference_### in Appendix B  ###reference_###.\n###figure_3### ###figure_4###"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Analysis of Tool Creation",
+            "text": "We then performed an in-depth analysis of how TART creates and utilizes tools shown in the Section 4.4.1  ###reference_.SSS1### and Section 4.4.2  ###reference_.SSS2###."
+        },
+        {
+            "section_id": "4.4.1",
+            "parent_section_id": "4.4",
+            "section_name": "4.4.1 Tool Distribution.",
+            "text": "Figure 3  ###reference_### (left) illustrates the tool usage distribution across different backbone models in TART, highlighting a long-tail distribution. The most frequently used tools are primarily associated with table processing (e.g., get_column_by_name) and numerical reasoning (e.g., add), aligning with our observations in Section 4.1  ###reference_###. Figure 3  ###reference_### (right) provides a detailed breakdown of tool categories for the top-30 tools, showing that table preprocessing and numerical reasoning tools are the most prevalent. This supports the consistency of tool utilization patterns within TART."
+        },
+        {
+            "section_id": "4.4.2",
+            "parent_section_id": "4.4",
+            "section_name": "4.4.2 Tool Overlap on OOD Datasets.",
+            "text": "Figure 5  ###reference_### illustrates the tool overlap between in-domain datasets and OOD datasets. We find that code pre-training models (CodeLlama-7b and DeepSeek-7b) exhibit a tendency to reuse existing tools when adapting to OOD data. However, text pre-training models demonstrate less overlap, indicating that they tend to solve problems by crafting new tools. The tendency to reuse tools might explain why code pre-training models gain better generalization capabilities in unfamiliar data.\n###figure_5### ###figure_6###"
+        },
+        {
+            "section_id": "4.4.3",
+            "parent_section_id": "4.4",
+            "section_name": "4.4.3 Tool Creation and Usage Analysis.",
+            "text": "Figure 5  ###reference_### further reveals that although Llama2-7b frequently reuses tools, it often applies them inappropriately. In contrast, CodeLlama-7b not only exhibits a high rate of tool reuse, but also demonstrates a greater accuracy in their appropriate application. Meanwhile, Llama3-8b, despite its lower rate of tool reuse, excels in the correct usage of tools, which contributes to its superior performance.\n###figure_7###"
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "Case Study",
+            "text": "To gain deeper insights into the advantages of TART over CoT reasoning, we conducted a case study, shown in Figure 6  ###reference_###. The examples highlight the limitation of CoT in numerical reasoning and table preprocessing, such as incorrect calculation (Figure 6  ###reference_### a) and incorrect retrieval (Figure 6  ###reference_### b). Conversely, TART overcomes these challenges effectively via integrating specialized tools like subtract and get_column_by_index. Despite these strengths, TART still encounters issues related to data type mismatches and incorrect programming plans. A detailed analysis of error types in TART can be found in Appendix E  ###reference_###."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion and Future Work",
+            "text": "In this paper, we introduce an open-source framework to improve table-based reasoning through the Tool-Augmented Reasoning framework for Tables (TART). This framework solves the challenges of current LLMs’ limited ability to understand table structure and execute precise numerical calculations, and maintains explainability. TART consists of a table formatter for accurate data representation, a tool maker for creating specialized tools, and an explanation generator maintaining interpretable explanations. To train TART, we present the ToolTab dataset, a novel benchmark containing a diverse set of real-world tables and their tool-augmented solutions. Experiments across nine benchmarks show that integrating our TART method into different open-sourced LLMs enhances accuracy on table-based reasoning. Furthermore, in-depth analysis revealed that TART effectively learns and uses tools. Future work could extend TART to a multimodal framework by incorporating image-based question-answering and fact-verification to generate richer explanations. Additionally, generating explanations to satisfy the needs of different end users, such as laypeople and experts, could further improve the TART’s applicability and impact."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Dataset Composition for TART Training",
+            "text": "In Table 4  ###reference_###, we show the composition of the seed datasets used for training our TART model. These datasets vary in terms of the tasks, the domains, and the types of input and output data. For instance, TabMWP and FinQA focus on TableQA tasks within mathematics and finance domains respectively, requiring a combination of tables, text, and questions as inputs, with short answers as outputs. Meanwhile, PubHealthTab, TabFact, and SCITAB target table fact-checking tasks across health, general Wikipedia, and scientific article domains. These datasets similarly involve tables and claims as inputs but differ in the specifics of the domain-related claims, each producing a short label as an output. To construct the ToolTab, we obtain 11,701, 9,916, and 9,916 training instances for the table formatter , tool maker , and explanation generator , respectively. Detailed statistics are provided in Table 5  ###reference_###."
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Different Backbone Combinations",
+            "text": "In the pursuit of identifying optimal module combinations within the TART framework, we explore various pairings of table formatter and toolmaker modules shown in Table 6  ###reference_###. The combination of Llama-3-8B as the table formatter and DeepSeek-7B as the tool maker performs the most effective pairing, having the best average execution rate and accuracy (76.8 and 68.6 respectively). This best combination aligns with our expectations given that Llama-3-8B excels in processing long tables while DeepSeek-7B, with its pre-training on code, demonstrates superior capability in tool creation."
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Tool Use on Different Backbone Models",
+            "text": "Table 7  ###reference_### shows the top-10 tools that dominate the table processing (e.g., get_column_by_name) and numerical reasoning (e.g., add), consistent with our earlier findings in Section 4.1  ###reference_###. Further illustrating this, Figure 3  ###reference_### (b) presents a tool categorization for the top 30 functions. We can see that table preprocessing tools constitute the highest percentage at 71.0%, followed by numerical reasoning tools at 21.8%. Together, these categories account for over 90% of tool usage, verifying our assumption that TART is better at table preprocessing and numerical reasoning."
+        },
+        {
+            "section_id": "Appendix 4",
+            "parent_section_id": null,
+            "section_name": "Appendix D CoT Baseline Implementation",
+            "text": "For a direct and fair comparison with TART, the same number of CoT samples are generated using the same IDs from the TART training dataset. These samples are generated using GPT-4, prompted with two ICL examples (detailed in Appendix F  ###reference_###). In total, we have 9,916 training instances.\nSimilarly to TART, the CoT baseline was implemented across four different backbone models: Llama2-7b-hf, Llama3-8b, CodeLlama-7b-hf, and DeepSeek-Coder-7b-Instruct-V1.5. Each model was instructed to generate a step-by-step reasoning explanation followed by the final answer as per the instructions:\nINSTRUCTION: Given the following table, and question, generate a step-by-step reasoning explanation and the final answer.\nThe training process was aligned with that of TART to ensure experimental consistency. Llama-2-7b-hf, CodeLlama-7b-hf, and deepseek-coder-7b-instruct-v1.5 each requires a single GPU for approximately 12 hours, using a batch size of 4, a learning rate of 5e-5, a sequence length of 1500, gradient accumulation steps of 2, and 10 training epochs. Training Llama-3-8b requires up to 2 GPUs for around 10 hours with the same settings."
+        },
+        {
+            "section_id": "Appendix 5",
+            "parent_section_id": null,
+            "section_name": "Appendix E Error Analysis",
+            "text": "To precisely categorize error types in CoT reasoning, we annotate 50 randomly selected CoT error cases. The result (Figure 7  ###reference_###) shows that the major error type is incorrect numerical reasoning, followed by errors related to table operations. This analysis verifies the necessity for our proposed TART, which addresses these issues by integrating specialized numerical and table operation tools.\n###figure_8###"
+        },
+        {
+            "section_id": "Appendix 6",
+            "parent_section_id": null,
+            "section_name": "Appendix F Prompts",
+            "text": "We provide detailed prompts of the TART framework, including the tool discovery process and explanation generation process.\nTool Discovery Prompt:\nTask Description: Given a table and a question, \nthe task is to generate a python program to \nanswer the question. \nRequirements:\n1. First define some functions to be used in the program.\n2. Try to reuse the functions defined in the previous problems if possible.\n3. When defining a new function, make sure this function is general enough to be used in other problems.\n4. Define a function called solution(table_data) that takes the table data as input and returns the answer to the question. \n------ \n’’’\nTable: Table Content\nQuestion: Question\nAnswer: Answer\n’’’\n\ntable_data = table data array\n\n#FUNCTION1 Description\ndef FUNCTION1():\nFunction Body\n\n#FUNCTION2 Description\ndef FUNCTION2():\nFunction Body\n...\n\ndef solution(table_data):\nSolution Body\nreturn answer\n\nprint(solution(table_data))\n\n------\n[[FUNCTION_SOLUTION]]\nExplanation Generation Prompt:\nTask: Transform Python code used for a table question answering task into an easily understandable explanation in natural language embedded with function calls. \nFollow these requirements: \n1. The explanation should be the natural language combined with bracketed segments <<< >>> for code.\n2. The code segments in the brackets <<< >>> should indicate the line number of the code, with the format: ###<line number>.\n3. Multiple lines of codes are separated with ’;;;’ in the brackets <<< >>>.\n------\n’’’\nTable: Table Content\nQuestion: Question\nAnswer: Answer\n’’’\nPython Code:\ntable_data = table data array\n\ndef solution(table_data):\nLine 1 ###1\nLine 2 ###2\n...\nLine 5 ###5\nreturn answer\n\nprint(solution(table_data))\n\nOutput Explanation:\nFirst, we should get the column\nthat ... <<<###1 ;;; ###2>>>.\n…\nFinally, we find that <<<###5>>>.\n\n------\n[[OUTPUT_EXPLANATION]]\nCoT Prompt:\nTask Description: Given a table and a question, the task is to generate a step-by-step reasoning explanation and the final answer.\n\n------\n‘‘‘\nTable: Table Content\nQuestion: Question\nAnswer: Answer\n‘‘‘\nPython Code:\ntable_data = table data array\nOutput Explanation:\nTo answer this question, first, we ... \nSecond, to determine..., we compare ...\n…\n\nTherefore, the answer is ...\n\n------\n[[OUTPUT_EXPLANATION]]\nTART (GPT-4) Prompt for Table Formatter:\nTask Description: Given the following table, context and question, format the table into a python array.\n------\n‘‘‘\nTable: Table Content\nQuestion: Question\nAnswer: Answer\n‘‘‘\nPython Code:\ntable_data = table data array\n\n------\n[[LINEARIZED_TABLE]]\nTART (GPT-4) Prompt for Tool Maker:\nTask Description: Given the following table, context and question, the table_data, generate the python code to solve it.\n------\n‘‘‘\nTable: Table Content\nQuestion: Question\nAnswer: Answer\n\ntable_data = table data array\n\n‘‘‘\n\nPython Code:\n\n#FUNCTION1 Description\ndef FUNCTION1():\nFunction Body\n\n#FUNCTION2 Description\ndef FUNCTION2():\nFunction Body\n...\n\ndef solution(table_data):\nSolution Body\nreturn answer\n\nprint(solution(table_data))\n\n------\n[[FUNCTION_SOLUTION]]"
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S3.T1.1\" style=\"width:433.6pt;height:276pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-38.4pt,24.4pt) scale(0.849470456756736,0.849470456756736) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S3.T1.1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T1.1.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T1.1.1.1.1.2\"></td>\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T1.1.1.1.1.3\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"3\" id=\"S3.T1.1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.1.4.1\">TableFV</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"S3.T1.1.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.1.5.1\">TableQA</span></td>\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T1.1.1.1.1.6\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.2.2\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.2.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.3.1\">Setting</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.2.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.4.1\">TabFact</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.5.1\">PubHT</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.6.1\">SCITAB</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.2.2.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.7.1\">TabMWP</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.2.2.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.8.1\">FinQA</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.2.2.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.2.2.9.1\">Avg. Acc.</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.3.3.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S3.T1.1.1.3.3.1.1\">I.</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.3.3.2\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.3.3.2.1\">TableLlama</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.3.3.3\">w/o Fine-tuning</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.3.3.4\">72.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.3.3.5\">72.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.3.3.6\">67.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.3.3.7\">46.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.3.3.8\">3.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.3.3.9\">52.4</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.4.4.1\">w/ DirectQA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.4.4.2\">72.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.4.4.3\">70.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.4.4.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T1.1.1.4.4.4.1\">74.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.4.4.5\">48.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.4.4.6\">3.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.4.4.7\">54.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.5.5.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S3.T1.1.1.5.5.1.1\">II.</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.5.5.2\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.5.5.2.1\">Llama2-7b</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.5.5.3\">w/ DirectQA</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.5.5.4\">64.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.5.5.5\">81.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.5.5.6\">64.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.5.5.7\">55.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.5.5.8\">6.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.5.5.9\">54.3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.6.6.1\">w/ CoT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.6.6.2\">52.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.6.6.3\">55.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.6.6.4\">42.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.6.6.5\">74.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.6.6.6\">4.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.6.6.7\">45.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.7.7.1\"><span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.1.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.7.7.2\"><span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.2.1\" style=\"background-color:#D3E3FD;\">69.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.7.7.3\"><span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.3.1\" style=\"background-color:#D3E3FD;\">55.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.7.7.4\"><span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.4.1\" style=\"background-color:#D3E3FD;\">53.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.7.7.5\"><span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.5.1\" style=\"background-color:#D3E3FD;\">88.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.7.7.6\"><span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.6.1\" style=\"background-color:#D3E3FD;\">19.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.7.7.7\"><span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.7.1\" style=\"background-color:#D3E3FD;\">57.1 <span class=\"ltx_text\" id=\"S3.T1.1.1.7.7.7.1.1\" style=\"font-size:90%;color:#FF0000;\">(+24.7%)</span></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.8.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.8.8.1\">\n<span class=\"ltx_ERROR undefined\" id=\"S3.T1.1.1.8.8.1.1\">\\cdashline</span>2-9</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.8.8.2\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.8.8.2.1\">Llama3-8b</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.8.8.3\">w/ DirectQA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.8.8.4\">74.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.8.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.8.8.5.1\">85.9</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.8.8.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.8.8.6.1\">82.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.8.8.7\">68.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.8.8.8\">10.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.8.8.9\">64.3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.9.9\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.9.9.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.9.9.2\">w/ CoT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.9.9.3\">48.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.9.9.4\">62.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.9.9.5\">41.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.9.9.6\">88.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.9.9.7\">8.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.9.9.8\">49.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.10.10\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.10.10.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.10.10.2\"><span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.2.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.10.10.3\"><span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.3.1\" style=\"background-color:#D3E3FD;\">69.7</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.10.10.4\"><span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.4.1\" style=\"background-color:#D3E3FD;\">68.5</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.10.10.5\"><span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.5.1\" style=\"background-color:#D3E3FD;\">47.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.10.10.6\"><span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.6.1\" style=\"background-color:#D3E3FD;\">92.6</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.10.10.7\"><span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.7.1\" style=\"background-color:#D3E3FD;\">27.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.10.10.8\"><span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.8.1\" style=\"background-color:#D3E3FD;\">61.0 <span class=\"ltx_text\" id=\"S3.T1.1.1.10.10.8.1.1\" style=\"font-size:90%;color:#FF0000;\">(+22.7%)</span></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.11.11\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.11.11.1\">\n<span class=\"ltx_ERROR undefined\" id=\"S3.T1.1.1.11.11.1.1\">\\cdashline</span>2-9</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.11.11.2\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.11.11.2.1\">CodeLlama-7b</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.11.11.3\">w/ DirectQA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.11.11.4\">65.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.11.11.5\">75.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.11.11.6\">64.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.11.11.7\">44.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.11.11.8\">4.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.11.11.9\">51.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.12.12\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.12.12.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.12.12.2\">w/ CoT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.12.12.3\">45.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.12.12.4\">51.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.12.12.5\">38.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.12.12.6\">70.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.12.12.7\">2.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.12.12.8\">41.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.13.13\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.13.13.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.13.13.2\"><span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.2.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.13.13.3\"><span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.3.1\" style=\"background-color:#D3E3FD;\">66.5</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.13.13.4\"><span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.4.1\" style=\"background-color:#D3E3FD;\">69.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.13.13.5\"><span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.5.1\" style=\"background-color:#D3E3FD;\">44.9</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.13.13.6\"><span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.6.1\" style=\"background-color:#D3E3FD;\">90.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.13.13.7\"><span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.7.1\" style=\"background-color:#D3E3FD;\">25.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.13.13.8\"><span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.8.1\" style=\"background-color:#D3E3FD;\">59.3 <span class=\"ltx_text\" id=\"S3.T1.1.1.13.13.8.1.1\" style=\"font-size:90%;color:#FF0000;\">(+41.9%)</span></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.14.14\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.14.14.1\">\n<span class=\"ltx_ERROR undefined\" id=\"S3.T1.1.1.14.14.1.1\">\\cdashline</span>2-9</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.14.14.2\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.14.14.2.1\">DeepSeek-7b</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.14.14.3\">w/ DirectQA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.14.14.4\">72.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.14.14.5\">76.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.14.14.6\">73.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.14.14.7\">62.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.14.14.8\">9.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.14.14.9\">58.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.15.15\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.15.15.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.15.15.2\">w/ CoT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.15.15.3\">52.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.15.15.4\">62.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.15.15.5\">45.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.15.15.6\">84.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.15.15.7\">8.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.15.15.8\">50.6</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.16.16\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.16.16.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.16.16.2\"><span class=\"ltx_text\" id=\"S3.T1.1.1.16.16.2.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.16.16.3\"><span class=\"ltx_text\" id=\"S3.T1.1.1.16.16.3.1\" style=\"background-color:#D3E3FD;\">71.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.16.16.4\"><span class=\"ltx_text\" id=\"S3.T1.1.1.16.16.4.1\" style=\"background-color:#D3E3FD;\">69.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.16.16.5\"><span class=\"ltx_text\" id=\"S3.T1.1.1.16.16.5.1\" style=\"background-color:#D3E3FD;\">47.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.16.16.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T1.1.1.16.16.6.1\" style=\"background-color:#D3E3FD;\">93.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.16.16.7\"><span class=\"ltx_text\" id=\"S3.T1.1.1.16.16.7.1\" style=\"background-color:#D3E3FD;\">30.9</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.1.1.16.16.8\"><span class=\"ltx_text\" id=\"S3.T1.1.1.16.16.8.1\" style=\"background-color:#D3E3FD;\">62.4 <span class=\"ltx_text\" id=\"S3.T1.1.1.16.16.8.1.1\" style=\"font-size:90%;color:#FF0000;\">(+23.3%)</span></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.17.17\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S3.T1.1.1.17.17.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S3.T1.1.1.17.17.1.1\">III.</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.17.17.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.17.17.2.1\">GPT-3.5-turbo</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.17.17.3\">w/ TART</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.17.17.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T1.1.1.17.17.4.1\">78.7</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.17.17.5\">63.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.17.17.6\">59.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.17.17.7\">88.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.17.17.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T1.1.1.17.17.8.1\">56.4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.17.17.9\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T1.1.1.17.17.9.1\">69.3</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.18.18\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T1.1.1.18.18.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.18.18.1.1\">GPT-4</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T1.1.1.18.18.2\">w/ TART</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.1.18.18.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.18.18.3.1\">87.7</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.1.18.18.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T1.1.1.18.18.4.1\">84.1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.1.18.18.5\">63.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.1.18.18.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.18.18.6.1\">98.3</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.1.18.18.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.18.18.7.1\">68.5</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.1.1.18.18.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.18.18.8.1\">80.4</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Performance evaluation across backbone models using the <span class=\"ltx_text ltx_font_smallcaps\" id=\"S3.T1.4.1\">TART</span> framework, highlighting the best (bold) and second-best (underlined) results. The accuracy is calculated on testing sets, with overall average accuracy in the last column (<span class=\"ltx_text ltx_font_italic\" id=\"S3.T1.5.2\">Avg. Acc.</span>). The red number indicates the average increase percentage over the CoT methods.</figcaption>\n</figure>",
+            "capture": "Table 1: Performance evaluation across backbone models using the TART framework, highlighting the best (bold) and second-best (underlined) results. The accuracy is calculated on testing sets, with overall average accuracy in the last column (Avg. Acc.). The red number indicates the average increase percentage over the CoT methods."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table ltx_align_floatright\" id=\"S4.T2\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T2.1\" style=\"width:216.8pt;height:185.6pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-38.8pt,33.2pt) scale(0.736473814259775,0.736473814259775) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T2.1.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S4.T2.1.1.1.1.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T2.1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.1.3.1\">TQA</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T2.1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.1.4.1\">Hybrid TQA</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row\" id=\"S4.T2.1.1.2.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.2.1.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row\" id=\"S4.T2.1.1.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.2.2.1\">Setting</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.1.1.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.2.3.1\">HIT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.1.1.2.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.2.4.1\">WTQ</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.1.1.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.2.5.1\">TAT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.1.1.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.2.6.1\">HYQ</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T2.1.1.3.1.1\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.3.1.1.1\">Llama2-7b</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T2.1.1.3.1.2\">w/ DirectQA</th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.1.1.3.1.3\">19.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.1.1.3.1.4\">23.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.1.1.3.1.5\">15.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.1.1.3.1.6\">8.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.4.2.1\">w/ CoT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.4.2.2\">22.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.4.2.3\">12.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.4.2.4\">20.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.4.2.5\">6.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.5.3.1\"><span class=\"ltx_text\" id=\"S4.T2.1.1.5.3.1.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.5.3.2\"><span class=\"ltx_text\" id=\"S4.T2.1.1.5.3.2.1\" style=\"background-color:#D3E3FD;\">19.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.5.3.3\"><span class=\"ltx_text\" id=\"S4.T2.1.1.5.3.3.1\" style=\"background-color:#D3E3FD;\">17.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.5.3.4\"><span class=\"ltx_text\" id=\"S4.T2.1.1.5.3.4.1\" style=\"background-color:#D3E3FD;\">17.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.5.3.5\"><span class=\"ltx_text\" id=\"S4.T2.1.1.5.3.5.1\" style=\"background-color:#D3E3FD;\">6.4</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.6.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T2.1.1.6.4.1\" rowspan=\"3\">\n<span class=\"ltx_ERROR undefined\" id=\"S4.T2.1.1.6.4.1.1\">\\hdashline</span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.6.4.1.2\">Llama3-8b</span>\n</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.6.4.2\">w/ DirectQA</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.6.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.6.4.3.1\">51.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.6.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.6.4.4.1\">38.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.6.4.5\">20.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.6.4.6\">10.1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.7.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.7.5.1\">w/ CoT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.7.5.2\">33.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.7.5.3\">26.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.7.5.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.1.1.7.5.4.1\">29.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.7.5.5\">11.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.8.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.8.6.1\"><span class=\"ltx_text\" id=\"S4.T2.1.1.8.6.1.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.8.6.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.1.1.8.6.2.1\" style=\"background-color:#D3E3FD;\">34.6</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.8.6.3\"><span class=\"ltx_text\" id=\"S4.T2.1.1.8.6.3.1\" style=\"background-color:#D3E3FD;\">32.5</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.8.6.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.8.6.4.1\" style=\"background-color:#D3E3FD;\">29.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.8.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.8.6.5.1\" style=\"background-color:#D3E3FD;\">12.2</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.9.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T2.1.1.9.7.1\" rowspan=\"3\">\n<span class=\"ltx_ERROR undefined\" id=\"S4.T2.1.1.9.7.1.1\">\\hdashline</span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.9.7.1.2\">Codellama-7b</span>\n</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.9.7.2\">w/ DirectQA</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.9.7.3\">17.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.9.7.4\">19.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.9.7.5\">13.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.9.7.6\">6.9</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.10.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.10.8.1\">w/ CoT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.10.8.2\">16.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.10.8.3\">22.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.10.8.4\">14.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.10.8.5\">9.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.11.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.11.9.1\"><span class=\"ltx_text\" id=\"S4.T2.1.1.11.9.1.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.11.9.2\"><span class=\"ltx_text\" id=\"S4.T2.1.1.11.9.2.1\" style=\"background-color:#D3E3FD;\">22.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.11.9.3\"><span class=\"ltx_text\" id=\"S4.T2.1.1.11.9.3.1\" style=\"background-color:#D3E3FD;\">30.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.11.9.4\"><span class=\"ltx_text\" id=\"S4.T2.1.1.11.9.4.1\" style=\"background-color:#D3E3FD;\">13.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.11.9.5\"><span class=\"ltx_text\" id=\"S4.T2.1.1.11.9.5.1\" style=\"background-color:#D3E3FD;\">9.0</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.12.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T2.1.1.12.10.1\" rowspan=\"3\">\n<span class=\"ltx_ERROR undefined\" id=\"S4.T2.1.1.12.10.1.1\">\\hdashline</span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.12.10.1.2\">Deepseek-7b</span>\n</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.12.10.2\">w/ DirectQA</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.12.10.3\">27.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.12.10.4\">26.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.12.10.5\">19.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.12.10.6\">11.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.13.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.1.1.13.11.1\">w/ CoT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.13.11.2\">20.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.13.11.3\">26.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.13.11.4\">15.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.13.11.5\">8.1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.14.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T2.1.1.14.12.1\"><span class=\"ltx_text\" id=\"S4.T2.1.1.14.12.1.1\" style=\"background-color:#D3E3FD;\">w/ TART</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.1.14.12.2\"><span class=\"ltx_text\" id=\"S4.T2.1.1.14.12.2.1\" style=\"background-color:#D3E3FD;\">29.8</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.1.14.12.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.1.1.14.12.3.1\" style=\"background-color:#D3E3FD;\">33.5</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.1.14.12.4\"><span class=\"ltx_text\" id=\"S4.T2.1.1.14.12.4.1\" style=\"background-color:#D3E3FD;\">17.0</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.1.14.12.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.1.1.14.12.5.1\" style=\"background-color:#D3E3FD;\">11.2</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Out-of-Domain evaluation results for <span class=\"ltx_text ltx_font_smallcaps\" id=\"S4.T2.3.1\">TART</span> framework, highlighting the best (bold) and the second-best (underlined) results.</figcaption>\n</figure>",
+            "capture": "Table 2: Out-of-Domain evaluation results for TART framework, highlighting the best (bold) and the second-best (underlined) results."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table ltx_align_floatright\" id=\"S4.T3\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T3.1\" style=\"width:216.8pt;height:118.9pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-55.7pt,30.6pt) scale(0.660445339487077,0.660445339487077) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1.1.1\">Tab Formt</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1.2.1\">TAF</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1.3.1\">PHT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1.4.1\">SCT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1.5.1\">TMP</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1.6.1\">FQA</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.1\">Llama-2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.2\">71.8/78.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.3\">75.8/66.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.2.1.4.1\">64.0/57.0</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.5\">93.6/92.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.6\">73.4/37.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.1\">Llama-3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.3.2.2.1\">76.6/84.7</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.3.2.3.1\">79.2/67.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.4\">62.4/55.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.3.2.5.1\">94.1/94.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.3.2.6.1\">71.8/40.0</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.1\">Codellama</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.2\">67.6/78.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.4.3.3.1\">81.2/66.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.4.3.4.1\">64.6/53.9</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.5\">94.1/91.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.6\">76.1/35.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.1\">DeepSeek</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.4.2.1\">70.7/79.7</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.3\">72.5/71.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.4\">63.5/51.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.4.5.1\">95.7/93.9</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.4.6.1\">74.5/38.6</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.5.1.1\">Tool Mkr</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.5.2.1\">TAF</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.5.3.1\">PHT</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.5.4.1\">SCT</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.5.5.1\">TMP</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.5.6.1\">FQA</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.7.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.7.6.1\">Llama-2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.7.6.2\">70.2/81.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.7.6.3\">65.8/60.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.7.6.4\">53.9/61.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.7.6.5\">95.7/91.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.7.6.6\">61.7/31.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.8.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.1\">Llama-3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.2\">75.5/75.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.3\">71.1/69.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.4\">63.5/52.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.8.7.5.1\">97.9/92.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.6\">62.2/38.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.9.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.9.8.1\">Codellama</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.9.8.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.9.8.2.1\">75.5/85.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.9.8.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.9.8.3.1\">74.5/71.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.9.8.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.9.8.4.1\">62.9/57.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.9.8.5\">95.7/91.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.9.8.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.9.8.6.1\">68.1/39.8</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.10.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.10.9.1\">Deepseek</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.10.9.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.10.9.2.1\">76.6/84.7</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.10.9.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.10.9.3.1\">79.2/67.8</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.10.9.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.10.9.4.1\">62.4/55.9</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.10.9.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T3.1.1.10.9.5.1\">94.1/94.4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.10.9.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.10.9.6.1\">71.8/40.0</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Results of <span class=\"ltx_text ltx_font_smallcaps\" id=\"S4.T3.7.1\">TART</span> with different backbone modules. The top section uses <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T3.8.2\">deepseek-code-7b</span> as the Tool Maker, while the bottom section uses <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T3.9.3\">Llama-3-8b</span> as the Table Formatter. The best performance is highlighted in bold and the second-best is underlined. Tab Formt stands for <span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.10.4\">Table Formatter</span> and Tool Mkr for <span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.11.5\">Tool Maker</span>.</figcaption>\n</figure>",
+            "capture": "Table 3: Results of TART with different backbone modules. The top section uses deepseek-code-7b as the Tool Maker, while the bottom section uses Llama-3-8b as the Table Formatter. The best performance is highlighted in bold and the second-best is underlined. Tab Formt stands for Table Formatter and Tool Mkr for Tool Maker."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T4\">\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"A1.T4.1\" style=\"width:433.6pt;height:101.1pt;vertical-align:-0.9pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-16.9pt,3.9pt) scale(0.927583079775248,0.927583079775248) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A1.T4.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T4.1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.1.1.1.1.1.1\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T4.1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.1.1.1.1.2.1\">Task</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T4.1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.1.1.1.1.3.1\">Domain</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T4.1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.1.1.1.1.4.1\">Input</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A1.T4.1.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.1.1.1.1.5.1\">Output</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T4.1.1.2.1.1\">1. TabMWP</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T4.1.1.2.1.2\">TableQA</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T4.1.1.2.1.3\">Maths</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T4.1.1.2.1.4\">Table, Question</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T4.1.1.2.1.5\">Answer (Short)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1.3.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.3.2.1\">2. FinQA</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.3.2.2\">TableQA</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.3.2.3\">Finance</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.3.2.4\">Table, Text, Question</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.3.2.5\">Answer (Short)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.4.3.1\">3. PubHealthTab</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.4.3.2\">Table Fact Checking</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.4.3.3\">Health</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.4.3.4\">Table, Claim</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.4.3.5\">Label (Short)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1.5.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.5.4.1\">4. TabFact</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.5.4.2\">Table Fact Checking</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.5.4.3\">Wikipedia</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.5.4.4\">Table, Claim</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.1.1.5.4.5\">Label (Short)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1.6.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T4.1.1.6.5.1\">5. SCITAB</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T4.1.1.6.5.2\">Table Fact Checking</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T4.1.1.6.5.3\">Scientific Articles</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T4.1.1.6.5.4\">Table, Claim</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T4.1.1.6.5.5\">Label (Short)</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Statistics about the seed datasets for <span class=\"ltx_text ltx_font_smallcaps\" id=\"A1.T4.3.1\">TART</span> training, highlighting their respective tasks, domains, and the nature of input and output data.</figcaption>\n</figure>",
+            "capture": "Table 4: Statistics about the seed datasets for TART training, highlighting their respective tasks, domains, and the nature of input and output data."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T5\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A1.T5.1\" style=\"width:433.6pt;height:142.3pt;vertical-align:-1.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-4.2pt,1.4pt) scale(0.981008065624142,0.981008065624142) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A1.T5.1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.1\">Dataset</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.2\">Train</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.3\">Dev</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.4\">Generated</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.5\">Executable</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.6\">Table</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.7\">Tool</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"A1.T5.1.1.1.1.8\">Explanation</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.2.2\">\n<td class=\"ltx_td\" id=\"A1.T5.1.1.2.2.1\"></td>\n<td class=\"ltx_td\" id=\"A1.T5.1.1.2.2.2\"></td>\n<td class=\"ltx_td\" id=\"A1.T5.1.1.2.2.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.2.2.4\">Sample</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.2.2.5\">Sample</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.2.2.6\">Formatter</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.2.2.7\">Maker</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.2.2.8\">Generator</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.1\">TabMWP</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.2\">23,059</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.3\">7,686</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.4\">6,000</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.5\">5,835</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.6\">6,000</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.7\">5,713</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T5.1.1.3.3.8\">5,713</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.1\">FinQA</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.2\">6,251</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.3\">883</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.4\">1,984</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.5\">1,609</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.6\">1,967</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.7\">1,148</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.4.4.8\">1,148</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.1\">TabFact</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.2\">92,283</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.3\">12,792</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.4\">1,866</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.5\">1,773</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.6\">1,866</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.7\">1,701</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.5.5.8\">1,705</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.1\">PubHealthTab</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.2\">1,180</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.3\">152</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.4\">1,180</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.5\">1,075</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.6\">1,180</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.7\">958</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.6.6.8\">958</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.1\">SciTab</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.2\">690</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.3\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.4\">690</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.5\">625</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.6\">688</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.7\">396</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T5.1.1.7.7.8\">396</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T5.1.1.8.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.1\">Total</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.2\">123,463</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.3\">21,513</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.4\">5,720</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.5\">10,917</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.6\">11,701</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.7\">9,916</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A1.T5.1.1.8.8.8\">9,916</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Statistics about dataset <span class=\"ltx_text ltx_font_smallcaps\" id=\"A1.T5.4.1\">ToolTab</span> for training the <span class=\"ltx_text ltx_font_smallcaps\" id=\"A1.T5.5.2\">TART</span> model. </figcaption>\n</figure>",
+            "capture": "Table 5: Statistics about dataset ToolTab for training the TART model. "
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T6\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A2.T6.1\" style=\"width:433.6pt;height:285.5pt;vertical-align:-0.9pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-30.0pt,19.7pt) scale(0.87851260890396,0.87851260890396) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A2.T6.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" colspan=\"2\" id=\"A2.T6.1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.1.1.1.1\">Module Name</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"3\" id=\"A2.T6.1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.1.1.2.1\">TableFV</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"A2.T6.1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.1.1.3.1\">TableQA</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T6.1.1.1.1.4\">Avg.</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row\" id=\"A2.T6.1.1.2.2.1\">Table Formatter</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A2.T6.1.1.2.2.2\">Tool Maker</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A2.T6.1.1.2.2.3\">TabFact</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A2.T6.1.1.2.2.4\">PubHealthTab</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A2.T6.1.1.2.2.5\">SCITAB</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A2.T6.1.1.2.2.6\">TabMWP</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A2.T6.1.1.2.2.7\">FinQA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A2.T6.1.1.2.2.8\">Exe./Acc.</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.1.1.3.1.1\">Llama-2</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3.1.2\">Llama-2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3.1.3\">64.9/79.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3.1.4\">65.8/59.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3.1.5\">55.1/60.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3.1.6\">90.4/91.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3.1.7\">65.4/26.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3.1.8\">68.3/63.3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.4.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.4.2.1\">Llama-2</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.4.2.2\">Llama-3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.4.2.3\">70.7/75.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.4.2.4\">73.2/65.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.4.2.5\">64.0/46.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.4.2.6\">91.0/93.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.4.2.7\">60.6/37.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.4.2.8\">71.9/63.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.5.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.5.3.1\">Llama-2</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.5.3.2\">Codellama</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.5.3.3\">70.2/76.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.5.3.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A2.T6.1.1.5.3.4.1\">73.8/74.5</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.5.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.5.3.5.1\">64.6/56.5</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.5.3.6\">94.7/88.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.5.3.7\">71.8/34.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.5.3.8\">75.0/66.1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.6.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.6.4.1\">Llama-2</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.6.4.2\">Deepseek</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.6.4.3\">71.8/78.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.6.4.4\">75.8/66.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.6.4.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A2.T6.1.1.6.4.5.1\">64.0/57.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.6.4.6\">93.6/92.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.6.4.7\">73.4/37.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.6.4.8\">75.7/66.3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.7.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.7.5.1\">\n<span class=\"ltx_ERROR undefined\" id=\"A2.T6.1.1.7.5.1.1\">\\hdashline</span>Llama-3</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.7.5.2\">Llama-2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.7.5.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A2.T6.1.1.7.5.3.1\">70.2/81.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.7.5.4\">65.8/60.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.7.5.5\">53.9/61.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.7.5.6\">95.7/91.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.7.5.7\">61.7/31.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.7.5.8\">69.5/65.1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.8.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.8.6.1\">Llama-3</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.8.6.2\">Llama-3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.8.6.3\">75.5/75.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.8.6.4\">71.1/69.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.8.6.5\">63.5/52.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.8.6.6\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.8.6.6.1\">97.9/92.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.8.6.7\">62.2/38.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.8.6.8\">74.0/65.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.9.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.9.7.1\">Llama-3</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.9.7.2\">Codellama</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.9.7.3\">75.5/85.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.9.7.4\">74.5/71.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.9.7.5\">62.9/57.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.9.7.6\">95.7/91.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.9.7.7\">68.1/39.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.9.7.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A2.T6.1.1.9.7.8.1\">75.3/69.0</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.10.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.10.8.1\">Llama-3</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.10.8.2\">Deepseek</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.10.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.10.8.3.1\">76.6/84.7</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.10.8.4\">79.2/67.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.10.8.5\">62.4/55.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.10.8.6\">94.1/94.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.10.8.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A2.T6.1.1.10.8.7.1\">71.8/40.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.10.8.8\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.10.8.8.1\">76.8/68.6</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.11.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.11.9.1\">\n<span class=\"ltx_ERROR undefined\" id=\"A2.T6.1.1.11.9.1.1\">\\hdashline</span>Codellama</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.11.9.2\">Llama-2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.11.9.3\">64.9/76.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.11.9.4\">69.1/59.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.11.9.5\">53.4/58.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.11.9.6\">94.1/89.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.11.9.7\">66.0/26.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.11.9.8\">69.5/62.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.12.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.12.10.1\">CodeLlama</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.12.10.2\">Llama-3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.12.10.3\">66.5/71.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.12.10.4\">75.2/69.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.12.10.5\">62.4/57.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.12.10.6\">94.1/91.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.12.10.7\">60.1/36.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.12.10.8\">71.2/65.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.13.11\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.13.11.1\">CodeLlama</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.13.11.2\">Codellama</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.13.11.3\">64.9/75.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.13.11.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.13.11.4.1\">77.9/75.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.13.11.5\">68.5/50.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.13.11.6\">95.2/92.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.13.11.7\">71.3/34.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.13.11.8\">75.6/65.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.14.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.14.12.1\">CodeLlama</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.14.12.2\">DeepSeek</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.14.12.3\">67.6/78.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.14.12.4\">81.2/66.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.14.12.5\">64.6/53.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.14.12.6\">94.1/91.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.14.12.7\">76.1/35.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.14.12.8\">76.7/65.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.15.13\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.15.13.1\">\n<span class=\"ltx_ERROR undefined\" id=\"A2.T6.1.1.15.13.1.1\">\\hdashline</span>DeepSeek</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.15.13.2\">Llama-2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.15.13.3\">63.3/79.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.15.13.4\">67.1/60.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.15.13.5\">50.0/56.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.15.13.6\">94.7/92.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.15.13.7\">63.3/32.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.15.13.8\">67.7/64.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.16.14\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.16.14.1\">DeepSeek</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.16.14.2\">Llama-3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.16.14.3\">66.5/80.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.16.14.4\">65.1/69.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.16.14.5\">63.5/54.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.16.14.6\">94.1/93.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.16.14.7\">59.6/42.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.16.14.8\">69.8/68.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.17.15\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A2.T6.1.1.17.15.1\">DeepSeek</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.17.15.2\">CodeLlama</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.17.15.3\">67.0/80.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.17.15.4\">71.1/70.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.17.15.5\">58.4/52.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.17.15.6\">96.8/90.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.17.15.7\">69.7/36.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.1.17.15.8\">72.6/66.1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1.18.16\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"A2.T6.1.1.18.16.1\">DeepSeek</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.1.18.16.2\">DeepSeek</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.1.18.16.3\">70.7/79.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.1.18.16.4\">72.5/71.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.1.18.16.5\">63.5/51.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.1.18.16.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A2.T6.1.1.18.16.6.1\">95.7/93.9</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.1.18.16.7\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.18.16.7.1\">74.5/38.6</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.1.18.16.8\">75.4/67.0</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>The TART framework with different backbone modules. The best performance is bold. The second best performance is underlined.</figcaption>\n</figure>",
+            "capture": "Table 6: The TART framework with different backbone modules. The best performance is bold. The second best performance is underlined."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T7\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A3.T7.1\" style=\"width:346.9pt;height:161.4pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-39.3pt,18.3pt) scale(0.815375025509317,0.815375025509317) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A3.T7.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"A3.T7.1.1.1.1.1\">Rank</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T7.1.1.1.1.2\">Llama2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T7.1.1.1.1.3\">Llama3</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T7.1.1.1.1.4\">DeepSeek</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.2.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"A3.T7.1.1.2.1.1\">1</th>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A3.T7.1.1.2.1.2\">get_column_by_name</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A3.T7.1.1.2.1.3\">get_column_by_name</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A3.T7.1.1.2.1.4\">get_column_by_name</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.3.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.3.2.1\">2</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.3.2.2\">get_column_cell_value</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.3.2.3\">get_column_cell_value</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.3.2.4\">get_column_cell_value</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.4.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.4.3.1\">3</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.4.3.2\">get_row_index_by_value</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.4.3.3\">get_row_index_by_value</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.4.3.4\">get_row_index_by_value</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.5.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.5.4.1\">4</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.5.4.2\">extract_price</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.5.4.3\">extract_price</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.5.4.4\">extract_price</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.6.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.6.5.1\">5</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.6.5.2\">equal_to</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.6.5.3\">equal_to</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.6.5.4\">get_row_by_name</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.7.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.7.6.1\">6</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.7.6.2\">get_column_by_index</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.7.6.3\">get_row_by_name</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.7.6.4\">equal_to</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.8.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.8.7.1\">7</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.8.7.2\">subtract</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.8.7.3\">get_column_by_index</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.8.7.4\">divide</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.9.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.9.8.1\">8</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.9.8.2\">get_row_by_name</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.9.8.3\">divide</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.9.8.4\">get_column_by_index</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.10.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A3.T7.1.1.10.9.1\">9</th>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.10.9.2\">add</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.10.9.3\">subtract</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T7.1.1.10.9.4\">subtract</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.1.1.11.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"A3.T7.1.1.11.10.1\">10</th>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A3.T7.1.1.11.10.2\">multiply</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A3.T7.1.1.11.10.3\">add</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A3.T7.1.1.11.10.4\">add</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 7: </span>Comparison of the top 10 functions across TART-Llama2-7b, TART-Llama3-8b, and TART-DeepSeek-7b</figcaption>\n</figure>",
+            "capture": "Table 7: Comparison of the top 10 functions across TART-Llama2-7b, TART-Llama3-8b, and TART-DeepSeek-7b"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.11724v2_figure_1.png",
+            "caption": "Figure 1: Example of the TableQA task, demonstrating the verification of travel time via boat schedule and demonstrating the critical skills needed for accurate table reasoning: table structure understanding, precise numerical calculations, and executing sequential reasoning steps.",
+            "url": "http://arxiv.org/html/2409.11724v2/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.11724v2_figure_2.png",
+            "caption": "Figure 2: An overall framework of TART, which contains three main modules: (i) table formatter, which prepares and organizes the raw table data, (ii) tool maker, which creates specialized tools for precise table manipulation, and (iii) explanation generator, which produces user-friendly explanations integrating the output of different tools.",
+            "url": "http://arxiv.org/html/2409.11724v2/x2.png"
+        },
+        "3(a)": {
+            "figure_path": "2409.11724v2_figure_3(a).png",
+            "caption": "Figure 3: Analysis of tool usage in our TART framework. Shown are the distribution (left) and the categories of the top-20 tools across models (center), as well as the top-10 tools in TART Codellama-7b (right).",
+            "url": "http://arxiv.org/html/2409.11724v2/x3.png"
+        },
+        "3(b)": {
+            "figure_path": "2409.11724v2_figure_3(b).png",
+            "caption": "Figure 3: Analysis of tool usage in our TART framework. Shown are the distribution (left) and the categories of the top-20 tools across models (center), as well as the top-10 tools in TART Codellama-7b (right).",
+            "url": "http://arxiv.org/html/2409.11724v2/x4.png"
+        },
+        "4": {
+            "figure_path": "2409.11724v2_figure_4.png",
+            "caption": "Figure 4: Tool overlap distribution between InD and OOD datasets across different models.\n",
+            "url": "http://arxiv.org/html/2409.11724v2/x5.png"
+        },
+        "5": {
+            "figure_path": "2409.11724v2_figure_5.png",
+            "caption": "Figure 5: Comparison of the number of repeat tools and correct tools across different models.\n",
+            "url": "http://arxiv.org/html/2409.11724v2/x6.png"
+        },
+        "6": {
+            "figure_path": "2409.11724v2_figure_6.png",
+            "caption": "Figure 6: Case study of TART comparing it to CoT reasoning. Panel (a) illustrates a numerical calculation error in CoT where incorrect arithmetic leads to a wrong answer, and panel (b) demonstrates a table location error where CoT fails to retrieve the correct table values. Both errors can be reduced by TART through tool integration.",
+            "url": "http://arxiv.org/html/2409.11724v2/x7.png"
+        },
+        "7": {
+            "figure_path": "2409.11724v2_figure_7.png",
+            "caption": "Figure 7: The error types and their distribution of CoT reasoning and TART framework.",
+            "url": "http://arxiv.org/html/2409.11724v2/x8.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Pubhealthtab: A public health table-based dataset for evidence-based fact checking.",
+                "author": "Mubashara Akhtar, Oana Cocarascu, and Elena Simperl.",
+                "venue": "In Findings of the 2022 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT), pages 1–16, 2022.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Transformers for tabular data representation: A survey of models and applications.",
+                "author": "Gilbert Badaro, Mohammed Saeed, and Paolo Papotti.",
+                "venue": "Transactions of Association Computational Linguistics (TACL), 11:227–249, 2023.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Large language models as tool makers.",
+                "author": "Tianle Cai, Xuezhi Wang, Tengyu Ma, Xinyun Chen, and Denny Zhou.",
+                "venue": "In Proceedings of the 12th International Conference on Learning Representations (ICLR), 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Large language models are few(1)-shot table reasoners.",
+                "author": "Wenhu Chen.",
+                "venue": "In Findings of the 17th Conference of the European Chapter of the Association for Computational Linguistics (EACL), pages 1090–1100, 2023.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Program of thoughts prompting: Disentangling computation from reasoning for numerical reasoning tasks.",
+                "author": "Wenhu Chen, Xueguang Ma, Xinyi Wang, and William W. Cohen.",
+                "venue": "Trans. Mach. Learn. Res., 2023, 2023.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Tabfact: A large-scale dataset for table-based fact verification.",
+                "author": "Wenhu Chen, Hongmin Wang, Jianshu Chen, Yunkai Zhang, Hong Wang, Shiyang Li, Xiyou Zhou, and William Yang Wang.",
+                "venue": "In Proceedings of the 8th International Conference on Learning Representations (ICLR), 2020.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Hybridqa: A dataset of multi-hop question answering over tabular and textual data.",
+                "author": "Wenhu Chen, Hanwen Zha, Zhiyu Chen, Wenhan Xiong, Hong Wang, and William Yang Wang.",
+                "venue": "In Findings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 1026–1036, 2020.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Finqa: A dataset of numerical reasoning over financial data.",
+                "author": "Zhiyu Chen, Wenhu Chen, Charese Smiley, Sameena Shah, Iana Borova, Dylan Langdon, Reema Moussa, Matt Beane, Ting-Hao Huang, Bryan R. Routledge, and William Yang Wang.",
+                "venue": "In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 3697–3711, 2021.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Hitab: A hierarchical table dataset for question answering and natural language generation.",
+                "author": "Zhoujun Cheng, Haoyu Dong, Zhiruo Wang, Ran Jia, Jiaqi Guo, Yan Gao, Shi Han, Jian-Guang Lou, and Dongmei Zhang.",
+                "venue": "In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (ACL), pages 1094–1110, 2022.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Scaling instruction-finetuned language models.",
+                "author": "Hyung Won Chung, Le Hou, Shayne Longpre, Barret Zoph, Yi Tay, William Fedus, Yunxuan Li, Xuezhi Wang, Mostafa Dehghani, Siddhartha Brahma, Albert Webson, Shixiang Shane Gu, Zhuyun Dai, Mirac Suzgun, Xinyun Chen, Aakanksha Chowdhery, Alex Castro-Ros, Marie Pellat, Kevin Robinson, Dasha Valter, Sharan Narang, Gaurav Mishra, Adams Yu, Vincent Y. Zhao, Yanping Huang, Andrew M. Dai, Hongkun Yu, Slav Petrov, Ed H. Chi, Jeff Dean, Jacob Devlin, Adam Roberts, Denny Zhou, Quoc V. Le, and Jason Wei.",
+                "venue": "J. Mach. Learn. Res., 25:70:1–70:53, 2024.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Table pre-training: A survey on model architectures, pre-training objectives, and downstream tasks.",
+                "author": "Haoyu Dong, Zhoujun Cheng, Xinyi He, Mengyu Zhou, Anda Zhou, Fan Zhou, Ao Liu, Shi Han, and Dongmei Zhang.",
+                "venue": "In Proceedings of the 31st International Joint Conference on Artificial Intelligence (IJCAI), pages 5426–5435, 2022.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "PAL: program-aided language models.",
+                "author": "Luyu Gao, Aman Madaan, Shuyan Zhou, Uri Alon, Pengfei Liu, Yiming Yang, Jamie Callan, and Graham Neubig.",
+                "venue": "In Proceedings of the 40th International Conference on Machine Learning (ICML), pages 10764–10799, 2023.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "PASTA: table-operations aware fact verification via sentence-table cloze pre-training.",
+                "author": "Zihui Gu, Ju Fan, Nan Tang, Preslav Nakov, Xiaoman Zhao, and Xiaoyong Du.",
+                "venue": "In Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 4971–4983, 2022.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Deepseek-coder: When the large language model meets programming - the rise of code intelligence.",
+                "author": "Daya Guo, Qihao Zhu, Dejian Yang, Zhenda Xie, Kai Dong, Wentao Zhang, Guanting Chen, Xiao Bi, Y. Wu, Y. K. Li, Fuli Luo, Yingfei Xiong, and Wenfeng Liang.",
+                "venue": "arXiv, 2024.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Tapas: Weakly supervised table parsing via pre-training.",
+                "author": "Jonathan Herzig, Pawel Krzysztof Nowak, Thomas Müller, Francesco Piccinno, and Julian Martin Eisenschlos.",
+                "venue": "In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics (ACL), pages 4320–4333, 2020.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Tab-cot: Zero-shot tabular chain of thought.",
+                "author": "Ziqi Jin and Wei Lu.",
+                "venue": "In Findings of the 61st Annual Meeting of the Association for Computational Linguistics (ACL), pages 10259–10277, 2023.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Husky: A unified, open-source language agent for multi-step reasoning.",
+                "author": "Joongwon Kim, Bhargavi Paranjape, Tushar Khot, and Hannaneh Hajishirzi.",
+                "venue": "arXiv, 2024.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "TAPEX: table pre-training via learning a neural SQL executor.",
+                "author": "Qian Liu, Bei Chen, Jiaqi Guo, Morteza Ziyadi, Zeqi Lin, Weizhu Chen, and Jian-Guang Lou.",
+                "venue": "In Proceedings of the 10th International Conference on Learning Representations (ICLR), 2022.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Rethinking tabular data understanding with large language models.",
+                "author": "Tianyang Liu, Fei Wang, and Muhao Chen.",
+                "venue": "In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT), pages 450–482, 2024.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Chameleon: Plug-and-play compositional reasoning with large language models.",
+                "author": "Pan Lu, Baolin Peng, Hao Cheng, Michel Galley, Kai-Wei Chang, Ying Nian Wu, Song-Chun Zhu, and Jianfeng Gao.",
+                "venue": "In Proceedings of the 37th Annual Conference on Neural Information Processing Systems (NeurIPS), 2023.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Dynamic prompt learning via policy gradient for semi-structured mathematical reasoning.",
+                "author": "Pan Lu, Liang Qiu, Kai-Wei Chang, Ying Nian Wu, Song-Chun Zhu, Tanmay Rajpurohit, Peter Clark, and Ashwin Kalyan.",
+                "venue": "In Proceedings of the 11th International Conference on Learning Representations (ICLR), 2023.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "SCITAB: A challenging benchmark for compositional reasoning and claim verification on scientific tables.",
+                "author": "Xinyuan Lu, Liangming Pan, Qian Liu, Preslav Nakov, and Min-Yen Kan.",
+                "venue": "In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 7787–7813, 2023.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Sciagent: Tool-augmented language models for scientific reasoning.",
+                "author": "Yubo Ma, Zhibin Gou, Junheng Hao, Ruochen Xu, Shuohang Wang, Liangming Pan, Yujiu Yang, Yixin Cao, Aixin Sun, Hany Hassan Awadalla, and Weizhu Chen.",
+                "venue": "In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing (EMNLP), 2024.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Cross-task generalization via natural language crowdsourcing instructions.",
+                "author": "Swaroop Mishra, Daniel Khashabi, Chitta Baral, and Hannaneh Hajishirzi.",
+                "venue": "In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (ACL), pages 3470–3487, 2022.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Fetaqa: Free-form table question answering.",
+                "author": "Linyong Nan, Chiachun Hsieh, Ziming Mao, Xi Victoria Lin, Neha Verma, Rui Zhang, Wojciech Kryscinski, Hailey Schoelkopf, Riley Kong, Xiangru Tang, Mutethia Mutuma, Ben Rosand, Isabel Trindade, Renusree Bandaru, Jacob Cunningham, Caiming Xiong, and Dragomir R. Radev.",
+                "venue": "Transactions of the Association for Computational Linguistics (TACL), 10:35–49, 2022.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "GPT-4 technical report.",
+                "author": "OpenAI.",
+                "venue": "arXiv, 2023.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Fact-checking complex claims with program-guided reasoning.",
+                "author": "Liangming Pan, Xiaobao Wu, Xinyuan Lu, Anh Tuan Luu, William Yang Wang, Min-Yen Kan, and Preslav Nakov.",
+                "venue": "In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (ACL), pages 6981–7004, 2023.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Compositional semantic parsing on semi-structured tables.",
+                "author": "Panupong Pasupat and Percy Liang.",
+                "venue": "In Proceedings of the 53rd Annual Meeting of the Association for Computational Linguistics and the 7th International Joint Conference on Natural Language Processing of the Asian Federation of Natural Language Processing (ACL-IJCNLP), pages 1470–1480, 2015.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Toolllm: Facilitating large language models to master 16000+ real-world apis.",
+                "author": "Yujia Qin, Shihao Liang, Yining Ye, Kunlun Zhu, Lan Yan, Yaxi Lu, Yankai Lin, Xin Cong, Xiangru Tang, Bill Qian, Sihan Zhao, Lauren Hong, Runchu Tian, Ruobing Xie, Jie Zhou, Mark Gerstein, Dahai Li, Zhiyuan Liu, and Maosong Sun.",
+                "venue": "In Proceedings of the 12th International Conference on Learning Representations (ICLR), 2024.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Code llama: Open foundation models for code.",
+                "author": "Baptiste Rozière, Jonas Gehring, Fabian Gloeckle, Sten Sootla, Itai Gat, Xiaoqing Ellen Tan, Yossi Adi, Jingyu Liu, Tal Remez, Jérémy Rapin, Artyom Kozhevnikov, Ivan Evtimov, Joanna Bitton, Manish Bhatt, Cristian Canton-Ferrer, Aaron Grattafiori, Wenhan Xiong, Alexandre Défossez, Jade Copet, Faisal Azhar, Hugo Touvron, Louis Martin, Nicolas Usunier, Thomas Scialom, and Gabriel Synnaeve.",
+                "venue": "arXiv, 2023.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Toolformer: Language models can teach themselves to use tools.",
+                "author": "Timo Schick, Jane Dwivedi-Yu, Roberto Dessì, Roberta Raileanu, Maria Lomeli, Eric Hambro, Luke Zettlemoyer, Nicola Cancedda, and Thomas Scialom.",
+                "venue": "In Proceedings of the 37th Annual Conference on Neural Information Processing Systems (NeurIPS), 2023.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Llama 2: Open foundation and fine-tuned chat models.",
+                "author": "Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale, Dan Bikel, Lukas Blecher, Cristian Canton-Ferrer, Moya Chen, Guillem Cucurull, David Esiobu, Jude Fernandes, Jeremy Fu, Wenyin Fu, Brian Fuller, Cynthia Gao, Vedanuj Goswami, Naman Goyal, Anthony Hartshorn, Saghar Hosseini, Rui Hou, Hakan Inan, Marcin Kardas, Viktor Kerkez, Madian Khabsa, Isabel Kloumann, Artem Korenev, Punit Singh Koura, Marie-Anne Lachaux, Thibaut Lavril, Jenya Lee, Diana Liskovich, Yinghai Lu, Yuning Mao, Xavier Martinet, Todor Mihaylov, Pushkar Mishra, Igor Molybog, Yixin Nie, Andrew Poulton, Jeremy Reizenstein, Rashi Rungta, Kalyan Saladi, Alan Schelten, Ruan Silva, Eric Michael Smith, Ranjan Subramanian, Xiaoqing Ellen Tan, Binh Tang, Ross Taylor, Adina Williams, Jian Xiang Kuan, Puxin Xu, Zheng Yan, Iliyan Zarov, Yuchen Zhang, Angela Fan, Melanie Kambadur, Sharan Narang, Aurélien Rodriguez, Robert Stojnic, Sergey Edunov,\nand Thomas Scialom.",
+                "venue": "arXiv, 2023.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Semeval-2021 task 9: Fact verification and evidence finding for tabular data in scientific documents (SEM-TAB-FACTS).",
+                "author": "Nancy Xin Ru Wang, Diwakar Mahajan, Marina Danilevsky, and Sara Rosenthal.",
+                "venue": "In Proceedings of the 15th International Workshop on Semantic Evaluation (SemEval@ACL/IJCNLP), pages 317–326, 2021.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Self-instruct: Aligning language models with self-generated instructions.",
+                "author": "Yizhong Wang, Yeganeh Kordi, Swaroop Mishra, Alisa Liu, Noah A. Smith, Daniel Khashabi, and Hannaneh Hajishirzi.",
+                "venue": "In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (ACL), pages 13484–13508, 2023.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "What are tools anyway? A survey from the language model perspective.",
+                "author": "Zhiruo Wang, Zhoujun Cheng, Hao Zhu, Daniel Fried, and Graham Neubig.",
+                "venue": "arXiv, 2024.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Chain-of-table: Evolving tables in the reasoning chain for table understanding.",
+                "author": "Zilong Wang, Hao Zhang, Chun-Liang Li, Julian Martin Eisenschlos, Vincent Perot, Zifeng Wang, Lesly Miculicich, Yasuhisa Fujii, Jingbo Shang, Chen-Yu Lee, and Tomas Pfister.",
+                "venue": "In Proceedings of the 12th International Conference on Learning Representations (ICLR), 2024.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Chain-of-thought prompting elicits reasoning in large language models.",
+                "author": "Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Brian Ichter, Fei Xia, Ed H. Chi, Quoc V. Le, and Denny Zhou.",
+                "venue": "In Proceedings of the 36th Annual Conference on Neural Information Processing Systems (NeurIPS), 2022.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Symbolic knowledge distillation: from general language models to commonsense models.",
+                "author": "Peter West, Chandra Bhagavatula, Jack Hessel, Jena D. Hwang, Liwei Jiang, Ronan Le Bras, Ximing Lu, Sean Welleck, and Yejin Choi.",
+                "venue": "In Proceedings of the 2022 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL), pages 4602–4625, 2022.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Protrix: Building models for planning and reasoning over tables with sentence context.",
+                "author": "Zirui Wu and Yansong Feng.",
+                "venue": "arXiv, 2024.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Program enhanced fact verification with verbalization and graph attention network.",
+                "author": "Xiaoyu Yang, Feng Nie, Yufei Feng, Quan Liu, Zhigang Chen, and Xiaodan Zhu.",
+                "venue": "In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 7810–7825, 2020.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Large language models are versatile decomposers: Decomposing evidence and questions for table-based reasoning.",
+                "author": "Yunhu Ye, Binyuan Hui, Min Yang, Binhua Li, Fei Huang, and Yongbin Li.",
+                "venue": "In Proceedings of the 46th International ACM Conference on Research and Development in Information Retrieval (SIGIR), pages 174–184, 2023.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Neural enquirer: Learning to query tables with natural language.",
+                "author": "Pengcheng Yin, Zhengdong Lu, Hang Li, and Ben Kao.",
+                "venue": "arXiv, 2015.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Spider: A large-scale human-labeled dataset for complex and cross-domain semantic parsing and text-to-SQL task.",
+                "author": "Tao Yu, Rui Zhang, Kai Yang, Michihiro Yasunaga, Dongxu Wang, Zifan Li, James Ma, Irene Li, Qingning Yao, Shanelle Roman, Zilin Zhang, and Dragomir Radev.",
+                "venue": "In Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 3911–3921, 2018.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Tablellama: Towards open large generalist models for tables.",
+                "author": "Tianshu Zhang, Xiang Yue, Yifei Li, and Huan Sun.",
+                "venue": "In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT), pages 6024–6044, 2024.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Reactable: Enhancing react for table question answering.",
+                "author": "Yunjia Zhang, Jordan Henkel, Avrilia Floratou, Joyce Cahoon, Shaleen Deep, and Jignesh M. Patel.",
+                "venue": "Proc. VLDB Endow., 17(8):1981–1994, 2024.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Logicalfactchecker: Leveraging logical operations for fact checking with graph module network.",
+                "author": "Wanjun Zhong, Duyu Tang, Zhangyin Feng, Nan Duan, Ming Zhou, Ming Gong, Linjun Shou, Daxin Jiang, Jiahai Wang, and Jian Yin.",
+                "venue": "In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics (ACL), pages 6053–6065, 2020.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Table-based fact verification with self-adaptive mixture of experts.",
+                "author": "Yuxuan Zhou, Xien Liu, Kaiyin Zhou, and Ji Wu.",
+                "venue": "In Findings of the 60th Association for Computational Linguistics (ACL), pages 139–149, 2022.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "TAT-QA: A question answering benchmark on a hybrid of tabular and textual content in finance.",
+                "author": "Fengbin Zhu, Wenqiang Lei, Youcheng Huang, Chao Wang, Shuo Zhang, Jiancheng Lv, Fuli Feng, and Tat-Seng Chua.",
+                "venue": "In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (ACL-IJCNLP), pages 3277–3287, 2021.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.11724v2",
+    "Chart": [
+        "1",
+        "3(a)",
+        "3(b)",
+        "4",
+        "5",
+        "7"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Tabular data is prevalent across multiple fields such as scientific research, financial reporting, and healthcare records [11 ].",
+                "Manual handling of such data can be both routine and error-prone, or may require specialized skills, highlighting the need for automated table reasoning [2 ].",
+                "Typical table-based reasoning tasks include table question answering (TQA), which extracts precise information from tables to answer given queries [7 , 48 , 25 ], and table-based fact verification (TFV), which verifies the correctness of statements by cross-referencing them with facts stored in tables [33 , 22 ].",
+                "Modern large language models (LLMs) such as GPT-4 [26 ] have shown remarkable reasoning capabilities across a variety of tasks, spurring interest in their application to table-based tasks [41 ].",
+                "However, table-based reasoning presents unique challenges for LLMs, which are primarily trained on sequential text data [44 ], as illustrated by a real-world example in Figure 1 .",
+                "(1) Understanding and operating on the structure of teh table: LLMs must adapt to the non-linear format of the tables, which demands unique reasoning skills such as recognizing headers, interpreting the roles of the rows and the columns, and precisely extracting information from relevant table cells.",
+                "(2) Precise numerical reasoning: Tables often contain quantitative information that requires precise calculations and comparisons.",
+                "LLMs must perform operations such as summation, averaging, or trend analysis accurately, often over multiple cells or tables, which is a shift from their usual text-based reasoning tasks [15 , 18 ].",
+                "(3) Reasoning planning: LLMs often need to plan several reasoning steps ahead.",
+                "This includes decomposing the original question, determining which table parts are relevant and anticipating intermediate calculations or data transformations.",
+                "Existing approaches that use LLMs for table-based reasoning can be broadly classified into two categories.",
+                "One is chain-of-thought (CoT) reasoning [37 ], in which the model is prompted to perform step-by-step reasoning over the input table flattened as a textual sequence [44 , 16 , 4 , 41 ].",
+                "Despite its flexibility, CoT often lacks precision in tabular operations and numerical reasoning, such as sorting, counting, and filtering [39 ].",
+                "On the other hand, program-based reasoning (PoT) [12 , 5 ] prompts the model to generate SQL or Python code to enable precise reasoning [19 , 45 , 36 , 39 ].",
+                "However, this method tends to struggle with planning and its reasoning is less understandable for humans [45 ].",
+                "Therefore, there is potential value in integrating the advantages of program-based and textual reasoning, to achieve both high precision and explainability in table-based reasoning.",
+                "Inspired by the recent paradigm of tool-augmented language models [35 , 31 ], we propose Tool-Augmented Reasoning framework for Tables (TART), which integrates external tool calling into the chain-of-thought reasoning process, as shown in Figure 2 .",
+                "Initially, TART processes the input table using a specialized module table formatter to clean and to format the raw table data, preparing it for the subsequent table operations.",
+                "Subsequently, the tool maker calls specialized tools (Python functions) for tabular manipulation and numerical reasoning (e.g., adding columns, selecting rows, and grouping).",
+                "Alongside these tools, TART also crafts a reasoning plan that outlines the programmatic calling sequence of the tools, specifying the necessary arguments and the expected return values for each call.",
+                "Finally, following the structured reasoning plan, the explanation generator produces a hybrid text-and-program output, integrating calls to external tools into coherent, human-readable chain-of-thought explanations.",
+                "Hence, TART efficiently delegates table operations and precise numerical calculations to generated tools, while preserving the planning and explainability of CoT.",
+                "To train the modules in TART, we further synthesize the ToolTab dataset by distilling knowledge from a teacher LLM.",
+                "We evaluate TART on nine different table-based reasoning benchmarks.",
+                "The results highlight the effectiveness of integrating task-specific tools for enhancing complex reasoning capabilities.",
+                "Notably, TART consistently outperformed the CoT baseline, achieving near-parity with GPT-3.5-turbo on several benchmarks, showcasing its practical utility in real-world scenarios."
+            ]
+        },
+        "2": {
+            "1": [
+                "Tabular data is prevalent across multiple fields such as scientific research, financial reporting, and healthcare records [11 ].",
+                "Manual handling of such data can be both routine and error-prone, or may require specialized skills, highlighting the need for automated table reasoning [2 ].",
+                "Typical table-based reasoning tasks include table question answering (TQA), which extracts precise information from tables to answer given queries [7 , 48 , 25 ], and table-based fact verification (TFV), which verifies the correctness of statements by cross-referencing them with facts stored in tables [33 , 22 ].",
+                "Modern large language models (LLMs) such as GPT-4 [26 ] have shown remarkable reasoning capabilities across a variety of tasks, spurring interest in their application to table-based tasks [41 ].",
+                "However, table-based reasoning presents unique challenges for LLMs, which are primarily trained on sequential text data [44 ], as illustrated by a real-world example in Figure 1 .",
+                "(1) Understanding and operating on the structure of teh table: LLMs must adapt to the non-linear format of the tables, which demands unique reasoning skills such as recognizing headers, interpreting the roles of the rows and the columns, and precisely extracting information from relevant table cells.",
+                "(2) Precise numerical reasoning: Tables often contain quantitative information that requires precise calculations and comparisons.",
+                "LLMs must perform operations such as summation, averaging, or trend analysis accurately, often over multiple cells or tables, which is a shift from their usual text-based reasoning tasks [15 , 18 ].",
+                "(3) Reasoning planning: LLMs often need to plan several reasoning steps ahead.",
+                "This includes decomposing the original question, determining which table parts are relevant and anticipating intermediate calculations or data transformations.",
+                "Existing approaches that use LLMs for table-based reasoning can be broadly classified into two categories.",
+                "One is chain-of-thought (CoT) reasoning [37 ], in which the model is prompted to perform step-by-step reasoning over the input table flattened as a textual sequence [44 , 16 , 4 , 41 ].",
+                "Despite its flexibility, CoT often lacks precision in tabular operations and numerical reasoning, such as sorting, counting, and filtering [39 ].",
+                "On the other hand, program-based reasoning (PoT) [12 , 5 ] prompts the model to generate SQL or Python code to enable precise reasoning [19 , 45 , 36 , 39 ].",
+                "However, this method tends to struggle with planning and its reasoning is less understandable for humans [45 ].",
+                "Therefore, there is potential value in integrating the advantages of program-based and textual reasoning, to achieve both high precision and explainability in table-based reasoning.",
+                "Inspired by the recent paradigm of tool-augmented language models [35 , 31 ], we propose Tool-Augmented Reasoning framework for Tables (TART), which integrates external tool calling into the chain-of-thought reasoning process, as shown in Figure 2 .",
+                "Initially, TART processes the input table using a specialized module table formatter to clean and to format the raw table data, preparing it for the subsequent table operations.",
+                "Subsequently, the tool maker calls specialized tools (Python functions) for tabular manipulation and numerical reasoning (e.g., adding columns, selecting rows, and grouping).",
+                "Alongside these tools, TART also crafts a reasoning plan that outlines the programmatic calling sequence of the tools, specifying the necessary arguments and the expected return values for each call.",
+                "Finally, following the structured reasoning plan, the explanation generator produces a hybrid text-and-program output, integrating calls to external tools into coherent, human-readable chain-of-thought explanations.",
+                "Hence, TART efficiently delegates table operations and precise numerical calculations to generated tools, while preserving the planning and explainability of CoT.",
+                "To train the modules in TART, we further synthesize the ToolTab dataset by distilling knowledge from a teacher LLM.",
+                "We evaluate TART on nine different table-based reasoning benchmarks.",
+                "The results highlight the effectiveness of integrating task-specific tools for enhancing complex reasoning capabilities.",
+                "Notably, TART consistently outperformed the CoT baseline, achieving near-parity with GPT-3.5-turbo on several benchmarks, showcasing its practical utility in real-world scenarios."
+            ],
+            "3": [
+                "Generally, a table-based reasoning model, , parameterized by , takes an input query and a table to produce a response .",
+                "Based on this generic formulation, the nature of and differs depending on the specific table reasoning task: in table-based QA, is a question and is the answer; in table-based fact verification, is a claim and is its veracity label; in table summarization, specifies the requirement and is the summary.",
+                "A table is characterized by a caption and its contents , where and represent the number of rows and columns, respectively.",
+                "Each cell contains data .",
+                "To build an accurate and explainable table-reasoning framework, our proposed Tool-Augmented Reasoning framework for Tables (TART) integrates the call to external tools into the chain-of-thought reasoning process.",
+                "TART consists of three reasoning modules (Figure 2 ): \\small{\\textbf{1}}⃝ Table Formatter; \\small{\\textbf{2}}⃝ Tool Maker; \\small{\\textbf{3}}⃝ Explanation Generator.",
+                "Table Formatter.",
+                "TART first transforms the original table with guidance from the query into a formatted table .",
+                "The formatter optimizes data formats, aligns columns, and adjusts data types as needed for the query, producing a well-formatted table that is used in subsequent reasoning.",
+                "Tool Maker.",
+                "Given , the tool maker generates a set of candidate tools useful for solving .",
+                "It also develops a reasoning plan that details the high-level reasoning, which includes the tool calling order, as well as the necessary arguments and the expected return values for the tool calls.",
+                "Explanation Generator.",
+                "Given the reasoning plan as a programmatic guide for chain-of-thought reasoning, the explanation generator is responsible for producing a user-friendly explanation that incorporates the use of the tools.",
+                "The explanation also concludes with the final answer , derived from the execution of the reasoning plan ."
+            ],
+            "3.3": [
+                "While program-based reasoning plans are precise, they are often difficult for non-expert users to understand.",
+                "Moreover, certain types of reasoning, such as commonsense or narrative-based reasoning, are better communicated in natural language.",
+                "To address this, TART incorporates a specialized module called the explanation generator , which generates chain-of-thought natural language explanations integrated with function calls, following the steps outlined in the reasoning plan The final output of TART provides detailed explanations for the function calls.",
+                "For example, the function call get_column_by_name is explained as, “First, retrieve the column listing snowfall in inches.” Additionally, the explanation generator groups related function calls together to create coherent and easy-to-follow explanations, as illustrated in Figure 2 ."
+            ]
+        },
+        "3(a)": {
+            "4.4.1": [
+                "Figure 3 (left) illustrates the tool usage distribution across different backbone models in TART, highlighting a long-tail distribution.",
+                "The most frequently used tools are primarily associated with table processing (e.g., get_column_by_name) and numerical reasoning (e.g., add), aligning with our observations in Section 4.1 .",
+                "Figure 3 (right) provides a detailed breakdown of tool categories for the top-30 tools, showing that table preprocessing and numerical reasoning tools are the most prevalent.",
+                "This supports the consistency of tool utilization patterns within TART."
+            ]
+        },
+        "3(b)": {
+            "4.4.1": [
+                "Figure 3 (left) illustrates the tool usage distribution across different backbone models in TART, highlighting a long-tail distribution.",
+                "The most frequently used tools are primarily associated with table processing (e.g., get_column_by_name) and numerical reasoning (e.g., add), aligning with our observations in Section 4.1 .",
+                "Figure 3 (right) provides a detailed breakdown of tool categories for the top-30 tools, showing that table preprocessing and numerical reasoning tools are the most prevalent.",
+                "This supports the consistency of tool utilization patterns within TART."
+            ]
+        },
+        "4": {},
+        "5": {
+            "4.4.2": [
+                "Figure 5 illustrates the tool overlap between in-domain datasets and OOD datasets.",
+                "We find that code pre-training models (CodeLlama-7b and DeepSeek-7b) exhibit a tendency to reuse existing tools when adapting to OOD data.",
+                "However, text pre-training models demonstrate less overlap, indicating that they tend to solve problems by crafting new tools.",
+                "The tendency to reuse tools might explain why code pre-training models gain better generalization capabilities in unfamiliar data."
+            ],
+            "4.4.3": [
+                "Figure 5 further reveals that although Llama2-7b frequently reuses tools, it often applies them inappropriately.",
+                "In contrast, CodeLlama-7b not only exhibits a high rate of tool reuse, but also demonstrates a greater accuracy in their appropriate application.",
+                "Meanwhile, Llama3-8b, despite its lower rate of tool reuse, excels in the correct usage of tools, which contributes to its superior performance."
+            ]
+        },
+        "6": {
+            "4.5": [
+                "To gain deeper insights into the advantages of TART over CoT reasoning, we conducted a case study, shown in Figure 6 .",
+                "The examples highlight the limitation of CoT in numerical reasoning and table preprocessing, such as incorrect calculation (Figure 6 a) and incorrect retrieval (Figure 6 b).",
+                "Conversely, TART overcomes these challenges effectively via integrating specialized tools like subtract and get_column_by_index.",
+                "Despite these strengths, TART still encounters issues related to data type mismatches and incorrect programming plans.",
+                "A detailed analysis of error types in TART can be found in Appendix E ."
+            ]
+        },
+        "7": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1": [
+                "We first evaluate TART and the baselines on in-domain datasets, where their training sets are used to construct ToolTable The experimental results, as shown in Table 1 , reveal a notable performance improvement in our model compared to baseline models.",
+                "We have four major observations.",
+                "TART consistently outperforms CoT across all four backbone models and datasets.",
+                "For example, with CodeLlama-7b as the backbone model, TART outperforms DirectQA and CoT by 16.3% and 41.9% on average, respectively.",
+                "This highlights the effectiveness of integrating task-specific tools in enhancing complex reasoning capabilities.",
+                "With CodeLlama-7b as the backbone model of TART, it achieves the highest accuracy increase of 41.9%., whereas Llama3-8b shows the least improvement of 22.7%.",
+                "This discrepancy is likely because of CodeLlama-7b’s specialized pre-training in coding tasks, which enhances the capabilities of creating tools for structured queries and operations.",
+                "The performance gains of TART also vary for different datasets, with FinQA showing the highest increase, while PubHealthTab shows the least.",
+                "This discrepancy suggests that the financial focus of the FinQA dataset, which demands extensive numerical reasoning and structured data manipulation, benefits significantly from the TART approach.",
+                "Using closed-source models (GPT-3.5-turbo and GPT-4) as the backbone models for TART achieves an average accuracy of 74.9, significantly outperforming the open-source counterparts, which average at 60.0 accuracy.",
+                "Nonetheless, the highest-performing open-source model DeepSeek-7b reaches up to 90.0% of GPT-3.5-turbo’s performance and 77.6% of GPT-4, illustrating the competitiveness of open-source models in the creation and use of tools despite the model size gap."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "We hypothesize that the TART has enhanced generalization capabilities compared to CoT due to its ability to create and use general tools.",
+                "To validate this, we further evaluate TART across four different out-of-domain (OOD) datasets: HiTab (HIT), WikiTableQuestion (WTQ), TAT-QA (TAT), and HybridQA (HYQ).",
+                "The results are shown in Table 2 .",
+                "The TART method demonstrates variable effectiveness, with notable improvements in certain contexts.",
+                "For instance, it achieves an average accuracy increase of 29.3% on the WTQ dataset, indicating robust domain-transfer capabilities.",
+                "The Deepseek-7b backbone model particularly excels, with 30.6% increase in accuracy.",
+                "We hypothesize that this superiority stems from its pre-training on coding tasks, which equips it with the capability of effectively creating and using tools in novel domains, surpassing pure-text-based pretraining models such as Llama-2-7b.",
+                "The analysis in Section 4.4 supports our hypothesis, suggesting that TART excels in developing generic table reasoning functions that generalize well across different domains."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "To explore the optimal module combinations within the TART framework, we explore various pairings of table formatter and toolmaker modules shown in Table 3 .",
+                "We find that using Llama-3-8B as the table formatter and DeepSeek-7B as the tool maker achieves the best average execution rate (76.8) and accuracy (68.6).",
+                "This aligns with our expectations given that Llama-3-8B excels in processing long tables while DeepSeek-7B, with its pre-training on code, demonstrates superior capability in tool creation.",
+                "Detailed results are shown in Table 6 in Appendix B ."
+            ]
+        },
+        "4": {
+            "3.4": [
+                "As no prior work adopts the tool-augmented LLM framework for table reasoning, there does not exist training data to train the modules Table Formatter, Tool Maker and Explanation Generator (, , and ) in TART.",
+                "Previous studies have demonstrated that smaller LLMs can learn from distilling the generated outputs of larger teacher LLMs that have better reasoning capabilities [38 , 34 , 17 ].",
+                "Following this, we use a teacher LLM to first synthesize tool-integrated solution trajectories for a set of seed table-based reasoning tasks.",
+                "These high-quality solution trajectories serve as the blueprint from which we automatically extract and rearrange their components to build training sets for , , and , the three modules used in TART.",
+                "For all modules, we use GPT-4 as the teacher LLM to generate training data.",
+                "As shown in Table 4 , we select five diverse table reasoning datasets: two from TQA and three from TFV, spanning general knowledge (Wikipedia) as well as domains such as finance, health, and scientific documents.",
+                "These datasets provide a broad range of reasoning types.",
+                "We few-shot prompt to generate tool-integrated solutions for training instances for each dataset.",
+                "In each solution, the model is prompted to clean the table, invent useful tools, and propose a reasoning plan along with explanations.",
+                "We provide our prompt in Appendix F .",
+                "After generating the solutions, we evaluate the final answers against the ground truth, retaining only the instances with correct answers.",
+                "Subsequently, we refine the solutions by removing overly specific tools through tool abstraction and tool deduplication.",
+                "Tool abstraction filters out tools that appear only once, keeping those with broader applicability.",
+                "Tool deduplication consolidates similar tools that perform the same function, but have different names or implementations (e.g., add and sum).",
+                "As a result, we obtain 11,701, 9,916, and 9,916 training instances for the table formatter , tool maker , and explanation generator , respectively.",
+                "We refer to this training dataset as ToolTab, with detailed statistics provided in Table 5 .",
+                "Instruction fine-tuning [24 , 10 ] has emerged as a critical strategy that directs LLMs to adhere to specified instructions, facilitating their reasoning capability across a wide range of table-based tasks.",
+                "Therefore, we use open-source LLMs with instruction tuning as the backbone models for the modules of TART, specifically Llama2-7B [32 ], Llama3-8B, CodeLlama-7B [30 ] and Deepseek-Coder-7B-Instruct-V1.5 [14 ].",
+                "We fine-tune all TART modules independently on their respective training datasets from ToolTab, using the standard next-token prediction objective."
+            ]
+        },
+        "5": {
+            "3.4": [
+                "As no prior work adopts the tool-augmented LLM framework for table reasoning, there does not exist training data to train the modules Table Formatter, Tool Maker and Explanation Generator (, , and ) in TART.",
+                "Previous studies have demonstrated that smaller LLMs can learn from distilling the generated outputs of larger teacher LLMs that have better reasoning capabilities [38 , 34 , 17 ].",
+                "Following this, we use a teacher LLM to first synthesize tool-integrated solution trajectories for a set of seed table-based reasoning tasks.",
+                "These high-quality solution trajectories serve as the blueprint from which we automatically extract and rearrange their components to build training sets for , , and , the three modules used in TART.",
+                "For all modules, we use GPT-4 as the teacher LLM to generate training data.",
+                "As shown in Table 4 , we select five diverse table reasoning datasets: two from TQA and three from TFV, spanning general knowledge (Wikipedia) as well as domains such as finance, health, and scientific documents.",
+                "These datasets provide a broad range of reasoning types.",
+                "We few-shot prompt to generate tool-integrated solutions for training instances for each dataset.",
+                "In each solution, the model is prompted to clean the table, invent useful tools, and propose a reasoning plan along with explanations.",
+                "We provide our prompt in Appendix F .",
+                "After generating the solutions, we evaluate the final answers against the ground truth, retaining only the instances with correct answers.",
+                "Subsequently, we refine the solutions by removing overly specific tools through tool abstraction and tool deduplication.",
+                "Tool abstraction filters out tools that appear only once, keeping those with broader applicability.",
+                "Tool deduplication consolidates similar tools that perform the same function, but have different names or implementations (e.g., add and sum).",
+                "As a result, we obtain 11,701, 9,916, and 9,916 training instances for the table formatter , tool maker , and explanation generator , respectively.",
+                "We refer to this training dataset as ToolTab, with detailed statistics provided in Table 5 .",
+                "Instruction fine-tuning [24 , 10 ] has emerged as a critical strategy that directs LLMs to adhere to specified instructions, facilitating their reasoning capability across a wide range of table-based tasks.",
+                "Therefore, we use open-source LLMs with instruction tuning as the backbone models for the modules of TART, specifically Llama2-7B [32 ], Llama3-8B, CodeLlama-7B [30 ] and Deepseek-Coder-7B-Instruct-V1.5 [14 ].",
+                "We fine-tune all TART modules independently on their respective training datasets from ToolTab, using the standard next-token prediction objective."
+            ]
+        },
+        "6": {
+            "4.3": [
+                "To explore the optimal module combinations within the TART framework, we explore various pairings of table formatter and toolmaker modules shown in Table 3 .",
+                "We find that using Llama-3-8B as the table formatter and DeepSeek-7B as the tool maker achieves the best average execution rate (76.8) and accuracy (68.6).",
+                "This aligns with our expectations given that Llama-3-8B excels in processing long tables while DeepSeek-7B, with its pre-training on code, demonstrates superior capability in tool creation.",
+                "Detailed results are shown in Table 6 in Appendix B ."
+            ]
+        },
+        "7": {}
+    },
+    "image_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "3(a)": {
+            "4.4.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2
+                ]
+            }
+        },
+        "3(b)": {
+            "4.4.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2
+                ]
+            }
+        },
+        "5": {
+            "4.4.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3
+                ]
+            },
+            "4.4.3": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2
+                ]
+            }
+        },
+        "4": {
+            "3.4": {
+                "related_sentences_ids": [
+                    5,
+                    14
+                ]
+            }
+        },
+        "5": {
+            "3.4": {
+                "related_sentences_ids": [
+                    14,
+                    15
+                ]
+            }
+        },
+        "6": {
+            "4.3": {
+                "related_sentences_ids": [
+                    3
+                ]
+            }
+        }
+    }
+}

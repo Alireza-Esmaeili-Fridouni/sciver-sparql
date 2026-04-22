@@ -1,0 +1,804 @@
+{
+    "title": "CF-KAN: Kolmogorov-Arnold Network-based Collaborative Filtering to Mitigate Catastrophic Forgetting in Recommender Systems",
+    "abstract": "Collaborative filtering (CF) remains essential in recommender systems, leveraging user–item interactions to provide personalized recommendations. Meanwhile, a number of CF techniques have evolved into sophisticated model architectures based on multi-layer perceptrons (MLPs). However, MLPs often suffer from catastrophic forgetting, and thus lose previously acquired knowledge when new information is learned, particularly in dynamic environments requiring continual learning. To tackle this problem, we propose CF-KAN, a new CF method utilizing Kolmogorov-Arnold networks (KANs). By learning nonlinear functions on the edge level, KANs are more robust to the catastrophic forgetting problem than MLPs. Built upon a KAN-based autoencoder, CF-KAN is designed in the sense of effectively capturing the intricacies of sparse user–item interactions and retaining information from previous data instances. Despite its simplicity, our extensive experiments demonstrate 1) CF-KAN’s superiority over state-of-the-art methods in recommendation accuracy, 2) CF-KAN’s resilience to catastrophic forgetting, underscoring its effectiveness in both static and dynamic recommendation scenarios, and 3) CF-KAN’s edge-level interpretation facilitating the explainability of recommendations.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Background. Collaborative filtering (CF) is essential in recommender systems, leveraging user–item interactions to provide personalized recommendations. Over time, standard CF techniques have evolved into sophisticated architectures based on multi-layer perceptrons (MLPs), whose main principle involves applying a fixed nonlinear activation function to every node in the same layer after a linear transformation. For example, MLP-based autoencoders were leveraged by reconstructing interactions between each user and all items (Liang et al. 2018  ###reference_b21###; Wu et al. 2016  ###reference_b35###). MLPs were utilized for learning the denoising process in diffusion models for CF (Wang et al. 2023  ###reference_b32###; Hou, Park, and Shin 2024  ###reference_b15###). However, MLPs are known to be prone to catastrophic forgetting, where the model loses previously acquired knowledge when new information is learned (Ramasesh, Dyer, and Raghu 2020  ###reference_b26###; Kemker et al. 2018  ###reference_b16###; Liu et al. 2024  ###reference_b23###), which may lead to suboptimal recommendation accuracy.\nMeanwhile, Kolmogorov-Arnold networks (KANs) (Liu et al. 2024  ###reference_b23###) have recently emerged as a promising alternative neural network architecture to MLPs. Inspired by the Kolmogorov-Arnold representation theorem (Kolmogorov 1961  ###reference_b18###), KANs were designed to overcome fundamental limitations of MLPs (Liu et al. 2024  ###reference_b23###; Abueidda, Pantidis, and Mobasher 2024  ###reference_b1###; Shukla et al. 2024  ###reference_b29###). Specifically, unlike MLPs, which have fixed activation functions on nodes, KANs contain learnable activation functions on edges (weights). This unique architecture enables KANs to learn nonlinear functions more effectively and to be robust against catastrophic forgetting, making them particularly suited for environments that require continual learning (Liu et al. 2024  ###reference_b23###; Herbozo Contreras et al. 2024  ###reference_b14###).\nMotivation.\nWhile KANs have generally proven to be highly effective, their performance does not always surpass that of MLPs across all domains. For instance, KANs have shown superior results over MLPs in regression tasks for physics equations (Liu et al. 2024  ###reference_b23###; Abueidda, Pantidis, and Mobasher 2024  ###reference_b1###), as well as in time series data (Genet and Inzirillo 2024  ###reference_b9###; Vaca-Rubio et al. 2024  ###reference_b31###). However, in the image domain, KANs may underperform compared to MLPs or convolutional neural networks (CNNs) unless they are carefully designed and optimized (Azam and Akhtar 2024  ###reference_b2###). This is because a naïve application of KANs falls short of effectively modeling the spatial dependence of local pixels in the image domain (Bodner et al. 2024  ###reference_b3###; Li et al. 2024  ###reference_b20###). Likewise, although KANs are powerful, it is crucial to carefully assess their suitability for each domain and appropriately design a particular model to ensure optimal performance. However, the potential of KANs over MLPs in the recommendation domain remains unexplored yet, which motivates us to initiate our study.\n###figure_1### Main Contributions. In this study, we introduce CF-KAN,111For reproducibility, the source code of CF-KAN is available at https://github.com/jindeok/CF-KAN. a new CF method that makes full use of distinguishable characteristics of KANs for CF. The primary objective of our study is to uncover and analyze the potential of KANs for recommender systems. This involves not only assessing overall performance but also evaluating CF-KAN’s effectiveness in various perspectives, including 1) dynamic settings where models are learned incrementally over time, which is feasible in realistic recommendation scenarios, and 2) model interpretability. Built on a KAN-based autoencoder architecture, CF-KAN is designed to capture complex collaborative signals and retain information effectively from previous user–item interaction instances, thus leading to superior recommendation performance in both static and dynamic settings. Specifically, the edge-level learning in KANs results in localized parameter updates, making a KAN-based architecture suitable for modeling the sparse user–item interactions inherent in recommendation environments. Despite its simplicity, extensive experiments demonstrate that CF-KAN consistently outperforms state-of-the-art methods in terms of recommendation accuracy. It is also empirically verified that CF-KAN is resilient to catastrophic forgetting and interpretable. Additionally, thanks to the principle of a simple design based on autoencoders, CF-KAN achieves much faster training time while maintaining superior accuracy, compared to two-tower models (Su et al. 2023  ###reference_b30###) such as MF-BPR (He and McAuley 2016  ###reference_b11###) and LightGCN (He et al. 2020  ###reference_b12###), which employ separate user query and item encoders (Su et al. 2023  ###reference_b30###) and require excessive pairwise optimization for all existing user–item interactions. Figure 1  ###reference_### visualizes these advantages of CF-KAN over state-of-the-art methods.\nWe summarize the contributions of our paper in threefold:\nMethodology: We propose CF-KAN, a pioneering approach to harnessing unique properties of KANs for developing a CF method. In contrast to traditional MLP-based CF methods, CF-KAN can directly learn and adapt nonlinear functions at the edge level, addressing the issue of catastrophic forgetting.\nComprehensive analysis: We systematically carry out comprehensive experiments to validate the superiority of CF-KAN in various perspectives, including recommendation accuracy, robustness in continual learning scenarios, and scalability. Our results demonstrate that CF-KAN 1) consistently outperforms existing state-of-the-art methods by up to 8.2% in terms of the Recall@20, 2) showcases its outstanding performance over its counterpart (i.e., the MLP variant) in dynamic recommendation environments, and 3) exhibits fast training speeds.\nEnhanced Interpretability: Extensive case studies via visualizations demonstrate that CF-KAN is fairly interpretable through its edge-specific learning and pruning by highlighting the importance of individual user–item interactions. Such interpretations are vital for model transparency and user confidence."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Methodology",
+            "text": "In this section, we first describe KAN as a preliminary. Next, we elaborate on CF-KAN, our proposed method. Additionally, we scrutinize CF-KAN in terms of internal model behaviors in both continual learning scenarios and its interpretability."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Kolmogorov-Arnorld Network",
+            "text": "Recently, KAN (Liu et al. 2024  ###reference_b23###) has been proven to serve as a promising alternative to MLP. While MLP is based on the universal approximation theorem (Cybenko 1989  ###reference_b6###), KAN is grounded in the Kolmogorov-Arnold (KA) representation theorem (Kolmogorov 1961  ###reference_b18###).\nLet  be a multivariate continuous function on a bounded domain. Then,  can be represented as a finite composition of two argument addition of continuous functions of a single variable. Specifically, for a smooth function , it holds that\nwhere  and  are continuous functions.\nOn the other hand, a KAN layer  is given by\nwhere  is the function matrix and ’s are learnable activation functions, where  and ; and  and  are the input and output dimensions of each KAN layer. According to Theorem 1  ###reference_orem1###, the inner functions constitute a KAN layer with  and , while the outer functions form a KAN layer with  and . Therefore, the KA representations are essentially compositions of these two KAN layers (Liu et al. 2024  ###reference_b23###). Finally, generalizing the architecture to arbitrary depths and widths leads to an -layer KAN, which is formulated as a composition of continuous functions as follows:\n###figure_2###"
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. CF-KAN",
+            "text": "In this subsection, we first describe the model architecture and optimization of CF-KAN. Next, we analyze the unique characteristics of CF-KAN, including its effectiveness in continual learning scenarios and its interpretability. The schematic overview of CF-KAN is illustrated in Figure 2  ###reference_###."
+        },
+        {
+            "section_id": "2.2.1",
+            "parent_section_id": "2.2",
+            "section_name": "Notation.",
+            "text": "We begin by defining the notations. Let  and  denote a user and an item, respectively, where  and  denote the sets of all users and all items, respectively. The historical interactions of a user  with items are represented by a binary vector , where the -th entry is 1 if there is implicit feedback (such as a click or a view) between user  and item , and 0 otherwise."
+        },
+        {
+            "section_id": "2.2.2",
+            "parent_section_id": "2.2",
+            "section_name": "Model architecture.",
+            "text": "KAN differs from MLP in that, instead of applying the same activation function to all nodes within a layer, KAN learns different nonlinearities at the edge level. This allows KAN to learn nonlinearities more adaptively for each dimension of the input vector (i.e., each item). Thus, the parameters in KAN are likely to be updated locally during the learning process (Liu et al. 2024  ###reference_b23###). Meanwhile, in recommender systems, user–item interactions are often extremely sparse, which means that important interaction data are scattered and concentrated in a few key areas rather than being uniformly distributed. In this context, we argue that KAN is more suitable for modeling such intrinsic user–item interactions compared to MLP, which updates its weights more globally than KAN.\nAccording to the design principle of simplicity and interpretability, CF-KAN is designed using an autoencoder architecture, while the input and output dimensions are the same as the number of items, i.e., . This approach contrasts with two-tower models, such as matrix factorization-based and GCN-based methods, which can accompany high computational costs with an increased number of interactions and often limit interpretations due to predictions via the inner-product of user and item embeddings. By employing an autoencoder, CF-KAN is capable of overcoming these issues, ensuring efficient training while preserving the interpretability of KAN. The autoencoder-based CF-KAN consists of an encoder that maps the input vector  to a latent space and a decoder that reconstructs the input from the latent representation:\nwhere  and  are the KAN encoder and KAN decoder, respectively, per layer in CF-KAN;  represents the -dimensional latent representation obtained from ; and  is the reconstructed output (i.e., the predicted preference of user ) from . More precisely, in CF-KAN, the encoder first maps the input vector  to latent representations  by directly applying the composition of activation functions , and the decoder  reconstructs the input from , which can be formally expressed as\nwhere  and  are the number of KAN layers in  and , respectively. Here, each  in  and  consists of learnable activation functions , as clearly described in Eq. (2  ###reference_###).222To simplify notations,  will be written as  if dropping the subscript and superscript does not cause any confusion. A practical choice of  involves including a basis function such that the activation function  is the sum of basis functions (Liu et al. 2024  ###reference_b23###). Given  that represents the -th component of , we formulate  as follows:\nwhere  is a learnable parameter;  is an activation function such as PReLU (He et al. 2015  ###reference_b10###), ELU (Clevert, Unterthiner, and Hochreiter 2015  ###reference_b5###), and SiLU (Elfwing, Uchibe, and Doya 2018  ###reference_b8###); and  is expressed as a linear combination of B-splines (Piegl et al. 1995  ###reference_b25###):\nwith  being learnable parameters, which indicate the position of the control point in the spline;  is the -th B-spline base;  is the order of B-spline, which is usually set to  by default (Liu et al. 2024  ###reference_b23###); and  is the number of grids in the KAN layer. To initialize learnable parameters  and , we use He initialization (He et al. 2015  ###reference_b10###), unlike the original KAN implementation (Liu et al. 2024  ###reference_b23###)."
+        },
+        {
+            "section_id": "2.2.3",
+            "parent_section_id": "2.2",
+            "section_name": "Optimization.",
+            "text": "CF-KAN is trained in the sense of minimizing the reconstruction error between the original input  and its reconstructed counterpart . The reconstruction error is defined using a loss function , such as the mean squared error (MSE) or cross-entropy loss, as in (Wu et al. 2016  ###reference_b35###). The objective function can be formulated as:\nwhere  is the set of all ’s over the KAN layers in CF-KAN;  is the regularization term to prevent overfitting and to promote sparsification; and  is the regularization coefficient. Specifically, the regularization term of  is defined as the sum of the -norm of the activation function, , and the additional entropy regularization  (Liu et al. 2024  ###reference_b23###):\nwhere\nfor each KAN layer with  input and  output dimensions.\n###figure_3###"
+        },
+        {
+            "section_id": "2.2.4",
+            "parent_section_id": "2.2",
+            "section_name": "Application to continual learning.",
+            "text": "The concept of continual learning, where models incrementally learn from a stream of data while retaining previously acquired knowledge, is becoming increasingly important in recommender systems (Do and Lauw 2023  ###reference_b7###; Lee et al. 2024  ###reference_b19###). Standard MLP-based models often suffer from catastrophic forgetting, where new data overwrite previously learned knowledge, leading to performance degradation (Ramasesh, Dyer, and Raghu 2020  ###reference_b26###; Kemker et al. 2018  ###reference_b16###). On the other hand, KANs are known to update model parameters more locally and sparsely than MLPs (Liu et al. 2024  ###reference_b23###), allowing KANs to integrate new data relatively effectively without disrupting previously learned patterns. Our CF-KAN is designed in the sense of leveraging such inherent characteristics of KANs by addressing the challenges of continual learning in recommender systems. Figure 3  ###reference_### shows heatmaps visualizing how model parameters in the first layer of both CF-KAN and CF-MLP change over the training steps on the MovieLens-1M dataset.333Here, CF-MLP is our MLP variant, where KAN layers in CF-KAN are straightforwardly replaced by MLP layers. Specifically, for brevity, we visualize how the learnable parameters  in the matrix  of CF-KAN as well as the weight matrix in the first encoder layer of CF-MLP vary over time. It demonstrates that, for each training step, the model parameters change more globally in CF-MLP than in CF-KAN.\nThis implies that CF-KAN has strong potential to maintain relatively high recommendation accuracy in dynamic conditions (i.e., high stability) while adapting well to new information (i.e., high plasticity)."
+        },
+        {
+            "section_id": "2.2.5",
+            "parent_section_id": "2.2",
+            "section_name": "Interpretability.",
+            "text": "KANs provide nonlinearity specific to each edge, making them more interpretable than traditional MLPs (Liu et al. 2024  ###reference_b23###). Additionally, KANs are likely to be locally updated and sparsely trained with the regularization term in Eq. (9  ###reference_###), which facilitates pruning while focusing on important edges and nodes.\nThis motivates us to deal with interpretations based on pruning, which involves both edge-level and node-level pruning processes. Specifically, for the -th KAN layer of CF-KAN, the node-level pruning drops node  if both incoming edge score  for layer  and outgoing edge score  for layer  are less than threshold . Similarly, the edge-level pruning eliminates edge  if  is less than threshold .444Unlike regression tasks for physics equations in (Liu et al. 2024  ###reference_b23###), the functions to be learned in CF-KAN designed for recommender systems do not necessarily have to be expressed as pre-defined ones such as  and . Thus, we omit the symbolification process, simplifying the interpretation process.\nThe edge-specific learning in CF-KAN helps highlight the importance of individual user–item interactions, enabling us to understand the model’s internal behavior. For recommender systems, such interpretability of CF-KAN is particularly valuable.\nFigure 4  ###reference_### illustrates an example of interpretations where the pruned KAN can produce a proper explanation of why pizza is recommended to a given user based on his/her past consumption (i.e., hamburger and Sprite, rather than melon and tuna). This interpretation aids in boosting market sales for e-commerce platforms by providing clearer insights into recommendation mechanisms.\n###figure_4### ###table_1### ###table_2###"
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Experiments",
+            "text": "In this section, we conduct comprehensive experiments that are designed to answer the following five key research questions (RQs):\nRQ1: How robust is KAN against catastrophic forgetting in continual learning scenarios compared to MLP?\nRQ2: How much does CF-KAN improve the top- recommendation accuracy over benchmark CF methods?\nRQ3: How interpretable is CF-KAN?\nRQ4: How scalable is CF-KAN in terms of both training time and consumed memory?\nRQ5: How sensitive is the performance of KAN to its key parameters?"
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. Experimental Settings",
+            "text": ""
+        },
+        {
+            "section_id": "3.1.1",
+            "parent_section_id": "3.1",
+            "section_name": "Datasets.",
+            "text": "We perform our experiments using three widely used real-world datasets, namely MovieLens-1M (ML-1M), Yelp, and one large-scale dataset, Anime (Wang et al. 2023  ###reference_b32###; He et al. 2020  ###reference_b12###; Hou, Park, and Shin 2024  ###reference_b15###; Wang et al. 2019  ###reference_b33###). A summary of the statistics for each dataset is summarized in Table 1  ###reference_###."
+        },
+        {
+            "section_id": "3.1.2",
+            "parent_section_id": "3.1",
+            "section_name": "Evaluation protocol.",
+            "text": "We adopt two widely used top- ranking metrics, Recall@ (R@) and NDCG@ (N@), where . Especially for the evaluation of continual learning, we use three standard metrics (the higher the better), including the learning average (LA), retained average (RA), and H-means (Do and Lauw 2023  ###reference_b7###; Lee et al. 2024  ###reference_b19###). Specifically, given  which representing the recommendation performance on block  after training on block , the three metrics are computed as follows:\nLA: . This metric evaluates how effectively a model adapts to new data blocks, measuring plasticity.\nRA: . This metric evaluates how well a model retains previously learned knowledge, measuring stability.\nH-mean: This metric is the harmonic mean of LA and RA."
+        },
+        {
+            "section_id": "3.1.3",
+            "parent_section_id": "3.1",
+            "section_name": "Competitors.",
+            "text": "To demonstrate the superiority of CF-KAN, we comprehensively compare its recommendation accuracy against thirteen benchmark CF methods employing four different base model architectures as follows.\nMatrix factorization-based methods: MF-BPR (Rendle et al. 2009  ###reference_b27###), NeuMF (He et al. 2017  ###reference_b13###), and DMF (Xue et al. 2017  ###reference_b37###);\nAutoencoder-based methods: CDAE (Wu et al. 2016  ###reference_b35###), Multi-DAE (Liang et al. 2018  ###reference_b21###), and RecVAE (Shenbin et al. 2020  ###reference_b28###);\nGCN-based methods: SpectralCF (Zheng et al. 2018  ###reference_b39###), NGCF (Wang et al. 2019  ###reference_b33###), LightGCN (He et al. 2020  ###reference_b12###), SGL (Wu et al. 2021  ###reference_b34###), and NCL (Lin et al. 2022  ###reference_b22###);\nGenerative model-based methods: CFGAN (Chae et al. 2018  ###reference_b4###), RecVAE (Shenbin et al. 2020  ###reference_b28###), and DiffRec (Wang et al. 2023  ###reference_b32###)."
+        },
+        {
+            "section_id": "3.1.4",
+            "parent_section_id": "3.1",
+            "section_name": "Implementation details.",
+            "text": "We use the best hyperparameters for both competitors and CF-KAN, determined through hyperparameter tuning on the validation set. We search for the hyperparameters in the following ranges:  for the number of grids, ;  for the latent dimension ;  for the number of layers in the encoder and decoder, . We use the Adam optimizer (Kingma and Ba 2015  ###reference_b17###), where the batch\nsize is set to 256 for all experiments. For the choice of , we use the MSE loss on ML-1M and Anime, and the cross-entropy loss on Yelp. We use the spline order  of 3 by default. For baseline implementation, we use Recbole (Zhao et al. 2021  ###reference_b38###), an open-sourced recommendation framework. All experiments are conducted on a machine with Intel (R) 12-Core (TM) i7-9700K CPUs @ 3.60 GHz and an NVIDIA GeForce RTX A6000 GPU.\n###table_3###"
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. RQ1: Continual Learning Scenarios",
+            "text": "As reported in (Liu et al. 2024  ###reference_b23###), KAN has better ability in continual learning scenarios, exhibiting robustness against the problems of catastrophic forgetting. To empirically validate this, we use the ML-1M dataset where timestamps are available over the entire interactions. For empirical evaluation, we adhere to the standard continual learning protocols established in (Lee et al. 2024  ###reference_b19###; Xu et al. 2020  ###reference_b36###; Mi, Lin, and Faltings 2020  ###reference_b24###). Specifically, each dataset is split in such a way that 50% constitutes the base block , while the remaining 50% is evenly divided into 5 incremental blocks () based on timestamps. Within each block, interactions are further divided into training, validation, and test sets in a ratio of 80%/10%/10%. To observe apparent gains of KAN against MLP in the recommendation domain, we compare CF-KAN with CF-MLP, which is an MLP variant of CF-KAN where KAN is straightforwardly replaced by MLP.555For a fair comparison, we set the number of parameters of both models identically. Note that CF-MLP can be regarded as Multi-DAE (Liang et al. 2018  ###reference_b21###). Our empirical findings are as follows:\nAs shown in Figure 5  ###reference_### and Table 2  ###reference_###, CF-KAN consistently outperforms CF-MLP for all the metrics across all time points. This demonstrates that CF-KAN surpasses CF-MLP in terms of both plasticity and stability, effectively adapting to new data while retaining previously learned information.\nThe results in Table 2  ###reference_### indicate that gains in RA over CF-MLP are indeed significant. This implies that CF-KAN is markedly superior to CF-MLP in the sense of retaining past knowledge.\n###figure_5### ###figure_6### ###figure_7### ###figure_8###"
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "3.3. RQ2: Recommendation Accuracy",
+            "text": "To assess the recommendation accuracy of CF-KAN, we conducted extensive experiments on the three benchmark real-world datasets: ML-1M, Yelp, and Anime. From Table 3  ###reference_###, our findings are as follows:\nEven with a simple KAN-based autoencoder architecture, CF-KAN achieves state-of-the-art performance on the three datasets with gains up to 8.2% over the best competitors, due to its superior capability to capture nonlinear relationships within complex user–item interactions (i.e., collaborative signals).\nCF-KAN outperforms CF methods employing rather sophisticated models such as variational autoencoders (RecVAE), GCNs (NGCF and LightGCN), and diffusion-based models (DiffRec).\nParticularly noteworthy is the superior performance of CF-KAN over MLP variants such as CDAE and Multi-DAE. This highlights the potential of KANs, in that KANs are more adept at learning functions in CF than MLPs."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "3.3. RQ3: Interpretation",
+            "text": "We conduct case studies on interpretations using real-world datasets. Figures 6(a)  ###reference_.sf1### and 6(b)  ###reference_.sf2### illustrate the model interpretability on the ML-1M and Anime datasets (for movie/anime recommendations), respectively. For visualization, a subset of items from each dataset was sampled and utilized during training. The left panels in Figure 6  ###reference_### show the results after the models were trained and pruned with thresholds  and  set to  and , respectively. Here, the thickness of each connected edge reflects the relative importance score , and the learned function on each edge is visualized.\nBy tracing the edges connected to the target output item back to the input layer, we can identify which items significantly influence the recommendation of a particular item. For example, in Figure 6(a)  ###reference_.sf1###, tracing the edges connected to ‘Toy Story’ reveals that watching ‘Jumanji’ strongly influences the model’s high recommendation probability for ‘Toy Story’. Given that ‘Toy Story’ and ‘Jumanji’ belong to similar genres, such as Children and Adventure, the validity of the explanation is confirmed. Similarly, in Figure 6(b)  ###reference_.sf2###, the recommendation of ‘Demon Slayer the Movie: Mugen Train’ is strongly influenced by the user’s viewing history of the ‘Demon Slayer’ anime series. These instances clearly demonstrate the interpretability of CF-KAN, which is particularly valuable in understanding and improving recommendation models. Note that CF-MLP is much less capable of producing apparent connection paths corresponding to interpretations, due to its fixed activation functions and global updates.\n###table_4###"
+        },
+        {
+            "section_id": "3.5",
+            "parent_section_id": "3",
+            "section_name": "3.4. RQ4: Scalability Analysis",
+            "text": "To assess the scalability of CF-KAN, we evaluate the training time per epoch and GPU memory consumption across representative two-tower models (MF-BPR, NGCF, LightGCN, and SGL) and autoencoder-based models (MultiDAE, RecVAE, and CF-KAN) on the same experimental settings. From Table 4  ###reference_###, our observations are as follows:\nAutoencoder-based methods exhibit significantly faster training speeds compared to two-tower models. This is because two-tower models need to learn all pairwise relationships in proportion to the number of interactions.\nAutoencoder-based methods were found to consume slightly more memory compared to two-tower methods due to the inference requirements across all item dimensions. Nevertheless, on ML-1M and Yelp, CF-KAN even requires less memory than NGCF and SGL.\nIn comparison with other autoencoder-based methods (MultiDAE and RecVAE), CF-KAN is quite comparable in terms of computational and memory complexities, while revealing higher recommendation accuracy."
+        },
+        {
+            "section_id": "3.6",
+            "parent_section_id": "3",
+            "section_name": "3.5. RQ5: Sensitivity Analysis",
+            "text": "We analyze the impact of key parameters of CF-KAN, including the number of KAN layers (), the number of grids (), the dimension of each hidden layer (), and the choice of activation functions ( in Eq.(6  ###reference_###)), on the recommendation accuracy using the ML-1M dataset.666We use the following pivot values for the key parameters: , , , and  is set to SiLU. From Figure 7  ###reference_###, our findings are as follows:\nSurprisingly,  yields the highest accuracy, and the performance deteriorates as more layers are stacked. This implies that CF-KAN is indeed shallow and the function composition to be learned in CF is simple, which justifies the adoption of a rather simple autoencoder in designing KAN-based CF methods.\nIncreasing the number of grids does not necessarily guarantee higher performance. It turns out that using only 2 grids can achieve the optimal performance. This implies that CF-KAN does not require a large number of parameters to effectively learn the model.\nThe accuracy tends to be improved as  increases; however, the performance starts to slightly decline beyond  due to the overfitting. This underscores the importance of selecting an appropriate value of .\nSiLU achieves the highest performance, while ReLU performs the lowest. This finding coincides with a physics regression task (Liu et al. 2024  ###reference_b23###)."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Conclusions and Future Work",
+            "text": "In this study, we explored an open yet important problem of how to overcome the fundamental limit of MLP-based CF techniques experiencing catastrophic forgetting. To this end, we deviced CF-KAN, a new CF method utilizing KANs, which learns nonlinear functions on the edge level and thus is more robust to catastrophic forgetting. Through extensive experiments on various real-world benchmark datasets, we demonstrated that CF-KAN is 1) superior to its counterpart (i.e., CF-MLP) in both static and dynamic recommendation environments, 2) highly interpretable via visualizations, and 3) scalable in terms of both training time and memory. Our future research involves exploring the potential of KANs in various recommendation domains."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx2.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"Sx2.T1.2\">\n<tr class=\"ltx_tr\" id=\"Sx2.T1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx2.T1.2.2.3\">Dataset</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx2.T1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx2.T1.2.2.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx2.T1.2.2.4\"># of interactions</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx2.T1.2.2.5\">Density</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T1.2.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T1.2.3.1\">ML-1M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T1.2.3.2\">5,949</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T1.2.3.3\">2,810</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T1.2.3.4\">571,531</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T1.2.3.5\">0.0342</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T1.2.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T1.2.4.1\">Yelp</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T1.2.4.2\">54,574</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T1.2.4.3\">34,395</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T1.2.4.4\">1,402,736</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T1.2.4.5\">0.0007</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T1.2.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx2.T1.2.5.1\">Anime</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx2.T1.2.5.2\">73,515</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx2.T1.2.5.3\">11,200</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx2.T1.2.5.4\">7,813,737</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx2.T1.2.5.5\">0.0095</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>The statistics of three benchmark datasets.</figcaption>\n</figure>",
+            "capture": "Table 1: The statistics of three benchmark datasets."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx2.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"Sx2.T2.1\">\n<tr class=\"ltx_tr\" id=\"Sx2.T2.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx2.T2.1.1.1\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.1.1\">Method</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" id=\"Sx2.T2.1.1.2\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.2.1\">Metric</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.1.3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.3.1\">After D1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.1.4\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.4.1\">After D2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.1.5\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.5.1\">After D3</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.1.6\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.6.1\">After D4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx2.T2.1.1.7\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.7.1\">After D5</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.1.8\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.1.8.1\">Avg. gain (%)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T2.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx2.T2.1.2.1\" rowspan=\"3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.2.1.1\">CF-KAN</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" id=\"Sx2.T2.1.2.2\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.2.2.1\">LA</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.2.3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0182</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.2.4\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0184</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.2.5\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0182</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.2.6\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0190</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx2.T2.1.2.7\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0192</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.2.8\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">\n<span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.2.8.1\">+4.5</span> %</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T2.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"Sx2.T2.1.3.1\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.3.1.1\">RA</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.3.2\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0136</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.3.3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0141</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.3.4\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0103</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.3.5\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0106</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx2.T2.1.3.6\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0094</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.3.7\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">\n<span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.3.7.1\">+31.3</span> %</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T2.1.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"Sx2.T2.1.4.1\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.4.1.1\">H-mean</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.4.2\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0155</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.4.3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0159</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.4.4\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0131</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.4.5\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0136</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx2.T2.1.4.6\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0127</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.4.7\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">\n<span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.4.7.1\">+20.8</span> %</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T2.1.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"Sx2.T2.1.5.1\" rowspan=\"3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.5.1.1\">CF-MLP</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" id=\"Sx2.T2.1.5.2\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.5.2.1\">LA</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.5.3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0175</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.5.4\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0177</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.5.5\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0177</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.5.6\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0180</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx2.T2.1.5.7\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0181</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx2.T2.1.5.8\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T2.1.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"Sx2.T2.1.6.1\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.6.1.1\">RA</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.6.2\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0131</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.6.3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0082</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.6.4\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0095</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.6.5\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0064</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx2.T2.1.6.6\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0088</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx2.T2.1.6.7\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx2.T2.1.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_rr\" id=\"Sx2.T2.1.7.1\" style=\"padding-left:4.0pt;padding-right:4.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx2.T2.1.7.1.1\">H-mean</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"Sx2.T2.1.7.2\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0150</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"Sx2.T2.1.7.3\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0112</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"Sx2.T2.1.7.4\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0123</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"Sx2.T2.1.7.5\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0094</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"Sx2.T2.1.7.6\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">0.0118</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"Sx2.T2.1.7.7\" style=\"padding-left:4.0pt;padding-right:4.0pt;\">-</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Performance comparison of CF-KAN and CF-MLP in terms of LA, RA, and H-mean scores when R@20 is adopted on the ML-1M dataset.</figcaption>\n</figure>",
+            "capture": "Table 2: Performance comparison of CF-KAN and CF-MLP in terms of LA, RA, and H-mean scores when R@20 is adopted on the ML-1M dataset."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx3.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"Sx3.T3.5\">\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.1\">\n<td class=\"ltx_td ltx_border_r ltx_border_tt\" id=\"Sx3.T3.5.1.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" colspan=\"4\" id=\"Sx3.T3.5.1.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">ML-1M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" colspan=\"4\" id=\"Sx3.T3.5.1.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">Yelp</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"4\" id=\"Sx3.T3.5.1.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">Anime</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.2.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">Method</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">R@10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">R@20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">N@10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.2.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">N@20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">R@10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">R@20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">N@10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.2.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">N@20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">R@10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">R@20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">N@10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.2.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">N@20</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.3.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">MF-BPR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0876</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1503</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0749</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.3.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0966</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0341</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0560</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0210</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.3.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0341</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1521</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2449</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2925</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.3.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3153</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.4.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">NeuMF</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0845</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1465</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0759</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.4.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0965</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0378</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0637</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0230</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.4.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0308</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1531</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2442</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3277</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.4.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3259</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.5.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">DMF</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0799</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1368</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0731</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.5.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0921</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0342</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0588</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0208</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.5.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0282</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1386</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2161</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3277</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.5.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3122</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.6.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">CDAE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0991</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1705</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0829</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.6.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1078</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0444</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0703</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0280</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.6.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0360</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2031</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2845</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4652</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.6.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4301</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.7.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">MultiDAE</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0975</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1707</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0820</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.7.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1046</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0531</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0876</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0316</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.7.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0421</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2022</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2802</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4577</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.7.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4125</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.8.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">RecVAE</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0835</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1422</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0769</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.8.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0963</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0493</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0824</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0303</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.8.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0403</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.8.10.1\">0.2137</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.8.11.1\">0.3068</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4105</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.8.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4068</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.9.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">SpectralCF</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0751</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1291</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0740</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.9.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0909</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0368</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0572</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0201</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.9.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0298</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1633</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2564</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3102</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.9.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3236</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.10\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.10.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">NGCF</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0864</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1484</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0805</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.10.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1008</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0428</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0726</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0255</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.10.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0345</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1924</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2888</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3515</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.10.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3485</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.11\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.11.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">LightGCN</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0824</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1419</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0793</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.11.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0982</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0505</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0858</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0312</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.11.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0417</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2071</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3043</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3937</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.11.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3824</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.12\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.12.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">SGL</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0885</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1575</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0802</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.12.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1029</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.12.6.1\">0.0564</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.12.7.1\">0.0944</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.12.8.1\">0.0346</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.12.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.12.9.1\">0.0462</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1994</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2918</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3748</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.12.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3652</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.13\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.13.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">NCL</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0878</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1471</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0819</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.13.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1011</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0535</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0906</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0326</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.13.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0438</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2063</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3047</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3915</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.13.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3819</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.14\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.14.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">CFGAN</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0684</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1181</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0663</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.14.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0828</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0206</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0347</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0129</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.14.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0172</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1946</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2889</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4601</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T3.5.14.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4289</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.15\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.15.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">DiffRec</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.15.2.1\">0.1021</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.15.3.1\">0.1763</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.15.4.1\">0.0877</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.15.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.15.5.1\">0.1131</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0554</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0914</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0343</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T3.5.15.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.0452</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2104</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.3012</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.15.12.1\">0.5047</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T3.5.15.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T3.5.15.13.1\">0.4649</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T3.5.16\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.16.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.1.1\">CF-KAN</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.2.1\">0.1065</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.3.1\">0.1831</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.4.1\">0.0894</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.16.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.5.1\">0.1152</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.6.1\">0.0594</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.7.1\">0.0974</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.8\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.8.1\">0.0363</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"Sx3.T3.5.16.9\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.9.1\">0.0478</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.10\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.10.1\">0.2287</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.11\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.11.1\">0.3261</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.12\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.12.1\">0.5256</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T3.5.16.13\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T3.5.16.13.1\">0.4875</span></td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Performance comparison among CF-KAN and thirteen recommendation competitors for the three benchmark datasets. Here, the best and second-best performers are highlighted by bold and underline, respectively. The improvements of CF-KAN over the best competitors are all statistically significant with -value .</figcaption>\n</figure>",
+            "capture": "Table 3: Performance comparison among CF-KAN and thirteen recommendation competitors for the three benchmark datasets. Here, the best and second-best performers are highlighted by bold and underline, respectively. The improvements of CF-KAN over the best competitors are all statistically significant with -value ."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx3.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"Sx3.T4.3\">\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.1\">\n<td class=\"ltx_td ltx_border_r ltx_border_tt\" id=\"Sx3.T4.3.1.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"Sx3.T4.3.1.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">ML-1M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"Sx3.T4.3.1.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">Yelp</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"Sx3.T4.3.1.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">Anime</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.2.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">Method</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.2.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">s/ep</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.2.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">mem.</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.2.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">s/ep</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.2.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">mem.</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.2.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">s/ep</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.2.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">mem.</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.3.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">MF-BPR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.3.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">3.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.3.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.3.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">15.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.3.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.59</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.3.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">258.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.3.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.4.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">NGCF</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.4.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">33.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.4.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.4.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">238.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.4.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">2.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.4.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">8571.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.4.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">2.91</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.5.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">LightGCN</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.5.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">26.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.5.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.02</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.5.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">208.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.5.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">2.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.5.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">4828.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.5.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">2.76</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.6.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">SGL</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.6.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">97.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.6.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.6.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">853.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.6.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">3.61</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.6.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">18711.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.6.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">3.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.7.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">MultiDAE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.7.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.7.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.7.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">7.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx3.T4.3.7.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">2.52</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.7.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">4.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T4.3.7.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">4.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.8.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">RecVAE</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.8.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.8.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.29</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.8.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">30.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx3.T4.3.8.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">2.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.8.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">20.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T4.3.8.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">4.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T4.3.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"Sx3.T4.3.9.1\" style=\"padding-left:5.0pt;padding-right:5.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T4.3.9.1.1\">CF-KAN</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T4.3.9.2\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">0.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"Sx3.T4.3.9.3\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">1.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T4.3.9.4\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">14.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"Sx3.T4.3.9.5\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">2.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T4.3.9.6\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">5.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T4.3.9.7\" style=\"padding-left:5.0pt;padding-right:5.0pt;\">4.78</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Performance comparison in terms of the training time (in seconds) per epoch and GPU memory (in GB) consumption on the three benchmark datasets. The batch size and embedding dimension are set to  for all experiments.</figcaption>\n</figure>",
+            "capture": "Table 4: Performance comparison in terms of the training time (in seconds) per epoch and GPU memory (in GB) consumption on the three benchmark datasets. The batch size and embedding dimension are set to  for all experiments."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.05878v2_figure_1.png",
+            "caption": "Figure 1: Comparison of CF-KAN and benchmark methods in terms of accuracy, training time, and memory consumption on the Anime dataset.",
+            "url": "http://arxiv.org/html/2409.05878v2/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.05878v2_figure_2.png",
+            "caption": "Figure 2: The schematic overview of CF-KAN.",
+            "url": "http://arxiv.org/html/2409.05878v2/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.05878v2_figure_3.png",
+            "caption": "Figure 3: Heatmap visualization of model parameter variations for both CF-KAN and CF-MLP over the training steps on the MovieLens-1M dataset, when hℎhitalic_h is set to 10 and 10 items are sampled for visualization. Each entry (q,p)𝑞𝑝(q,p)( italic_q , italic_p ) in the heatmap represents the variation of parameters c0subscript𝑐0c_{0}italic_c start_POSTSUBSCRIPT 0 end_POSTSUBSCRIPT’s in ϕq,psubscriptitalic-ϕ𝑞𝑝\\phi_{q,p}italic_ϕ start_POSTSUBSCRIPT italic_q , italic_p end_POSTSUBSCRIPT of CF-KAN and the variation of parameters in the weight matrix of CF-MLP.",
+            "url": "http://arxiv.org/html/2409.05878v2/x3.png"
+        },
+        "4": {
+            "figure_path": "2409.05878v2_figure_4.png",
+            "caption": "Figure 4: A toy example of interpretations where CF-KAN explains why pizza is recommended to a given user based on his/her past consumption (i.e., hamburger and Sprite).",
+            "url": "http://arxiv.org/html/2409.05878v2/x4.png"
+        },
+        "5(a)": {
+            "figure_path": "2409.05878v2_figure_5(a).png",
+            "caption": "(a) R@20, CF-KAN\nFigure 5: Performance comparison of CF-KAN and CF-MLP in terms of R@20 on the ML-1M dataset in the continual learning scenario.",
+            "url": "http://arxiv.org/html/2409.05878v2/x5.png"
+        },
+        "5(b)": {
+            "figure_path": "2409.05878v2_figure_5(b).png",
+            "caption": "(b) R@20, CF-MLP\nFigure 5: Performance comparison of CF-KAN and CF-MLP in terms of R@20 on the ML-1M dataset in the continual learning scenario.",
+            "url": "http://arxiv.org/html/2409.05878v2/x6.png"
+        },
+        "6(a)": {
+            "figure_path": "2409.05878v2_figure_6(a).png",
+            "caption": "(a) ML-1M\nFigure 6: Visualization of CF-KAN’s interpretation on the (a) ML-1M and (b) Anime datasets. The left panel shows the model after training and pruning, and the right panel shows the explanation of a particular item recommendation.",
+            "url": "http://arxiv.org/html/2409.05878v2/x7.png"
+        },
+        "6(b)": {
+            "figure_path": "2409.05878v2_figure_6(b).png",
+            "caption": "(b) Anime\nFigure 6: Visualization of CF-KAN’s interpretation on the (a) ML-1M and (b) Anime datasets. The left panel shows the model after training and pruning, and the right panel shows the explanation of a particular item recommendation.",
+            "url": "http://arxiv.org/html/2409.05878v2/x8.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "DeepOKAN: Deep operator network based on Kolmogorov Arnold networks for mechanics problems.",
+                "author": "Abueidda, D. W.; Pantidis, P.; and Mobasher, M. E. 2024.",
+                "venue": "arXiv preprint arXiv:2405.19143.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Suitability of KANs for computer vision: A preliminary investigation.",
+                "author": "Azam, B.; and Akhtar, N. 2024.",
+                "venue": "arXiv preprint arXiv:2406.09087.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Convolutional Kolmogorov-Arnold networks.",
+                "author": "Bodner, A. D.; Tepsich, A. S.; Spolski, J. N.; and Pourteau, S. 2024.",
+                "venue": "arXiv preprint arXiv:2406.13155.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "CFGAN: A generic collaborative filtering framework based on generative adversarial networks.",
+                "author": "Chae, D.-K.; Kang, J.-S.; Kim, S.-W.; and Lee, J.-T. 2018.",
+                "venue": "In CIKM, 137–146.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Fast and accurate deep network learning by exponential linear units.",
+                "author": "Clevert, D.-A.; Unterthiner, T.; and Hochreiter, S. 2015.",
+                "venue": "arXiv preprint arXiv:1511.07289.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Approximation by superpositions of a sigmoidal function.",
+                "author": "Cybenko, G. 1989.",
+                "venue": "Mathematics of control, signals and systems, 2(4): 303–314.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Continual collaborative filtering through gradient alignment.",
+                "author": "Do, J. H.; and Lauw, H. W. 2023.",
+                "venue": "In RecSys, 1133–1138.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Sigmoid-weighted linear units for neural network function approximation in reinforcement learning.",
+                "author": "Elfwing, S.; Uchibe, E.; and Doya, K. 2018.",
+                "venue": "Neural networks, 107: 3–11.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "TKAN: Temporal Kolmogorov-Arnold networks.",
+                "author": "Genet, R.; and Inzirillo, H. 2024.",
+                "venue": "arXiv preprint arXiv:2405.07344.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Delving deep into rectifiers: Surpassing human-level performance on imagenet classification.",
+                "author": "He, K.; Zhang, X.; Ren, S.; and Sun, J. 2015.",
+                "venue": "In ICCV, 1026–1034.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "VBPR: Visual bayesian personalized ranking from implicit feedback.",
+                "author": "He, R.; and McAuley, J. 2016.",
+                "venue": "In AAAI, 1.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "LightGCN: Simplifying and powering graph convolution network for recommendation.",
+                "author": "He, X.; Deng, K.; Wang, X.; Li, Y.; Zhang, Y.; and Wang, M. 2020.",
+                "venue": "In SIGIR, 639–648.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Neural collaborative filtering.",
+                "author": "He, X.; Liao, L.; Zhang, H.; Nie, L.; Hu, X.; and Chua, T.-S. 2017.",
+                "venue": "In WWW, 173–182.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "KAN-EEG: Towards replacing backbone-MLP for an effective seizure detection system.",
+                "author": "Herbozo Contreras, L. F.; Cui, J.; Yu, L.; Huang, Z.; Nikpour, A.; and Kavehei, O. 2024.",
+                "venue": "medRxiv, 2024–06.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Collaborative filtering based on diffusion models: Unveiling the potential of high-order connectivity.",
+                "author": "Hou, Y.; Park, J.-D.; and Shin, W.-Y. 2024.",
+                "venue": "In SIGIR, 1360–1369.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Measuring catastrophic forgetting in neural networks.",
+                "author": "Kemker, R.; McClure, M.; Abitino, A.; Hayes, T.; and Kanan, C. 2018.",
+                "venue": "In AAAI, volume 32.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Adam: A method for stochastic optimization.",
+                "author": "Kingma, D. P.; and Ba, J. 2015.",
+                "venue": "In ICLR, 1–15.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "On the representation of continuous functions of several variables by superpositions of continuous functions of a smaller number of variables.",
+                "author": "Kolmogorov, A. N. 1961.",
+                "venue": "American Mathematical Society.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Continual collaborative distillation for recommender system.",
+                "author": "Lee, G.; Kang, S.; Kweon, W.; and Yu, H. 2024.",
+                "venue": "In KDD.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "U-KAN makes strong backbone for medical image segmentation and generation.",
+                "author": "Li, C.; Liu, X.; Li, W.; Wang, C.; Liu, H.; and Yuan, Y. 2024.",
+                "venue": "arXiv preprint arXiv:2406.02918.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Variational autoencoders for collaborative filtering.",
+                "author": "Liang, D.; Krishnan, R. G.; Hoffman, M. D.; and Jebara, T. 2018.",
+                "venue": "In WWW, 689–698.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Improving graph collaborative filtering with neighborhood-enriched contrastive learning.",
+                "author": "Lin, Z.; Tian, C.; Hou, Y.; and Zhao, W. X. 2022.",
+                "venue": "In WWW, 2320–2329.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "KAN: Kolmogorov-Arnold networks.",
+                "author": "Liu, Z.; Wang, Y.; Vaidya, S.; Ruehle, F.; Halverson, J.; Soljačić, M.; Hou, T. Y.; and Tegmark, M. 2024.",
+                "venue": "arXiv preprint arXiv:2404.19756.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "ADER: Adaptively distilled exemplar replay towards continual learning for session-based recommendation.",
+                "author": "Mi, F.; Lin, X.; and Faltings, B. 2020.",
+                "venue": "In RecSys, 408–413.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "B-spline basis functions.",
+                "author": "Piegl, L.; Tiller, W.; Piegl, L.; and Tiller, W. 1995.",
+                "venue": "The NURBS Book, 47–79.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Anatomy of catastrophic forgetting: Hidden representations and task semantics.",
+                "author": "Ramasesh, V. V.; Dyer, E.; and Raghu, M. 2020.",
+                "venue": "arXiv preprint arXiv:2007.07400.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "BPR: Bayesian personalized ranking from implicit feedback.",
+                "author": "Rendle, S.; Freudenthaler, C.; Gantner, Z.; and Schmidt-Thieme, L. 2009.",
+                "venue": "In UAI, 452–461.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "RecVAE: A new variational autoencoder for top-N recommendations with implicit feedback.",
+                "author": "Shenbin, I.; Alekseev, A.; Tutubalina, E.; Malykh, V.; and Nikolenko, S. I. 2020.",
+                "venue": "In WSDM, 528–536.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "A comprehensive and FAIR comparison between MLP and KAN representations for differential equations and operator networks.",
+                "author": "Shukla, K.; Toscano, J. D.; Wang, Z.; Zou, Z.; and Karniadakis, G. E. 2024.",
+                "venue": "arXiv preprint arXiv:2406.02917.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Beyond Two-tower matching: Learning sparse retrievable cross-interactions for recommendation.",
+                "author": "Su, L.; Yan, F.; Zhu, J.; Xiao, X.; Duan, H.; Zhao, Z.; Dong, Z.; and Tang, R. 2023.",
+                "venue": "In SIGIR, 548–557.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Kolmogorov-Arnold networks (KANs) for time series analysis.",
+                "author": "Vaca-Rubio, C. J.; Blanco, L.; Pereira, R.; and Caus, M. 2024.",
+                "venue": "arXiv preprint arXiv:2405.08790.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Diffusion recommender model.",
+                "author": "Wang, W.; Xu, Y.; Feng, F.; Lin, X.; He, X.; and Chua, T.-S. 2023.",
+                "venue": "In SIGIR, 832–841.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Neural graph collaborative filtering.",
+                "author": "Wang, X.; He, X.; Wang, M.; Feng, F.; and Chua, T.-S. 2019.",
+                "venue": "In SIGIR, 165–174.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Self-supervised graph learning for recommendation.",
+                "author": "Wu, J.; Wang, X.; Feng, F.; He, X.; Chen, L.; Lian, J.; and Xie, X. 2021.",
+                "venue": "In SIGIR, 726–735.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Collaborative denoising auto-encoders for top-N recommender systems.",
+                "author": "Wu, Y.; DuBois, C.; Zheng, A. X.; and Ester, M. 2016.",
+                "venue": "In WSDM, 153–162.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "GraphSAIL: Graph structure aware incremental learning for recommender systems.",
+                "author": "Xu, Y.; Zhang, Y.; Guo, W.; Guo, H.; Tang, R.; and Coates, M. 2020.",
+                "venue": "In CIKM, 2861–2868.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Deep matrix factorization models for recommender systems.",
+                "author": "Xue, H.-J.; Dai, X.; Zhang, J.; Huang, S.; and Chen, J. 2017.",
+                "venue": "In IJCAI, volume 17, 3203–3209. Melbourne, Australia.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "RecBole: Towards a unified, comprehensive and efficient framework for recommendation algorithms.",
+                "author": "Zhao, W. X.; Mu, S.; Hou, Y.; Lin, Z.; Chen, Y.; Pan, X.; Li, K.; Lu, Y.; Wang, H.; Tian, C.; et al. 2021.",
+                "venue": "In CIKM, 4653–4664.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Spectral collaborative filtering.",
+                "author": "Zheng, L.; Lu, C.-T.; Jiang, F.; Zhang, J.; and Yu, P. S. 2018.",
+                "venue": "In RecSys, 311–319.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.05878v2",
+    "Chart": [
+        "1",
+        "3",
+        "5(a)",
+        "5(b)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Background.",
+                "Collaborative filtering (CF) is essential in recommender systems, leveraging user–item interactions to provide personalized recommendations.",
+                "Over time, standard CF techniques have evolved into sophisticated architectures based on multi-layer perceptrons (MLPs), whose main principle involves applying a fixed nonlinear activation function to every node in the same layer after a linear transformation.",
+                "For example, MLP-based autoencoders were leveraged by reconstructing interactions between each user and all items (Liang et al.",
+                "2018 ; Wu et al.",
+                "2016 ).",
+                "MLPs were utilized for learning the denoising process in diffusion models for CF (Wang et al.",
+                "2023 ; Hou, Park, and Shin 2024 ).",
+                "However, MLPs are known to be prone to catastrophic forgetting, where the model loses previously acquired knowledge when new information is learned (Ramasesh, Dyer, and Raghu 2020 ; Kemker et al.",
+                "2018 ; Liu et al.",
+                "2024 ), which may lead to suboptimal recommendation accuracy.",
+                "Meanwhile, Kolmogorov-Arnold networks (KANs) (Liu et al.",
+                "2024 ) have recently emerged as a promising alternative neural network architecture to MLPs.",
+                "Inspired by the Kolmogorov-Arnold representation theorem (Kolmogorov 1961 ), KANs were designed to overcome fundamental limitations of MLPs (Liu et al.",
+                "2024 ; Abueidda, Pantidis, and Mobasher 2024 ; Shukla et al.",
+                "2024 ).",
+                "Specifically, unlike MLPs, which have fixed activation functions on nodes, KANs contain learnable activation functions on edges (weights).",
+                "This unique architecture enables KANs to learn nonlinear functions more effectively and to be robust against catastrophic forgetting, making them particularly suited for environments that require continual learning (Liu et al.",
+                "2024 ; Herbozo Contreras et al.",
+                "2024 ).",
+                "Motivation.",
+                "While KANs have generally proven to be highly effective, their performance does not always surpass that of MLPs across all domains.",
+                "For instance, KANs have shown superior results over MLPs in regression tasks for physics equations (Liu et al.",
+                "2024 ; Abueidda, Pantidis, and Mobasher 2024 ), as well as in time series data (Genet and Inzirillo 2024 ; Vaca-Rubio et al.",
+                "2024 ).",
+                "However, in the image domain, KANs may underperform compared to MLPs or convolutional neural networks (CNNs) unless they are carefully designed and optimized (Azam and Akhtar 2024 ).",
+                "This is because a naïve application of KANs falls short of effectively modeling the spatial dependence of local pixels in the image domain (Bodner et al.",
+                "2024 ; Li et al.",
+                "2024 ).",
+                "Likewise, although KANs are powerful, it is crucial to carefully assess their suitability for each domain and appropriately design a particular model to ensure optimal performance.",
+                "However, the potential of KANs over MLPs in the recommendation domain remains unexplored yet, which motivates us to initiate our study.",
+                "Main Contributions.",
+                "In this study, we introduce CF-KAN,111For reproducibility, the source code of CF-KAN is available at https://github.com/jindeok/CF-KAN. a new CF method that makes full use of distinguishable characteristics of KANs for CF.",
+                "The primary objective of our study is to uncover and analyze the potential of KANs for recommender systems.",
+                "This involves not only assessing overall performance but also evaluating CF-KAN’s effectiveness in various perspectives, including 1) dynamic settings where models are learned incrementally over time, which is feasible in realistic recommendation scenarios, and 2) model interpretability.",
+                "Built on a KAN-based autoencoder architecture, CF-KAN is designed to capture complex collaborative signals and retain information effectively from previous user–item interaction instances, thus leading to superior recommendation performance in both static and dynamic settings.",
+                "Specifically, the edge-level learning in KANs results in localized parameter updates, making a KAN-based architecture suitable for modeling the sparse user–item interactions inherent in recommendation environments.",
+                "Despite its simplicity, extensive experiments demonstrate that CF-KAN consistently outperforms state-of-the-art methods in terms of recommendation accuracy.",
+                "It is also empirically verified that CF-KAN is resilient to catastrophic forgetting and interpretable.",
+                "Additionally, thanks to the principle of a simple design based on autoencoders, CF-KAN achieves much faster training time while maintaining superior accuracy, compared to two-tower models (Su et al.",
+                "2023 ) such as MF-BPR (He and McAuley 2016 ) and LightGCN (He et al.",
+                "2020 ), which employ separate user query and item encoders (Su et al.",
+                "2023 ) and require excessive pairwise optimization for all existing user–item interactions.",
+                "Figure 1 visualizes these advantages of CF-KAN over state-of-the-art methods.",
+                "We summarize the contributions of our paper in threefold: Methodology: We propose CF-KAN, a pioneering approach to harnessing unique properties of KANs for developing a CF method.",
+                "In contrast to traditional MLP-based CF methods, CF-KAN can directly learn and adapt nonlinear functions at the edge level, addressing the issue of catastrophic forgetting.",
+                "Comprehensive analysis: We systematically carry out comprehensive experiments to validate the superiority of CF-KAN in various perspectives, including recommendation accuracy, robustness in continual learning scenarios, and scalability.",
+                "Our results demonstrate that CF-KAN 1) consistently outperforms existing state-of-the-art methods by up to 8.2% in terms of the Recall@20, 2) showcases its outstanding performance over its counterpart (i.e., the MLP variant) in dynamic recommendation environments, and 3) exhibits fast training speeds.",
+                "Enhanced Interpretability: Extensive case studies via visualizations demonstrate that CF-KAN is fairly interpretable through its edge-specific learning and pruning by highlighting the importance of individual user–item interactions.",
+                "Such interpretations are vital for model transparency and user confidence."
+            ]
+        },
+        "2": {
+            "2.2": [
+                "In this subsection, we first describe the model architecture and optimization of CF-KAN. Next, we analyze the unique characteristics of CF-KAN, including its effectiveness in continual learning scenarios and its interpretability.",
+                "The schematic overview of CF-KAN is illustrated in Figure 2 ."
+            ]
+        },
+        "3": {
+            "2.2.4": [
+                "The concept of continual learning, where models incrementally learn from a stream of data while retaining previously acquired knowledge, is becoming increasingly important in recommender systems (Do and Lauw 2023 ; Lee et al.",
+                "2024 ).",
+                "Standard MLP-based models often suffer from catastrophic forgetting, where new data overwrite previously learned knowledge, leading to performance degradation (Ramasesh, Dyer, and Raghu 2020 ; Kemker et al.",
+                "2018 ).",
+                "On the other hand, KANs are known to update model parameters more locally and sparsely than MLPs (Liu et al.",
+                "2024 ), allowing KANs to integrate new data relatively effectively without disrupting previously learned patterns.",
+                "Our CF-KAN is designed in the sense of leveraging such inherent characteristics of KANs by addressing the challenges of continual learning in recommender systems.",
+                "Figure 3 shows heatmaps visualizing how model parameters in the first layer of both CF-KAN and CF-MLP change over the training steps on the MovieLens-1M dataset.333Here, CF-MLP is our MLP variant, where KAN layers in CF-KAN are straightforwardly replaced by MLP layers.",
+                "Specifically, for brevity, we visualize how the learnable parameters in the matrix of CF-KAN as well as the weight matrix in the first encoder layer of CF-MLP vary over time.",
+                "It demonstrates that, for each training step, the model parameters change more globally in CF-MLP than in CF-KAN.",
+                "This implies that CF-KAN has strong potential to maintain relatively high recommendation accuracy in dynamic conditions (i.e., high stability) while adapting well to new information (i.e., high plasticity)."
+            ]
+        },
+        "4": {
+            "2.2.5": [
+                "KANs provide nonlinearity specific to each edge, making them more interpretable than traditional MLPs (Liu et al.",
+                "2024 ).",
+                "Additionally, KANs are likely to be locally updated and sparsely trained with the regularization term in Eq.",
+                "(9 ), which facilitates pruning while focusing on important edges and nodes.",
+                "This motivates us to deal with interpretations based on pruning, which involves both edge-level and node-level pruning processes.",
+                "Specifically, for the -th KAN layer of CF-KAN, the node-level pruning drops node if both incoming edge score for layer and outgoing edge score for layer are less than threshold .",
+                "Similarly, the edge-level pruning eliminates edge if is less than threshold .444Unlike regression tasks for physics equations in (Liu et al.",
+                "2024 ), the functions to be learned in CF-KAN designed for recommender systems do not necessarily have to be expressed as pre-defined ones such as and .",
+                "Thus, we omit the symbolification process, simplifying the interpretation process.",
+                "The edge-specific learning in CF-KAN helps highlight the importance of individual user–item interactions, enabling us to understand the model’s internal behavior.",
+                "For recommender systems, such interpretability of CF-KAN is particularly valuable.",
+                "Figure 4 illustrates an example of interpretations where the pruned KAN can produce a proper explanation of why pizza is recommended to a given user based on his/her past consumption (i.e., hamburger and Sprite, rather than melon and tuna).",
+                "This interpretation aids in boosting market sales for e-commerce platforms by providing clearer insights into recommendation mechanisms."
+            ]
+        },
+        "5(a)": {
+            "3.2": [
+                "As reported in (Liu et al.",
+                "2024 ), KAN has better ability in continual learning scenarios, exhibiting robustness against the problems of catastrophic forgetting.",
+                "To empirically validate this, we use the ML-1M dataset where timestamps are available over the entire interactions.",
+                "For empirical evaluation, we adhere to the standard continual learning protocols established in (Lee et al.",
+                "2024 ; Xu et al.",
+                "2020 ; Mi, Lin, and Faltings 2020 ).",
+                "Specifically, each dataset is split in such a way that 50% constitutes the base block , while the remaining 50% is evenly divided into 5 incremental blocks () based on timestamps.",
+                "Within each block, interactions are further divided into training, validation, and test sets in a ratio of 80%/10%/10%.",
+                "To observe apparent gains of KAN against MLP in the recommendation domain, we compare CF-KAN with CF-MLP, which is an MLP variant of CF-KAN where KAN is straightforwardly replaced by MLP.555For a fair comparison, we set the number of parameters of both models identically.",
+                "Note that CF-MLP can be regarded as Multi-DAE (Liang et al.",
+                "2018 ).",
+                "Our empirical findings are as follows: As shown in Figure 5 and Table 2 , CF-KAN consistently outperforms CF-MLP for all the metrics across all time points.",
+                "This demonstrates that CF-KAN surpasses CF-MLP in terms of both plasticity and stability, effectively adapting to new data while retaining previously learned information.",
+                "The results in Table 2 indicate that gains in RA over CF-MLP are indeed significant.",
+                "This implies that CF-KAN is markedly superior to CF-MLP in the sense of retaining past knowledge."
+            ]
+        },
+        "5(b)": {
+            "3.2": [
+                "As reported in (Liu et al.",
+                "2024 ), KAN has better ability in continual learning scenarios, exhibiting robustness against the problems of catastrophic forgetting.",
+                "To empirically validate this, we use the ML-1M dataset where timestamps are available over the entire interactions.",
+                "For empirical evaluation, we adhere to the standard continual learning protocols established in (Lee et al.",
+                "2024 ; Xu et al.",
+                "2020 ; Mi, Lin, and Faltings 2020 ).",
+                "Specifically, each dataset is split in such a way that 50% constitutes the base block , while the remaining 50% is evenly divided into 5 incremental blocks () based on timestamps.",
+                "Within each block, interactions are further divided into training, validation, and test sets in a ratio of 80%/10%/10%.",
+                "To observe apparent gains of KAN against MLP in the recommendation domain, we compare CF-KAN with CF-MLP, which is an MLP variant of CF-KAN where KAN is straightforwardly replaced by MLP.555For a fair comparison, we set the number of parameters of both models identically.",
+                "Note that CF-MLP can be regarded as Multi-DAE (Liang et al.",
+                "2018 ).",
+                "Our empirical findings are as follows: As shown in Figure 5 and Table 2 , CF-KAN consistently outperforms CF-MLP for all the metrics across all time points.",
+                "This demonstrates that CF-KAN surpasses CF-MLP in terms of both plasticity and stability, effectively adapting to new data while retaining previously learned information.",
+                "The results in Table 2 indicate that gains in RA over CF-MLP are indeed significant.",
+                "This implies that CF-KAN is markedly superior to CF-MLP in the sense of retaining past knowledge."
+            ]
+        },
+        "6(a)": {
+            "3.4": [
+                "We conduct case studies on interpretations using real-world datasets.",
+                "Figures 6(a) and 6(b) illustrate the model interpretability on the ML-1M and Anime datasets (for movie/anime recommendations), respectively.",
+                "For visualization, a subset of items from each dataset was sampled and utilized during training.",
+                "The left panels in Figure 6 show the results after the models were trained and pruned with thresholds and set to and , respectively.",
+                "Here, the thickness of each connected edge reflects the relative importance score , and the learned function on each edge is visualized.",
+                "By tracing the edges connected to the target output item back to the input layer, we can identify which items significantly influence the recommendation of a particular item.",
+                "For example, in Figure 6(a) , tracing the edges connected to ‘Toy Story’ reveals that watching ‘Jumanji’ strongly influences the model’s high recommendation probability for ‘Toy Story’.",
+                "Given that ‘Toy Story’ and ‘Jumanji’ belong to similar genres, such as Children and Adventure, the validity of the explanation is confirmed.",
+                "Similarly, in Figure 6(b) , the recommendation of ‘Demon Slayer the Movie: Mugen Train’ is strongly influenced by the user’s viewing history of the ‘Demon Slayer’ anime series.",
+                "These instances clearly demonstrate the interpretability of CF-KAN, which is particularly valuable in understanding and improving recommendation models.",
+                "Note that CF-MLP is much less capable of producing apparent connection paths corresponding to interpretations, due to its fixed activation functions and global updates."
+            ]
+        },
+        "6(b)": {
+            "3.4": [
+                "We conduct case studies on interpretations using real-world datasets.",
+                "Figures 6(a) and 6(b) illustrate the model interpretability on the ML-1M and Anime datasets (for movie/anime recommendations), respectively.",
+                "For visualization, a subset of items from each dataset was sampled and utilized during training.",
+                "The left panels in Figure 6 show the results after the models were trained and pruned with thresholds and set to and , respectively.",
+                "Here, the thickness of each connected edge reflects the relative importance score , and the learned function on each edge is visualized.",
+                "By tracing the edges connected to the target output item back to the input layer, we can identify which items significantly influence the recommendation of a particular item.",
+                "For example, in Figure 6(a) , tracing the edges connected to ‘Toy Story’ reveals that watching ‘Jumanji’ strongly influences the model’s high recommendation probability for ‘Toy Story’.",
+                "Given that ‘Toy Story’ and ‘Jumanji’ belong to similar genres, such as Children and Adventure, the validity of the explanation is confirmed.",
+                "Similarly, in Figure 6(b) , the recommendation of ‘Demon Slayer the Movie: Mugen Train’ is strongly influenced by the user’s viewing history of the ‘Demon Slayer’ anime series.",
+                "These instances clearly demonstrate the interpretability of CF-KAN, which is particularly valuable in understanding and improving recommendation models.",
+                "Note that CF-MLP is much less capable of producing apparent connection paths corresponding to interpretations, due to its fixed activation functions and global updates."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "3.1.1": [
+                "We perform our experiments using three widely used real-world datasets, namely MovieLens-1M (ML-1M), Yelp, and one large-scale dataset, Anime (Wang et al.",
+                "2023 ; He et al.",
+                "2020 ; Hou, Park, and Shin 2024 ; Wang et al.",
+                "2019 ).",
+                "A summary of the statistics for each dataset is summarized in Table 1 ."
+            ]
+        },
+        "2": {
+            "3.2": [
+                "As reported in (Liu et al.",
+                "2024 ), KAN has better ability in continual learning scenarios, exhibiting robustness against the problems of catastrophic forgetting.",
+                "To empirically validate this, we use the ML-1M dataset where timestamps are available over the entire interactions.",
+                "For empirical evaluation, we adhere to the standard continual learning protocols established in (Lee et al.",
+                "2024 ; Xu et al.",
+                "2020 ; Mi, Lin, and Faltings 2020 ).",
+                "Specifically, each dataset is split in such a way that 50% constitutes the base block , while the remaining 50% is evenly divided into 5 incremental blocks () based on timestamps.",
+                "Within each block, interactions are further divided into training, validation, and test sets in a ratio of 80%/10%/10%.",
+                "To observe apparent gains of KAN against MLP in the recommendation domain, we compare CF-KAN with CF-MLP, which is an MLP variant of CF-KAN where KAN is straightforwardly replaced by MLP.555For a fair comparison, we set the number of parameters of both models identically.",
+                "Note that CF-MLP can be regarded as Multi-DAE (Liang et al.",
+                "2018 ).",
+                "Our empirical findings are as follows: As shown in Figure 5 and Table 2 , CF-KAN consistently outperforms CF-MLP for all the metrics across all time points.",
+                "This demonstrates that CF-KAN surpasses CF-MLP in terms of both plasticity and stability, effectively adapting to new data while retaining previously learned information.",
+                "The results in Table 2 indicate that gains in RA over CF-MLP are indeed significant.",
+                "This implies that CF-KAN is markedly superior to CF-MLP in the sense of retaining past knowledge."
+            ]
+        },
+        "3": {
+            "3.3": [
+                "To assess the recommendation accuracy of CF-KAN, we conducted extensive experiments on the three benchmark real-world datasets: ML-1M, Yelp, and Anime.",
+                "From Table 3 , our findings are as follows: Even with a simple KAN-based autoencoder architecture, CF-KAN achieves state-of-the-art performance on the three datasets with gains up to 8.2% over the best competitors, due to its superior capability to capture nonlinear relationships within complex user–item interactions (i.e., collaborative signals).",
+                "CF-KAN outperforms CF methods employing rather sophisticated models such as variational autoencoders (RecVAE), GCNs (NGCF and LightGCN), and diffusion-based models (DiffRec).",
+                "Particularly noteworthy is the superior performance of CF-KAN over MLP variants such as CDAE and Multi-DAE.",
+                "This highlights the potential of KANs, in that KANs are more adept at learning functions in CF than MLPs."
+            ]
+        },
+        "4": {
+            "3.5": [
+                "To assess the scalability of CF-KAN, we evaluate the training time per epoch and GPU memory consumption across representative two-tower models (MF-BPR, NGCF, LightGCN, and SGL) and autoencoder-based models (MultiDAE, RecVAE, and CF-KAN) on the same experimental settings.",
+                "From Table 4 , our observations are as follows: Autoencoder-based methods exhibit significantly faster training speeds compared to two-tower models.",
+                "This is because two-tower models need to learn all pairwise relationships in proportion to the number of interactions.",
+                "Autoencoder-based methods were found to consume slightly more memory compared to two-tower methods due to the inference requirements across all item dimensions.",
+                "Nevertheless, on ML-1M and Yelp, CF-KAN even requires less memory than NGCF and SGL.",
+                "In comparison with other autoencoder-based methods (MultiDAE and RecVAE), CF-KAN is quite comparable in terms of computational and memory complexities, while revealing higher recommendation accuracy."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "1": {}
+        },
+        "3": {
+            "2.2.4": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "5(a)": {
+            "3.2": {
+                "related_sentences_ids": [
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "5(b)": {
+            "3.2": {
+                "related_sentences_ids": [
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.1.1": {
+                "related_sentences_ids": [
+                    3
+                ]
+            }
+        },
+        "2": {
+            "3.2": {
+                "related_sentences_ids": [
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "3": {
+            "3.3": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "4": {
+            "3.5": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        }
+    }
+}

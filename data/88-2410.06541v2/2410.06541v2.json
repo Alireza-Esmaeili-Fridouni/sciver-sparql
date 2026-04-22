@@ -1,0 +1,831 @@
+{
+    "title": "Chip-Tuning: Classify Before Language Models Say",
+    "abstract": "The rapid development in the performance of large language models (LLMs) is accompanied by the escalation of model size, leading to the increasing cost of model training and inference.\nPrevious research has discovered that certain layers in LLMs exhibit redundancy, and removing these layers brings only marginal loss in model performance.\nIn this paper, we adopt the probing technique to explain the layer redundancy in LLMs and demonstrate that language models can be effectively pruned with probing classifiers.\nWe propose chip-tuning, a simple and effective structured pruning framework specialized for classification problems.\nChip-tuning attaches tiny probing classifiers named chips to different layers of LLMs, and trains chips with the backbone model frozen.\nAfter selecting a chip for classification, all layers subsequent to the attached layer could be removed with marginal performance loss.\nExperimental results on various LLMs and datasets demonstrate that chip-tuning significantly outperforms previous state-of-the-art baselines in both accuracy and pruning ratio, achieving a pruning ratio of up to 50%.\nWe also find that chip-tuning could be applied on multimodal models, and could be combined with model finetuning, proving its excellent compatibility.\nOur code is available at https://github.com/QQ-MM/ChipTuning.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Large language models (LLMs) have experienced rapid development in recent years, achieving surprising success in various domains.\nResearchers have been scaling up the size of language models to pursue better performance, just as the scaling law Kaplan et al. (2020  ###reference_b15###) suggests.\nHowever, the increasing size of models leads to massive computational costs, posing a challenge to practical deployment and usage.\nModel compression techniques have since been proposed as a solution to relieving computational stress, which would assist in the deployment of large models.\nDifferent approaches have been explored to compress language models into more compact versions, including quantization Liu et al. (2021  ###reference_b21###); Dettmers et al. (2022  ###reference_b6###, 2024  ###reference_b7###), knowledge distillation Gou et al. (2021  ###reference_b10###); Gu et al. (2023  ###reference_b11###); Ko et al. (2024  ###reference_b16###) and pruning Ma et al. (2023  ###reference_b22###); Yang et al. (2024  ###reference_b34###); Ashkboos et al. (2024  ###reference_b2###); Men et al. (2024  ###reference_b23###).\nRelevant research Men et al. (2024  ###reference_b23###) reveals that a fair portion of parameters in large language models are redundant, and removing these parameters would not bring severe damage to the performance of models.\nBased on the observation, different methods have been designed to identify and remove redundant parameters from LLMs, like layer merging Yang et al. (2024  ###reference_b34###), width compression Ashkboos et al. (2024  ###reference_b2###), layer removal Men et al. (2024  ###reference_b23###) and component removal Ma et al. (2023  ###reference_b22###).\nThese methods maintain the majority of performance, proving the feasibility of model pruning.\nResearch on model interpretability has shown evidence that language models may develop internal representations for various features like color Patel and Pavlick (2022  ###reference_b26###), truthfulness Burns et al. (2022  ###reference_b4###), chessboard states Nanda et al. (2023  ###reference_b24###), numbers Zhu et al. (2024  ###reference_b38###) or even abstract concepts like code errors Templeton (2024  ###reference_b31###).\nThese features typically start to form on middle layers and will be carried to subsequent layers Stolfo et al. (2023  ###reference_b27###).\nMore interestingly, many of these features can be read out by probing techniques Belinkov (2022  ###reference_b3###), in the way of training simple classifiers.\nInspired by the discovery that removing late layers of LLMs does not heavily impair network functionality Men et al. (2024  ###reference_b23###), we hypothesize that the critical features for solving certain problems may begin to form on intermediate layers of LLMs.\nBy probing these necessary features on intermediate layers, we can safely prune subsequent layers with marginal performance loss.\nWe observe that previous research mainly aimed to build a general pruned model that can be directly applied to various downstream tasks.\nBased on the intuition that different tasks require different subsets of features, we hypothesize that pruning on specific tasks instead of pruning for a general model would yield better results, as the model could better focus on the related features.\nIn this paper, we introduce chip-tuning, a simple and effective structured pruning framework specialized for classification tasks.\nFor a given classification task, we attach probing classifiers named chips to each layer of the language model, and train these classifiers to probe the final classification results from intermediate hidden states.\nAfter training, we can then select a chip with satisfactory accuracy, and prune all layers subsequent to the chip to obtain a more compact model for the task.\nThe parameters of the backbone model are frozen throughout the whole process and will not introduce any additional computation cost.\nWe apply chip-tuning to language models with different sizes and families and observe their performance on various classification tasks.\nCompared with previous pruning methods, chip-tuning demonstrates better performance on classification tasks, and enables more radical pruning that reduces the parameters of models by up to 50% with marginal loss in performance.\nAdditional experiments show that chip-tuning is also compatible with multimodal large language models (MLLMs) and other finetuning methods.\nThe main contributions of our paper can be summarized as:\nWe propose chip-tuning, a pruning framework for classification tasks that trains probing classifiers attached to certain layers of language models. By removing layers subsequent to the selected classifier, we can effectively reduce the size of the models.\nWe conduct experiments on different benchmarks, experimental results show that Chip-tuning is able to maintain the performance while reducing the size of models by up to 50%, much outperforming previous state-of-the-art baselines.\nWe evaluate chip-tuning on multimodal models and finetuned models, whose results prove the excellent compatibility of chip-tuning.\n###figure_1###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Methodology",
+            "text": "We illustrate the structure of the chip-tuning framework in Figure 1  ###reference_###.\nThe framework first inserts simple probing classifiers named chips to different layers of language models, and then solely trains the chips on task-specific training data.\nFinally, we can select the chip on a fixed layer or with other strategies (see Section 5.2  ###reference_###), and layers subsequent to the attached layer will be removed."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Chips",
+            "text": "A language model with the decoder-only structure consists of  transformer layers.\nAt every token position , each transformer layer  takes previous partial sequence  as input and outputs new hidden states .\nAs discovered by previous research on probing, the hidden states of intermediate layers may contain rich features that can be read out by probing classifiers.\nChips are simple probing classifiers that try to predict the classification label  from certain hidden states .\nWe use two types of chips in our experiments: linear chips  and two-layer perceptron (2xMLP) chips , whose function could be notated as:\nwhere , , , ,  and  are trainable parameters.\nFor simplicity, we take the hidden state at the last token position (i.e. ) as the input vector of chips."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Training",
+            "text": "As the optimal layer  for classification chips is initially unknown, we attach a chip  to every layer  of the language model, and train these chips simultaneously with standard cross-entropy loss:\nNote that the parameters in the backbone language model are frozen in the training process, and only the weights of chips would be updated."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Layer Removal and Inference",
+            "text": "We use the straightforward layer removal method to reduce the size of language models.\nAfter selecting chip  at layer  as the classification chip, we simply remove all layers after layer  to obtain a smaller model.\nNamely, with chip  at layer  finally selected, the pruned model would function as follows:\nChip-tuning also supports inference with multiple chips  for different tasks.\nAssuming that the deepest layer with chips attached is , layers subsequent to  will be pruned."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experimental Setup",
+            "text": "We select 4 distinct benchmarks on natural language processing with the form of multi-choice for evaluation:\nMMLU Hendrycks et al. (2020  ###reference_b13###), Race Lai et al. (2017  ###reference_b18###), BoolQ Clark et al. (2019  ###reference_b5###) and C3 Sun et al. (2020  ###reference_b28###).\nFurthermore, we introduce three image classification datasets to test the effectiveness of chip-tuning on multimodal large language models (MLLMs): Flowers102 Nilsback and Zisserman (2008  ###reference_b25###), StanfordCars Krause et al. (2013  ###reference_b17###), and Caltech101 Fei-Fei et al. (2004  ###reference_b8###), each containing 102, 196, and 101 classes respectively.\nFollowing previous work Men et al. (2024  ###reference_b23###), we choose 2 model series to evaluate the effectiveness of chip-tuning: Llama2 Touvron et al. (2023  ###reference_b32###), Baichuan2 Yang et al. (2023  ###reference_b33###), which share similar decoder-only transformer structure.\nWe use the 7B and 13B versions of Llama2 and Baichuan2 for experiments.\nFor multimodal large language models, we use the 7B and 13B versions of LLaVA-1.5 Liu et al. (2023  ###reference_b20###) as the backbone model.\nDue to memory constraints, we run 13B models under the precision of 16-bit (fp16) instead of 32-bit (fp32).\nWe compare our method with several structured pruning methods:\nLLMPruner Ma et al. (2023  ###reference_b22###) removes non-critical coupled structures on the basis of gradient information.\nSliceGPT Ashkboos et al. (2024  ###reference_b2###) replaces weight matrices with smaller matrices by retaining principal components.\nLaCo Yang et al. (2024  ###reference_b34###) merges the layer in language models from deep to shallow, and sets a threshold to prevent excessive merging.\nShortGPT Men et al. (2024  ###reference_b23###) removes redundant layers according to their proposed Block Influence metric, a variant of cosine similarity.\nFor each benchmark, we use at most  training data in the corresponding training split of the benchmark to train our chips.\nThe chips are trained with a batch size of  for  epoch.\nWe use a learning rate of  for our experiments, and set the hidden dimension of MLP chips to 256.\nAll experiments are conducted on a single NVIDIA A100 40GB GPU.\nFor 7B models, we select chips at layer 20 as classification chips; for 13B models, we select chips at layer 25 as classification chips.\nThese settings are equal to the prune ratio of  and , respectively."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Main Experiment Results",
+            "text": "To evaluate the effectiveness of chip-tuning, we conduct experiments on multi-choice style benchmarks commonly used for large language model evaluation.\nThe experimental results are demonstrated in Table 1  ###reference_###.\n111We report the result of finetuning pruned baseline models with the same data used by chip-tuning in Appendix F  ###reference_###.\nIt can be clearly observed that chip-tuning outperforms previously structured pruning baselines on almost every benchmark by a large margin, proving the capacity of our proposed model.\nMeanwhile, while previously structured pruning baselines prune less than 30% of the model parameters, chip-tuning is able to prune models by a higher ratio: 34.4% for 7B models and 35.0% for 13B models.\nWe also notice that the performance of linear chips is close to the performance of MLP chips, indicating that the features related to the input question may be mostly encoded linearly, and linear probing classifiers are enough for reading out these features.\nDetails of the difference will be demonstrated in Section 5.1  ###reference_###.\nFinally, we gather the highest accuracy of all chips on each benchmark, notated as CT (max) in the table.\nThe pruning ratio and corresponding layer of optimal chips varies across different benchmarks and models (see Appendix B  ###reference_### for details).\nBy choosing the optimal chip, chip-tuning could achieve even higher pruning ratios and performance."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Pruning Multimodal Models",
+            "text": "We further evaluate whether chip-tuning could be applied to multimodal large language models (MLLMs) by pruning LLaVA-1.5 on image classification benchmarks.\nFollowing the settings in Zhang et al. (2024b  ###reference_b36###), we train the chips for 500 epochs with a learning rate of , and set the batch size to 512.\nTable 2  ###reference_### demonstrates the results of pruning (see Appendix C  ###reference_### for details).\nSurprisingly, the original LLaVA models perform poorly on fine-grained image classification tasks, achieving an accuracy of near 0% on Flowers102 and StanfordCars.\nProviding the label set in the prompt could improve the accuracy, but the performance is still not satisfactory.\nIn contrast, by tuning chips on the hidden states, we can achieve a decent accuracy while pruning the language model part of LLaVA.\nThis phenomenon indicates that the information essential for image classification is already contained in the hidden states of multimodal models, but the models have difficulty in correctly decoding them.\nBy adopting chip-tuning, we can extract related information before the final layer, and decode the information correctly.\nWe also notice that MLP chips perform extremely badly on StanfordCars, which may be caused by the large label set size of the dataset."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Combination with Finetuning",
+            "text": "A critical difference between chip-tuning and the previous structured pruning method is that chip-tuning requires additional training data.\nWith these training data, we can also finetune the backbone language model to achieve better performance.\nTo better study the effectiveness of chip-tuning, we finetune models with the same data using LoRA Hu et al. (2021  ###reference_b14###) and observe the performance gap between chip-tuning and finetuning.\nWe set rank  and LoRA alpha 222See Appendix D  ###reference_### for detailed settings..\nTable 3  ###reference_### shows the comparison results.\nFinetuning the backbone model with LoRA could improve the performance on various benchmarks, and outperforms chip-tuning on the raw model as expected.\nNevertheless, we can perform chip-tuning on finetuned models, which will only lead to marginal performance loss and will even improve the performance on certain datasets.\nThese results clearly indicate that chip-tuning is compatible with traditional finetuning methods.\nConsidering that the target of probing is to read out relevant features from the internal representations of models, finetuning the model would help the backbone model develop better representations for the given classification task.\nThus, chips could benefit from the optimized input features and achieve better performance.\n###figure_2### ###figure_3###"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Analysis",
+            "text": ""
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Number of Pruned Layers",
+            "text": "Choosing different chips would change the number of pruned layers, and thus affect the classification performance.\nWe conduct experiments on the MMLU dataset with Llama-2 models, and Figure 2  ###reference_### demonstrates the correlation between number of pruned layers and classification accuracy.\nIt can be clearly observed that the classification accuracy exhibits a drastic change on both datasets, increasing from random guess to a decent level, and then fluctuating within a relatively small range.\nThe change happens at around layer 18 for Llama-2-7B and happens at layer 20 for Llama-2-13B, which are at the position of about 50% in the entire model.\nIt is also worth noticing that the best performance is not necessarily achieved on the last layer, especially for the Llama-2-7B model, which may be a hint that features in middle-layer representations serve better for classification.\nStolfo et al. (2023  ###reference_b27###) proposes the theory that early layers in language models focus on gathering and transmitting information in the input text, while mid-late layers are involved in processing the information and output the final answer.\nThe theory matches our findings: information relevant to the final answer is transmitted to the last token on intermediate layers, and the information is sufficient for solving the question.\nWe also find that the performance gap between linear chips and 2-layer MLP chips is not extremely significant.\nOn most layers, the two chips behave identically, especially for the 13B model.\nThe observable difference is that the performance of MLP chips is slightly more stable, changing in a smaller range on late layers.\n###figure_4### Multimodal models exhibit a different pattern.\nAs illustrated in Figure 3  ###reference_###, chips on multimodal models could achieve high accuracy from early layers, and chips on late layers generally perform better than those on intermediate layers.\nThe critical information for image classification is already contained in the image tokens from the first layer, which could lead to the difference."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Chip Selection Strategy",
+            "text": "Aside from choosing chips on a fixed layer, there exist other strategies to achieve better performance.\nWe adopt three distinct strategies and evaluate them on Llama-2-7B:\nselects a fixed layer  for all tasks ( for 7B models and  for 13B models), which is the strategy we use in main experiments.\nconstructs a small validation set consisting of 200 examples, and chooses the chip which performs best on the validation set.\nevaluates the performance of all chips, and selects the chip with the highest accuracy. This strategy reflects the upper bound of chip-tuning.\nThe experimental results are shown in Table 4  ###reference_###.\nChoosing chips according to the validation set generally achieves better performance than pruning the model on a fixed layer, but the pruning ratio may vary across different datasets.\nWhile the Optimal strategy outperforms other strategies, the performance gap is not large,\nThe Validate strategy could achieve comparable results with Optimal accuracy, proving the robustness of chip-tuning.\n###figure_5###"
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Impact of Training Dataset Scale",
+            "text": "Training data is a crucial component in model training.\nConsidering the scenario where training data is scarce, we test the performance of chip-tuning under different scales of the training dataset.\nFigure 4  ###reference_### shows the classification accuracy under different training dataset scales.\nThe accuracy rapidly increases before 6,000 training examples and reaches a plateau afterward.\nAlthough the accuracy may drop at a certain time step, the figure still displays a pattern of slow increase after 6,000 training examples.\nWe draw the conclusion that a sufficient number of training data is essential for chips to converge, but further data could still bring subtle improvements."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we propose chip-tuning, a structured pruning framework specialized for classification tasks.\nChip-tuning adopts probing classifiers to extract relevant features from intermediate layers of language models, and safely removes subsequent layers without affecting the selected classifier.\nExperimental results on a variety of models and datasets demonstrate that chip-tuning surpasses previous baseline models on both performance and pruning ratio.\nChip-tuning performs well by selecting chips on a fixed layer, and could further achieve a pruning ratio of up to 50% by selecting the optimal chip.\nMeanwhile, we find that chip-tuning is also compatible with multimodal models and finetuned models.\nConsidering the simplicity of layer removal, chip-tuning shows its potential in deploying LLMs under practical scenarios.\nWe hope our work could inspire further research on efficient model pruning."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Datasets",
+            "text": "The properties of datasets we used are shown in Table 7  ###reference_###. We use these datasets according to their license and intended use."
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Details for Main Experiments",
+            "text": "Figure 5  ###reference_### shows how the performance changes with different number of layers pruned.\nWe can see that the optimal chip varies as the dataset changes.\nHowever, pruning around layer 18 of the 7B model (about 40%) and layer 20 of the 13B model (about 50%) is generally acceptable.\nWe also notice that probing late layers of Llama-2-7B leads to worse results, which leaves the question of whether the 7B model \"forgets\" certain information on late layers.\nThe question remains to be explored in the future.\nWe record the layer on which chips show the best performance or highest pruning ratio in Table 6  ###reference_###.\nNotice that we define layer with the highest pruning ratio as the first layer after the drastic change in accuracy, which could be subjective.\nWe implement our code with the huggingface Transformers and Peft Python library.\nConducting chip-tuning on a 7B model or a 16-bit 13B model with 20,000 examples would take about 2 hours on a single NVIDIA A100 40GB GPU."
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Details for Multimodal Experiments",
+            "text": "Figure 6  ###reference_### shows how the performance changes by pruning LLaVA1.5-7B.\nDifferent from text datasets, the optimal chip for image classification typically appears on late layers, while chips on early layers also exhibit decent accuracy.\nSurprisingly, 2-layer MLP chips fail to predict the class of images on StanfordCars.\nThis may be a result of the larger class label set size (196) compared with Flowers102 (102) and Caltech101 (101)."
+        },
+        {
+            "section_id": "Appendix 4",
+            "parent_section_id": null,
+            "section_name": "Appendix D Details for LoRA Experiments",
+            "text": "Table 5  ###reference_### shows the experimental settings for LoRA experiments."
+        },
+        {
+            "section_id": "Appendix 5",
+            "parent_section_id": null,
+            "section_name": "Appendix E Experiments on Llama3",
+            "text": "We evaluate chip-tuning on Llama3-8B-Instruct AI@Meta (2024  ###reference_b1###), one of the up-to-date LLMs.\nWe prune the model to layer 22 in experiments.\nThe experimental results in Table 8  ###reference_### are similar to those in Table 3  ###reference_###: applying chip-tuning on Llama3 has minimal impact on classification accuracy, proving that chip-tuning is compatible with Llama3.\nThe optimal performance of chips even outperforms the finetuned LoRA models."
+        },
+        {
+            "section_id": "Appendix 6",
+            "parent_section_id": null,
+            "section_name": "Appendix F Finetuning Pruned Baseline Models",
+            "text": "For fair comparisions, we finetune the pruned baseline models on the training set of each benchmark to see how they perform with the same data provided.\nWe use Llama2-7B as the backbone model, and finetune LLMPruner Ma et al. (2023  ###reference_b22###) and SliceGPT Ashkboos et al. (2024  ###reference_b2###) under their default LoRA settings.\nWe do not train LaCo and ShortGPT as we cannot find their official code.\nBoth baseline models are trained with at most 20,000 training data same to these chip-tuning used on each benchmark.\nThe accuracy of finetuned baseline models are obtained by selecting the choice token (for example, \"A\", \"B\", \"C\", \"D\" for 4-choice problems) with the highest generation probability, as free-form generation would yield unexpected results.\nTable 9  ###reference_### shows the result of finetuning LLMPruner and SliceGPT with the same data used by chip-tuning.\nWhile the finetuned versions achieve higher accuracy than the original version, we can clearly see that chip-tuning greatly outperforms both baselines, further proving the effectiveness of chip-tuning.\n###figure_6### ###figure_7### ###figure_8### ###figure_9### ###figure_10### ###figure_11### ###figure_12### ###figure_13### ###figure_14### ###figure_15### ###figure_16###"
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T1.1\" style=\"width:417.9pt;height:535.5pt;vertical-align:-0.9pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-23.2pt,29.7pt) scale(0.9,0.9) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.1\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.2\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.3\">Ratio (%)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.4\">BoolQ</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.5\">Race-H</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.6\">Race-M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.7\">C3</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.8\">MMLU</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.1.9\">Avg. Score</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.1\" rowspan=\"8\"><span class=\"ltx_text\" id=\"S4.T1.1.1.2.1.1.1\">Llama2-7B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.2\">Dense</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.3\">0.00%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.4\">71.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.5\">35.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.6\">34.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.7\">43.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.8\">45.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2.1.9\">46.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.1\">LLMPrun.</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.2\">27.0%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.3\">55.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.4\">22.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.5\">22.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.6\">25.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.7\">23.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3.2.8\">29.82</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.1\">SliceGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.2\">26.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.3\">38.32</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.4\">21.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.5\">21.66</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.6\">39.78</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.7\">28.92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4.3.8\">29.95</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.1\">LaCo</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.2\">27.1%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.3\">64.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.4\">22.61</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.5\">23.61</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.6\">39.67</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.7\">26.45</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5.4.8\">35.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.6.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.1\">ShortGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.2\">27.1%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.3\">74.71</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.4\">32.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.5\">35.17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.6\">39.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.7\">43.96</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.6.5.8\">45.14</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.7.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.1\">CT (Lin.)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.2\">34.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.3\">79.05</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.4\">47.91</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.5\">53.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.6\">48.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.7\">44.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.7.6.8\">54.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.8.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.1\">CT (MLP)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.2\">34.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.3\">76.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.4\">49.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.5\">53.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.6\">53.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.7\">45.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.8.7.8\">55.64</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.9.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.1\">CT (Max)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.2\">~40%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.9.8.3.1\">79.48</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.9.8.4.1\">50.34</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.9.8.5.1\">54.74</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.9.8.6.1\">54.35</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.9.8.7.1\">45.49</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.9.8.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.9.8.8.1\">56.88</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.10.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.1\" rowspan=\"8\"><span class=\"ltx_text\" id=\"S4.T1.1.1.10.9.1.1\">Llama2-13B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.2\">Dense</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.3\">0.00%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.4\">82.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.5\">57.95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.6\">60.38</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.7\">47.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.8\">55.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.10.9.9\">60.65</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.11.10\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.1\">LLMPrun.</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.2\">24.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.3\">56.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.4\">22.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.5\">22.08</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.6\">32.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.7\">25.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.11.10.8\">31.70</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.12.11\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.1\">SliceGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.2\">23.6%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.3\">37.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.4\">23.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.5\">24.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.6\">41.92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.7\">37.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.12.11.8\">32.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.13.12\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.1\">LaCo</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.2\">24.6%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.3\">63.98</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.4\">54.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.5\">56.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.6\">44.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.7\">45.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.13.12.8\">53.18</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.14.13\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.1\">ShortGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.2\">24.6%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.3\">62.48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.4\">58.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.5\">60.17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.6\">46.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.14.13.7.1\">54.69</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.14.13.8\">56.52</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.15.14\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.1\">CT (Lin.)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.2\">35.0%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.3\">78.23</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.4\">62.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.5\">67.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.6\">68.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.7\">52.79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.15.14.8\">65.67</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.16.15\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.1\">CT (MLP)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.2\">35.0%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.3\">75.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.4\">62.52</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.5\">67.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.6\">68.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.7\">52.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.16.15.8\">65.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.17.16\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.1\">CT (Max)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.2\">~50%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.17.16.3.1\">79.76</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.17.16.4.1\">63.29</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.17.16.5.1\">68.04</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.17.16.6.1\">69.39</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.7\">53.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.17.16.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.17.16.8.1\">66.78</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.18.17\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.1\" rowspan=\"8\"><span class=\"ltx_text\" id=\"S4.T1.1.1.18.17.1.1\">Baichuan2-7B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.2\">Dense</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.3\">0.00%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.4\">74.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.5\">26.96</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.6\">24.09</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.7\">64.55</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.8\">53.87</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.18.17.9\">48.71</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.19.18\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.1\">LLMPrun.</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.2\">24.2%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.3\">61.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.4\">21.96</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.5\">22.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.6\">41.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.7\">24.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.19.18.8\">34.40</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.20.19\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.1\">SliceGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.2\">22.2%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.3\">39.30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.4\">23.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.5\">22.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.6\">26.58</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.7\">25.18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.20.19.8\">27.42</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.21.20\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.1\">LaCo</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.2\">24.2%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.3\">56.15</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.4\">28.99</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.5\">27.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.6\">50.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.7\">31.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.21.20.8\">39.05</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.22.21\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.1\">ShortGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.2\">24.2%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.3\">67.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.4\">53.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.5\">46.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.6\">56.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.7\">45.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.22.21.8\">53.99</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.23.22\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.1\">CT (Lin.)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.2\">34.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.3\">72.78</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.4\">62.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.5\">66.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.6\">75.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.7\">51.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.23.22.8\">65.78</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.24.23\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.1\">CT (MLP)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.2\">34.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.3\">73.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.4\">63.52</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.5\">67.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.6\">76.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.7\">50.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.24.23.8\">66.22</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.25.24\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.1\">CT (Max)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.2\">~40%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.25.24.3.1\">74.68</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.25.24.4.1\">64.04</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.25.24.5.1\">68.38</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.25.24.6.1\">76.36</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.25.24.7.1\">51.22</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.25.24.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.25.24.8.1\">66.94</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.26.25\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T1.1.1.26.25.1\" rowspan=\"8\"><span class=\"ltx_text\" id=\"S4.T1.1.1.26.25.1.1\">Baichuan2-13B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.2\">Dense</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.3\">0.00%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.4\">77.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.5\">67.27</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.6\">68.94</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.7\">65.64</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.8\">59.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.26.25.9\">67.85</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.27.26\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.1\">LLMPrun.</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.2\">24.3%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.3\">56.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.4\">21.17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.5\">21.61</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.6\">39.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.7\">23.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.27.26.8\">32.48</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.28.27\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.1\">SliceGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.2\">22.8%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.3\">37.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.4\">21.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.5\">21.52</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.6\">24.99</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.7\">22.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.28.27.8\">25.77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.29.28\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.1\">LaCo</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.2\">24.7%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.3\">62.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.4\">56.92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.5\">57.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.6\">61.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.7\">51.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.29.28.8\">57.90</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.30.29\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.1\">ShortGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.2\">24.7%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.3\">62.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.4\">55.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.5\">56.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.6\">60.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.7\">52.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.30.29.8\">57.40</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.31.30\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.1\">CT (Lin.)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.2\">35.0%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.3\">77.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.4\">73.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.5\">77.44</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.6\">80.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.7\">56.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.31.30.8\">73.19</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.32.31\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.1\">CT (MLP)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.2\">35.0%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.3\">76.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.4\">73.87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.5\">77.44</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.6\">81.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.7\">56.66</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.32.31.8\">73.33</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.33.32\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.1\">CT (Max)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.2\">~50%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.33.32.3.1\">78.84</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.33.32.4.1\">75.04</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.33.32.5.1\">79.11</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.33.32.6.1\">81.89</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.33.32.7.1\">56.96</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.1.33.32.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.33.32.8.1\">74.37</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Comparison of pruning methods on natural language benchmarks. CT refers to chip-tuning (our method). The results of LLMPrun., SliceGPT, LaCo, and ShortGPT are reported from ShortGPT <cite class=\"ltx_cite ltx_citemacro_cite\">Men et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.06541v2#bib.bib23\" title=\"\">2024</a>)</cite>. </figcaption>\n</figure>",
+            "capture": "Table 1: Comparison of pruning methods on natural language benchmarks. CT refers to chip-tuning (our method). The results of LLMPrun., SliceGPT, LaCo, and ShortGPT are reported from ShortGPT Men et al. (2024). "
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.1.1.1.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.1.1.1.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.1.1.1.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Ratio(%)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.1.1.1.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Flowers102</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.1.1.1.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">StanfordCars</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.1.1.1.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Caltech101</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.1.1.1.7\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Avg. Score</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.1\" rowspan=\"5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.1.2.1.1.1\">Llava1.5-7B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Raw</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.00%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">5.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">47.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.7\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">17.67</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">w/ Label</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.00%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">10.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">62.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">24.10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">CT (Lin.)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">34.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">91.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">60.98</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">92.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">81.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">CT (MLP)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">34.4%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">88.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">91.52</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">60.36</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.6.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">CT (Max)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">~20%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.6.5.3.1\">94.00</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.6.5.4.1\">70.95</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.6.5.5.1\">92.24</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.6.5.6.1\">85.73</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.7.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.1.7.6.1\" rowspan=\"5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.1.7.6.1.1\">Llava1.5-13B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.7.6.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">Raw</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.7.6.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.00%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.7.6.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">5.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.7.6.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.7.6.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">49.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.7.6.7\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">18.4</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.8.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.7.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">w/ Label</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.7.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.00%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.7.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">7.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.7.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.7.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">70.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.7.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">26.07</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.9.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.8.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">CT (Lin.)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.8.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">50.0%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.8.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">91.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.8.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">48.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.8.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">91.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.8.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">77.26</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.10.9\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.9.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">CT (MLP)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.9.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">50.0%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.9.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">85.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.9.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">0.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.9.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">90.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.9.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">59.07</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.11.10\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.11.10.1\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">CT (Max)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.11.10.2\" style=\"padding-left:2.2pt;padding-right:2.2pt;\">~50%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.11.10.3\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.11.10.3.1\">93.06</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.11.10.4\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.11.10.4.1\">71.52</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.11.10.5\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.11.10.5.1\">92.39</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.1.11.10.6\" style=\"padding-left:2.2pt;padding-right:2.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.11.10.6.1\">85.66</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Comparison of pruning methods on image classification benchmarks. CT refers to chip-tuning (our method). The results of dense models are reported from <cite class=\"ltx_cite ltx_citemacro_citet\">Zhang et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.06541v2#bib.bib36\" title=\"\">2024b</a>)</cite>.</figcaption>\n</figure>",
+            "capture": "Table 2: Comparison of pruning methods on image classification benchmarks. CT refers to chip-tuning (our method). The results of dense models are reported from Zhang et al. (2024b)."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T3.1\" style=\"width:407.4pt;height:146.7pt;vertical-align:-0.9pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-22.6pt,8.1pt) scale(0.9,0.9) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.2\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.3\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.1\">\nParams</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.4\">BoolQ</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.5\">Race-H</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.6\">Race-M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.7\">C3</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.8\">MMLU</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.1.1.1.9\">Avg. Score</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S4.T3.1.1.2.1.1.1\">Llama2-7B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.2\">Raw</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.4\">71.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.5\">35.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.6\">34.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.7\">43.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.8\">45.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.1.9\">46.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.1\">LoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.2\">8M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.3\">87.37</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.3.2.4.1\">81.59</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.3.2.5.1\">86.56</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.6\">83.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.3.2.7.1\">54.80</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3.2.8\">78.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.1\">CT (Raw)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.2\">0.5M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.3\">79.05</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.4\">47.91</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.5\">53.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.6\">48.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.7\">44.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.3.8\">54.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.1\">CT (LoRA)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.2\">0.5M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.4.3.1\">89.20</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.4\">81.45</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.5\">86.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.4.6.1\">84.28</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.7\">54.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.4.8.1\">79.18</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.1.1.6.5.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S4.T3.1.1.6.5.1.1\">Llama2-13B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.2\">Raw</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.4\">82.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.5\">57.95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.6\">60.38</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.7\">47.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.8\">55.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.6.5.9\">60.65</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.7.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.1\">LoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.2\">12.5M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.3\">89.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.4\">85.05</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.5\">88.23</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.7.6.6.1\">88.10</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.7.6.7.1\">57.68</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.7.6.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.7.6.8.1\">81.70</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.8.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.1\">CT (Raw)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.2\">0.625M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.3\">78.23</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.4\">62.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.5\">67.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.6\">68.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.7\">52.79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.8.7.8\">65.67</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.9.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.1\">CT (LoRA)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.2\">0.625M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.9.8.3.1\">90.09</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.9.8.4.1\">85.22</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.9.8.5.1\">88.58</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.6\">87.81</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.7\">55.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.9.8.8\">81.44</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Comparison between chip-tuning and finetuning with LoRA on the same training dataset. We attach a linear chip to the 20th layer of the 7B model and the 25th layer of the 13B model for classification. CT (Raw) and CT (LoRA) refer to adding linear chips to the raw model and the finetuned model, respectively.</figcaption>\n</figure>",
+            "capture": "Table 3: Comparison between chip-tuning and finetuning with LoRA on the same training dataset. We attach a linear chip to the 20th layer of the 7B model and the 25th layer of the 13B model for classification. CT (Raw) and CT (LoRA) refer to adding linear chips to the raw model and the finetuned model, respectively."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T4.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.2\">Strategy</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.3\">BoolQ</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.4\">Race-H</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.5\">Race-M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.6\">C3</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.7\">MMLU</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.8\">Avg. Score</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T4.1.2.1.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S5.T4.1.2.1.1.1\">Llama2-7B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.2.1.2\">Dense</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.2.1.3\">71.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.2.1.4\">35.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.2.1.5\">34.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.2.1.6\">43.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.2.1.7\">45.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.2.1.8\">46.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.3.2.1\">Fixed</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.3.2.2\">79.05</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.3.2.3\">47.91</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.3.2.4\">53.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.3.2.5\">48.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.3.2.6\">44.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.3.2.7\">54.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.4.3.1\">Validate</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.4.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.4.3.2.1\">79.48</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.4.3.3\">49.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.4.3.4\">54.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.4.3.5\">53.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.4.3.6\">44.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.4.3.7\">56.38</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.5.4.1\">Optimal</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.5.4.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.5.4.2.1\">79.48</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.5.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.5.4.3.1\">50.34</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.5.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.5.4.4.1\">54.74</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.5.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.5.4.5.1\">54.35</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.5.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.5.4.6.1\">45.49</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.5.4.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.5.4.7.1\">56.88</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Comparison between different chip selection strategies on Llama-2-7B.</figcaption>\n</figure>",
+            "capture": "Table 4: Comparison between different chip selection strategies on Llama-2-7B."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A6.T5\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A6.T5.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A6.T5.2.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_t\" id=\"A6.T5.2.3.1.1\">Parameter</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T5.2.3.1.2\">Value</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A6.T5.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"A6.T5.1.1.2\">learning rate</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T5.1.1.1\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T5.2.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A6.T5.2.4.1.1\">weight decay</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T5.2.4.1.2\">0.01</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T5.2.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A6.T5.2.5.2.1\">r</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T5.2.5.2.2\">16</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T5.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A6.T5.2.2.1\"></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T5.2.2.2\">32</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T5.2.6.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"A6.T5.2.6.3.1\">batch size</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T5.2.6.3.2\">1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T5.2.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b\" id=\"A6.T5.2.7.4.1\">epoch</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T5.2.7.4.2\">1</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Parameters for LoRA training.</figcaption>\n</figure>",
+            "capture": "Table 5: Parameters for LoRA training."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A6.T6\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A6.T6.1\" style=\"width:206.7pt;height:63pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-44.3pt,13.5pt) scale(0.7,0.7) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A6.T6.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A6.T6.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A6.T6.1.1.1.1.1\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A6.T6.1.1.1.1.2\">BoolQ</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A6.T6.1.1.1.1.3\">Race-H</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A6.T6.1.1.1.1.4\">Race-M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A6.T6.1.1.1.1.5\">C3</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A6.T6.1.1.1.1.6\">MMLU</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A6.T6.1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.2.1.1\">Llama2-7B</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.2.1.2\">18/17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.2.1.3\">19/19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.2.1.4\">19/17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.2.1.5\">19/18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.2.1.6\">17/15</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.1.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.3.2.1\">Llama2-13B</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.3.2.2\">38/18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.3.2.3\">39/18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.3.2.4\">19/16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.3.2.5\">20/17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.3.2.6\">21/16</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.1.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.4.3.1\">Baichuan2-7B</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.4.3.2\">21/18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.4.3.3\">30/19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.4.3.4\">30/19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.4.3.5\">20/19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.1.1.4.3.6\">24/19</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.1.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.1.1.5.4.1\">Baichuan2-13B</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.1.1.5.4.2\">38/18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.1.1.5.4.3\">36/22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.1.1.5.4.4\">35/22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.1.1.5.4.5\">27/22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.1.1.5.4.6\">22/21</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>The corresponding layer of chips with the best performance or highest pruning ratio on each dataset. The format of each cell in the table is (layer with best performance / layer with highest pruning ratio).</figcaption>\n</figure>",
+            "capture": "Table 6: The corresponding layer of chips with the best performance or highest pruning ratio on each dataset. The format of each cell in the table is (layer with best performance / layer with highest pruning ratio)."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A6.T7\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A6.T7.1\" style=\"width:419.5pt;height:116pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-52.4pt,14.4pt) scale(0.8,0.8) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A6.T7.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T7.1.1.1.1.1\">Dataset</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T7.1.1.1.1.2\">Link</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T7.1.1.1.1.3\">Train Split</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T7.1.1.1.1.4\">Eval Split</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.1.1.2.1.1\">BoolQ</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.1.1.2.1.2\">https://huggingface.co/datasets/google/boolq</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.1.1.2.1.3\">train</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.1.1.2.1.4\">validation</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.3.2.1\">Race</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.3.2.2\">https://huggingface.co/datasets/ehovy/race</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.3.2.3\">train</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.3.2.4\">test</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.4.3.1\">C3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.4.3.2\">https://huggingface.co/datasets/dataset-org/c3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.4.3.3\">train</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.4.3.4\">validation</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.5.4.1\">MMLU</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.5.4.2\">https://huggingface.co/datasets/cais/mmlu</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.5.4.3\">auxiliary_train</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.5.4.4\">test</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.6.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.6.5.1\">Flowers102</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.6.5.2\">https://huggingface.co/datasets/dpdl-benchmark/oxford_flowers102</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.6.5.3\">train+validation</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.6.5.4\">test</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.7.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.7.6.1\">StanfordCars</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.7.6.2\">https://huggingface.co/datasets/tanganke/stanford_cars</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.7.6.3\">train</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.1.1.7.6.4\">test</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1.8.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T7.1.1.8.7.1\">Caltech101</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T7.1.1.8.7.2\">https://huggingface.co/datasets/dpdl-benchmark/caltech101</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T7.1.1.8.7.3\">train</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T7.1.1.8.7.4\">test</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 7: </span>Dataset details.</figcaption>\n</figure>",
+            "capture": "Table 7: Dataset details."
+        },
+        "8": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A6.T8\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A6.T8.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A6.T8.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.2\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.3\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.1\">\nParams</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.4\">BoolQ</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.5\">Race-H</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.6\">Race-M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.7\">C3</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.8\">MMLU</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T8.1.1.9\">Avg. Score</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A6.T8.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"A6.T8.1.2.1.1.1\">Llama3-8B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.2\">Raw</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.4\">57.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.5\">80.87</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.6\">85.24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.7\">86.82</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.8\">64.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T8.1.2.1.9\">74.94</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T8.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.1\">LoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.2\">8M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.3\">87.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.4\">80.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.5\">90.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.6\">84.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.7\">66.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.3.2.8\">81.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T8.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.1\">CT (Raw)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.2\">0.5M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.3\">76.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.4\">81.39</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.5\">86.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.6\">88.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.7\">64.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.4.3.8\">79.45</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T8.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.1\">CT (LoRA)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.2\">0.5M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.3\">87.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.4\">81.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.5\">90.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.6\">83.75</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.7\">66.31</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T8.1.5.4.8\">81.88</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T8.1.6.5\">\n<td class=\"ltx_td ltx_border_b\" id=\"A6.T8.1.6.5.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.2\">CT (Max)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.3\">0.5M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T8.1.6.5.4.1\">90.83</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T8.1.6.5.5.1\">88.02</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.6\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T8.1.6.5.6.1\">91.07</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.7\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T8.1.6.5.7.1\">93.71</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.8\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T8.1.6.5.8.1\">66.37</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T8.1.6.5.9\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T8.1.6.5.9.1\">86.00</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 8: </span>Comparison between chip-tuning and finetuning with LoRA on Llama3-8B. CT (Raw) and CT (LoRA) refer to adding linear chips to the raw model and the finetuned model on layer 22, respectively. CT (Max) refers to the best performance of chips on the finetuned model.</figcaption>\n</figure>",
+            "capture": "Table 8: Comparison between chip-tuning and finetuning with LoRA on Llama3-8B. CT (Raw) and CT (LoRA) refer to adding linear chips to the raw model and the finetuned model on layer 22, respectively. CT (Max) refers to the best performance of chips on the finetuned model."
+        },
+        "9": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A6.T9\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A6.T9.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A6.T9.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.1\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.2\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.3\">BoolQ</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.4\">Race-H</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.5\">Race-M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.6\">C3</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.7\">MMLU</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A6.T9.1.1.1.8\">Avg. Score</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A6.T9.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"A6.T9.1.2.1.1.1\">Llama2-7B</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.2\">Raw</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.3\">71.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.4\">35.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.5\">34.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.6\">43.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.7\">45.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.2.1.8\">46.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T9.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.3.2.1\">LLMPrun.</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.3.2.2\">55.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.3.2.3\">22.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.3.2.4\">22.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.3.2.5\">25.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.3.2.6\">23.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.3.2.7\">29.82</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T9.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.4.3.1\">SliceGPT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.4.3.2\">38.32</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.4.3.3\">21.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.4.3.4\">21.66</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.4.3.5\">39.78</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.4.3.6\">28.92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.4.3.7\">29.95</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T9.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.5.4.1\">CT (Raw)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.5.4.2\">79.05</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.5.4.3\">47.91</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.5.4.4\">53.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.5.4.5\">48.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.5.4.6\">44.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.5.4.7\">54.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T9.1.6.5\">\n<td class=\"ltx_td\" id=\"A6.T9.1.6.5.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.6.5.2\">LoRA</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.6.5.3\">87.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.6.5.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T9.1.6.5.4.1\">81.59</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.6.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T9.1.6.5.5.1\">86.56</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.6.5.6\">83.83</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.6.5.7\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T9.1.6.5.7.1\">54.80</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T9.1.6.5.8\">78.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T9.1.7.6\">\n<td class=\"ltx_td\" id=\"A6.T9.1.7.6.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.7.6.2\">LLMPrun.+LoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.7.6.3\">60.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.7.6.4\">23.67</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.7.6.5\">25.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.7.6.6\">17.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.7.6.7\">26.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.7.6.8\">30.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T9.1.8.7\">\n<td class=\"ltx_td\" id=\"A6.T9.1.8.7.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.8.7.2\">SliceGPT+LoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.8.7.3\">65.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.8.7.4\">71.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.8.7.5\">76.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.8.7.6\">60.27</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.8.7.7\">43.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T9.1.8.7.8\">63.52</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T9.1.9.8\">\n<td class=\"ltx_td ltx_border_b\" id=\"A6.T9.1.9.8.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T9.1.9.8.2\">CT (LoRA)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T9.1.9.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T9.1.9.8.3.1\">89.20</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T9.1.9.8.4\">81.45</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T9.1.9.8.5\">86.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T9.1.9.8.6\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T9.1.9.8.6.1\">84.28</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T9.1.9.8.7\">54.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A6.T9.1.9.8.8\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T9.1.9.8.8.1\">79.18</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 9: </span>Comparison between chip-tuning and finetuning pruned baseline models. We only report the result of finetuning LLMPruner and SliceGPT, as LaCo and ShortGPT do not provide their official code.</figcaption>\n</figure>",
+            "capture": "Table 9: Comparison between chip-tuning and finetuning pruned baseline models. We only report the result of finetuning LLMPruner and SliceGPT, as LaCo and ShortGPT do not provide their official code."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.06541v2_figure_1.png",
+            "caption": "Figure 1: The overall structure of chip-tuning. After selecting a certain chip attached to the k-th layer, subsequent layers in the language model can be safely pruned with marginal influence on model performance. In training, only the parameters of chips are trainable and the backbone model is frozen.",
+            "url": "http://arxiv.org/html/2410.06541v2/x1.png"
+        },
+        "2(a)": {
+            "figure_path": "2410.06541v2_figure_2(a).png",
+            "caption": "(a) Llama-2-7B on MMLU.\nFigure 2: The impact of pruning Llama2 models on MMLU by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_MMLU_l7.png"
+        },
+        "2(b)": {
+            "figure_path": "2410.06541v2_figure_2(b).png",
+            "caption": "(b) Llama-2-13B on MMLU.\nFigure 2: The impact of pruning Llama2 models on MMLU by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_MMLU_l13.png"
+        },
+        "3": {
+            "figure_path": "2410.06541v2_figure_3.png",
+            "caption": "Figure 3: The impact of pruning LLaVA1.5-7B on Flowers102 by selecting chips on different layers. Different from the trends on NLP benchmarks, the trend does not exhibit a drastic change on certain layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/accuracy_flowers102.png"
+        },
+        "4": {
+            "figure_path": "2410.06541v2_figure_4.png",
+            "caption": "Figure 4: Analysis on the training dataset scale. We evaluate the performance of chip-tuning Llama-2-7B on MMLU every 2,00020002,0002 , 000 training steps. The overall accuracy rapidly increases until 6,00060006,0006 , 000 training steps, and continues to increase slightly afterward.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/step_accuracy.png"
+        },
+        "5(a)": {
+            "figure_path": "2410.06541v2_figure_5(a).png",
+            "caption": "(a) Llama-2-7B on BoolQ.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_boolq_l7.png"
+        },
+        "5(b)": {
+            "figure_path": "2410.06541v2_figure_5(b).png",
+            "caption": "(b) Llama-2-13B on BoolQ.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_MMLU_l13.png"
+        },
+        "5(c)": {
+            "figure_path": "2410.06541v2_figure_5(c).png",
+            "caption": "(c) Llama-2-7B on C3.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_c3_l7.png"
+        },
+        "5(d)": {
+            "figure_path": "2410.06541v2_figure_5(d).png",
+            "caption": "(d) Llama-2-13B on C3.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_c3_l13.png"
+        },
+        "5(e)": {
+            "figure_path": "2410.06541v2_figure_5(e).png",
+            "caption": "(e) Llama-2-7B on Race-H.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_raceh_l7.png"
+        },
+        "5(f)": {
+            "figure_path": "2410.06541v2_figure_5(f).png",
+            "caption": "(f) Llama-2-13B on Race-H.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_raceh_l13.png"
+        },
+        "5(g)": {
+            "figure_path": "2410.06541v2_figure_5(g).png",
+            "caption": "(g) Llama-2-7B on Race-M.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_racem_l7.png"
+        },
+        "5(h)": {
+            "figure_path": "2410.06541v2_figure_5(h).png",
+            "caption": "(h) Llama-2-13B on Race-M.\nFigure 5: The impact of pruning Llama2 models on BoolQ, C3, Race-H, and Race-M by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/layer/accuracy_racem_l13.png"
+        },
+        "6(a)": {
+            "figure_path": "2410.06541v2_figure_6(a).png",
+            "caption": "(a) LLaVA1.5-7B on Flowers102.\nFigure 6: The impact of pruning LLaVA1.5-7B on Flowers102, StanfordCars, and Caltech101 by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/mllm/accuracy_flowers102.png"
+        },
+        "6(b)": {
+            "figure_path": "2410.06541v2_figure_6(b).png",
+            "caption": "(b) LLaVA1.5-7B on StanfordCars.\nFigure 6: The impact of pruning LLaVA1.5-7B on Flowers102, StanfordCars, and Caltech101 by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/mllm/accuracy_stanford_cars.png"
+        },
+        "6(c)": {
+            "figure_path": "2410.06541v2_figure_6(c).png",
+            "caption": "(c) LLaVA1.5-7B on Caltech101.\nFigure 6: The impact of pruning LLaVA1.5-7B on Flowers102, StanfordCars, and Caltech101 by selecting chips on different layers.",
+            "url": "http://arxiv.org/html/2410.06541v2/extracted/5918602/figures/mllm/accuracy_caltech101.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Llama 3 model card.",
+                "author": "AI@Meta. 2024.",
+                "venue": null,
+                "url": "https://github.com/meta-llama/llama3/blob/main/MODEL_CARD.md"
+            }
+        },
+        {
+            "2": {
+                "title": "Slicegpt: Compress large language models by deleting rows and columns.",
+                "author": "Saleh Ashkboos, Maximilian L Croci, Marcelo Gennari do Nascimento, Torsten Hoefler, and James Hensman. 2024.",
+                "venue": "In The Twelfth International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Probing classifiers: Promises, shortcomings, and advances.",
+                "author": "Yonatan Belinkov. 2022.",
+                "venue": "Computational Linguistics, 48(1):207–219.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Discovering latent knowledge in language models without supervision.",
+                "author": "Collin Burns, Haotian Ye, Dan Klein, and Jacob Steinhardt. 2022.",
+                "venue": "In The Eleventh International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Boolq: Exploring the surprising difficulty of natural yes/no questions.",
+                "author": "Christopher Clark, Kenton Lee, Ming-Wei Chang, Tom Kwiatkowski, Michael Collins, and Kristina Toutanova. 2019.",
+                "venue": "In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), pages 2924–2936.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Gpt3. int8 (): 8-bit matrix multiplication for transformers at scale.",
+                "author": "Tim Dettmers, Mike Lewis, Younes Belkada, and Luke Zettlemoyer. 2022.",
+                "venue": "Advances in Neural Information Processing Systems, 35:30318–30332.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Qlora: Efficient finetuning of quantized llms.",
+                "author": "Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, and Luke Zettlemoyer. 2024.",
+                "venue": "Advances in Neural Information Processing Systems, 36.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Learning generative visual models from few training examples: An incremental bayesian approach tested on 101 object categories.",
+                "author": "Li Fei-Fei, Rob Fergus, and Pietro Perona. 2004.",
+                "venue": "In 2004 conference on computer vision and pattern recognition workshop, pages 178–178. IEEE.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Sparsegpt: Massive language models can be accurately pruned in one-shot.",
+                "author": "Elias Frantar and Dan Alistarh. 2023.",
+                "venue": "In International Conference on Machine Learning, pages 10323–10337. PMLR.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Knowledge distillation: A survey.",
+                "author": "Jianping Gou, Baosheng Yu, Stephen J Maybank, and Dacheng Tao. 2021.",
+                "venue": "International Journal of Computer Vision, 129(6):1789–1819.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Knowledge distillation of large language models.",
+                "author": "Yuxian Gu, Li Dong, Furu Wei, and Minlie Huang. 2023.",
+                "venue": "arXiv preprint arXiv:2306.08543.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Language models represent space and time.",
+                "author": "Wes Gurnee and Max Tegmark. 2023.",
+                "venue": "arXiv preprint arXiv:2310.02207.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Measuring massive multitask language understanding.",
+                "author": "Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song, and Jacob Steinhardt. 2020.",
+                "venue": "arXiv preprint arXiv:2009.03300.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Lora: Low-rank adaptation of large language models.",
+                "author": "Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. 2021.",
+                "venue": "arXiv preprint arXiv:2106.09685.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Scaling laws for neural language models.",
+                "author": "Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec Radford, Jeffrey Wu, and Dario Amodei. 2020.",
+                "venue": "arXiv preprint arXiv:2001.08361.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Distillm: Towards streamlined distillation for large language models.",
+                "author": "Jongwoo Ko, Sungnyun Kim, Tianyi Chen, and Se-Young Yun. 2024.",
+                "venue": "In Forty-first International Conference on Machine Learning.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "3d object representations for fine-grained categorization.",
+                "author": "Jonathan Krause, Michael Stark, Jia Deng, and Li Fei-Fei. 2013.",
+                "venue": "In Proceedings of the IEEE international conference on computer vision workshops, pages 554–561.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Race: Large-scale reading comprehension dataset from examinations.",
+                "author": "Guokun Lai, Qizhe Xie, Hanxiao Liu, Yiming Yang, and Eduard Hovy. 2017.",
+                "venue": "In Proceedings of the 2017 Conference on Empirical Methods in Natural Language Processing, pages 785–794.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Implicit representations of meaning in neural language models.",
+                "author": "Belinda Z Li, Maxwell Nye, and Jacob Andreas. 2021.",
+                "venue": "In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers), pages 1813–1827.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Improved baselines with visual instruction tuning.",
+                "author": "Haotian Liu, Chunyuan Li, Yuheng Li, and Yong Jae Lee. 2023.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Post-training quantization for vision transformer.",
+                "author": "Zhenhua Liu, Yunhe Wang, Kai Han, Wei Zhang, Siwei Ma, and Wen Gao. 2021.",
+                "venue": "Advances in Neural Information Processing Systems, 34:28092–28103.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Llm-pruner: On the structural pruning of large language models.",
+                "author": "Xinyin Ma, Gongfan Fang, and Xinchao Wang. 2023.",
+                "venue": "Advances in neural information processing systems, 36:21702–21720.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Shortgpt: Layers in large language models are more redundant than you expect.",
+                "author": "Xin Men, Mingyu Xu, Qingyu Zhang, Bingning Wang, Hongyu Lin, Yaojie Lu, Xianpei Han, and Weipeng Chen. 2024.",
+                "venue": "arXiv preprint arXiv:2403.03853.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Emergent linear representations in world models of self-supervised sequence models.",
+                "author": "Neel Nanda, Andrew Lee, and Martin Wattenberg. 2023.",
+                "venue": "In Proceedings of the 6th BlackboxNLP Workshop: Analyzing and Interpreting Neural Networks for NLP, pages 16–30.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Automated flower classification over a large number of classes.",
+                "author": "Maria-Elena Nilsback and Andrew Zisserman. 2008.",
+                "venue": "In 2008 Sixth Indian conference on computer vision, graphics & image processing, pages 722–729. IEEE.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Mapping language models to grounded conceptual spaces.",
+                "author": "Roma Patel and Ellie Pavlick. 2022.",
+                "venue": "In International conference on learning representations.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "A mechanistic interpretation of arithmetic reasoning in language models using causal mediation analysis.",
+                "author": "Alessandro Stolfo, Yonatan Belinkov, and Mrinmaya Sachan. 2023.",
+                "venue": "In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, pages 7035–7052.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Investigating prior knowledge for challenging chinese machine reading comprehension.",
+                "author": "Kai Sun, Dian Yu, Dong Yu, and Claire Cardie. 2020.",
+                "venue": "Transactions of the Association for Computational Linguistics, 8:141–155.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "A simple and effective pruning approach for large language models.",
+                "author": "Mingjie Sun, Zhuang Liu, Anna Bair, and J Zico Kolter. 2023.",
+                "venue": "In The Twelfth International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Probing multimodal large language models for global and local semantic representations.",
+                "author": "Mingxu Tao, Quzhe Huang, Kun Xu, Liwei Chen, Yansong Feng, and Dongyan Zhao. 2024.",
+                "venue": "In Proceedings of the 2024 Joint International Conference on Computational Linguistics, Language Resources and Evaluation (LREC-COLING 2024), pages 13050–13056.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Scaling monosemanticity: Extracting interpretable features from claude 3 sonnet.",
+                "author": "Adly Templeton. 2024.",
+                "venue": "Anthropic.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Llama 2: Open foundation and fine-tuned chat models.",
+                "author": "Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale, et al. 2023.",
+                "venue": "arXiv preprint arXiv:2307.09288.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Baichuan 2: Open large-scale language models.",
+                "author": "Aiyuan Yang, Bin Xiao, Bingning Wang, Borong Zhang, Ce Bian, Chao Yin, Chenxu Lv, Da Pan, Dian Wang, Dong Yan, et al. 2023.",
+                "venue": "arXiv preprint arXiv:2309.10305.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Laco: Large language model pruning via layer collapse.",
+                "author": "Yifei Yang, Zouying Cao, and Hai Zhao. 2024.",
+                "venue": "arXiv preprint arXiv:2402.11187.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Plug-and-play: An efficient post-training pruning method for large language models.",
+                "author": "Yingtao Zhang, Haoli Bai, Haokun Lin, Jialin Zhao, Lu Hou, and Carlo Vittorio Cannistraci. 2024a.",
+                "venue": "In The Twelfth International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Why are visually-grounded language models bad at image classification?",
+                "author": "Yuhui Zhang, Alyssa Unell, Xiaohan Wang, Dhruba Ghosh, Yuchang Su, Ludwig Schmidt, and Serena Yeung-Levy. 2024b.",
+                "venue": "arXiv preprint arXiv:2405.18415.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Blockpruner: Fine-grained pruning for large language models.",
+                "author": "Longguang Zhong, Fanqi Wan, Ruijun Chen, Xiaojun Quan, and Liangzhi Li. 2024.",
+                "venue": "arXiv preprint arXiv:2406.10594.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Language models understand numbers, at least partially.",
+                "author": "Fangwei Zhu, Damai Dai, and Zhifang Sui. 2024.",
+                "venue": "arXiv preprint arXiv:2401.03735.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.06541v2",
+    "Chart": [
+        "2(a)",
+        "2(b)",
+        "3",
+        "4",
+        "5(a)",
+        "5(b)",
+        "5(c)",
+        "5(d)",
+        "5(e)",
+        "5(f)",
+        "5(g)",
+        "5(h)",
+        "6(a)",
+        "6(b)",
+        "6(c)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "3": [
+                "We illustrate the structure of the chip-tuning framework in Figure 1 .",
+                "The framework first inserts simple probing classifiers named chips to different layers of language models, and then solely trains the chips on task-specific training data.",
+                "Finally, we can select the chip on a fixed layer or with other strategies (see Section 5.2 ), and layers subsequent to the attached layer will be removed."
+            ]
+        },
+        "2(a)": {
+            "5.1": [
+                "Choosing different chips would change the number of pruned layers, and thus affect the classification performance.",
+                "We conduct experiments on the MMLU dataset with Llama-2 models, and Figure 2 demonstrates the correlation between number of pruned layers and classification accuracy.",
+                "It can be clearly observed that the classification accuracy exhibits a drastic change on both datasets, increasing from random guess to a decent level, and then fluctuating within a relatively small range.",
+                "The change happens at around layer 18 for Llama-2-7B and happens at layer 20 for Llama-2-13B, which are at the position of about 50% in the entire model.",
+                "It is also worth noticing that the best performance is not necessarily achieved on the last layer, especially for the Llama-2-7B model, which may be a hint that features in middle-layer representations serve better for classification.",
+                "Stolfo et al.",
+                "(2023 ) proposes the theory that early layers in language models focus on gathering and transmitting information in the input text, while mid-late layers are involved in processing the information and output the final answer.",
+                "The theory matches our findings: information relevant to the final answer is transmitted to the last token on intermediate layers, and the information is sufficient for solving the question.",
+                "We also find that the performance gap between linear chips and 2-layer MLP chips is not extremely significant.",
+                "On most layers, the two chips behave identically, especially for the 13B model.",
+                "The observable difference is that the performance of MLP chips is slightly more stable, changing in a smaller range on late layers.",
+                "Multimodal models exhibit a different pattern.",
+                "As illustrated in Figure 3 , chips on multimodal models could achieve high accuracy from early layers, and chips on late layers generally perform better than those on intermediate layers.",
+                "The critical information for image classification is already contained in the image tokens from the first layer, which could lead to the difference."
+            ]
+        },
+        "2(b)": {
+            "5.1": [
+                "Choosing different chips would change the number of pruned layers, and thus affect the classification performance.",
+                "We conduct experiments on the MMLU dataset with Llama-2 models, and Figure 2 demonstrates the correlation between number of pruned layers and classification accuracy.",
+                "It can be clearly observed that the classification accuracy exhibits a drastic change on both datasets, increasing from random guess to a decent level, and then fluctuating within a relatively small range.",
+                "The change happens at around layer 18 for Llama-2-7B and happens at layer 20 for Llama-2-13B, which are at the position of about 50% in the entire model.",
+                "It is also worth noticing that the best performance is not necessarily achieved on the last layer, especially for the Llama-2-7B model, which may be a hint that features in middle-layer representations serve better for classification.",
+                "Stolfo et al.",
+                "(2023 ) proposes the theory that early layers in language models focus on gathering and transmitting information in the input text, while mid-late layers are involved in processing the information and output the final answer.",
+                "The theory matches our findings: information relevant to the final answer is transmitted to the last token on intermediate layers, and the information is sufficient for solving the question.",
+                "We also find that the performance gap between linear chips and 2-layer MLP chips is not extremely significant.",
+                "On most layers, the two chips behave identically, especially for the 13B model.",
+                "The observable difference is that the performance of MLP chips is slightly more stable, changing in a smaller range on late layers.",
+                "Multimodal models exhibit a different pattern.",
+                "As illustrated in Figure 3 , chips on multimodal models could achieve high accuracy from early layers, and chips on late layers generally perform better than those on intermediate layers.",
+                "The critical information for image classification is already contained in the image tokens from the first layer, which could lead to the difference."
+            ]
+        },
+        "3": {
+            "5.1": [
+                "Choosing different chips would change the number of pruned layers, and thus affect the classification performance.",
+                "We conduct experiments on the MMLU dataset with Llama-2 models, and Figure 2 demonstrates the correlation between number of pruned layers and classification accuracy.",
+                "It can be clearly observed that the classification accuracy exhibits a drastic change on both datasets, increasing from random guess to a decent level, and then fluctuating within a relatively small range.",
+                "The change happens at around layer 18 for Llama-2-7B and happens at layer 20 for Llama-2-13B, which are at the position of about 50% in the entire model.",
+                "It is also worth noticing that the best performance is not necessarily achieved on the last layer, especially for the Llama-2-7B model, which may be a hint that features in middle-layer representations serve better for classification.",
+                "Stolfo et al.",
+                "(2023 ) proposes the theory that early layers in language models focus on gathering and transmitting information in the input text, while mid-late layers are involved in processing the information and output the final answer.",
+                "The theory matches our findings: information relevant to the final answer is transmitted to the last token on intermediate layers, and the information is sufficient for solving the question.",
+                "We also find that the performance gap between linear chips and 2-layer MLP chips is not extremely significant.",
+                "On most layers, the two chips behave identically, especially for the 13B model.",
+                "The observable difference is that the performance of MLP chips is slightly more stable, changing in a smaller range on late layers.",
+                "Multimodal models exhibit a different pattern.",
+                "As illustrated in Figure 3 , chips on multimodal models could achieve high accuracy from early layers, and chips on late layers generally perform better than those on intermediate layers.",
+                "The critical information for image classification is already contained in the image tokens from the first layer, which could lead to the difference."
+            ]
+        },
+        "4": {
+            "5.3": [
+                "Training data is a crucial component in model training.",
+                "Considering the scenario where training data is scarce, we test the performance of chip-tuning under different scales of the training dataset.",
+                "Figure 4 shows the classification accuracy under different training dataset scales.",
+                "The accuracy rapidly increases before 6,000 training examples and reaches a plateau afterward.",
+                "Although the accuracy may drop at a certain time step, the figure still displays a pattern of slow increase after 6,000 training examples.",
+                "We draw the conclusion that a sufficient number of training data is essential for chips to converge, but further data could still bring subtle improvements."
+            ]
+        },
+        "5(a)": {},
+        "5(b)": {},
+        "5(c)": {},
+        "5(d)": {},
+        "5(e)": {},
+        "5(f)": {},
+        "5(g)": {},
+        "5(h)": {},
+        "6(a)": {},
+        "6(b)": {},
+        "6(c)": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "4.2": [
+                "To evaluate the effectiveness of chip-tuning, we conduct experiments on multi-choice style benchmarks commonly used for large language model evaluation.",
+                "The experimental results are demonstrated in Table 1 .",
+                "111We report the result of finetuning pruned baseline models with the same data used by chip-tuning in Appendix F .",
+                "It can be clearly observed that chip-tuning outperforms previously structured pruning baselines on almost every benchmark by a large margin, proving the capacity of our proposed model.",
+                "Meanwhile, while previously structured pruning baselines prune less than 30% of the model parameters, chip-tuning is able to prune models by a higher ratio: 34.4% for 7B models and 35.0% for 13B models.",
+                "We also notice that the performance of linear chips is close to the performance of MLP chips, indicating that the features related to the input question may be mostly encoded linearly, and linear probing classifiers are enough for reading out these features.",
+                "Details of the difference will be demonstrated in Section 5.1 .",
+                "Finally, we gather the highest accuracy of all chips on each benchmark, notated as CT (max) in the table.",
+                "The pruning ratio and corresponding layer of optimal chips varies across different benchmarks and models (see Appendix B for details).",
+                "By choosing the optimal chip, chip-tuning could achieve even higher pruning ratios and performance."
+            ]
+        },
+        "2": {
+            "4.3": [
+                "We further evaluate whether chip-tuning could be applied to multimodal large language models (MLLMs) by pruning LLaVA-1.5 on image classification benchmarks.",
+                "Following the settings in Zhang et al.",
+                "(2024b ), we train the chips for 500 epochs with a learning rate of , and set the batch size to 512.",
+                "Table 2 demonstrates the results of pruning (see Appendix C for details).",
+                "Surprisingly, the original LLaVA models perform poorly on fine-grained image classification tasks, achieving an accuracy of near 0% on Flowers102 and StanfordCars.",
+                "Providing the label set in the prompt could improve the accuracy, but the performance is still not satisfactory.",
+                "In contrast, by tuning chips on the hidden states, we can achieve a decent accuracy while pruning the language model part of LLaVA.",
+                "This phenomenon indicates that the information essential for image classification is already contained in the hidden states of multimodal models, but the models have difficulty in correctly decoding them.",
+                "By adopting chip-tuning, we can extract related information before the final layer, and decode the information correctly.",
+                "We also notice that MLP chips perform extremely badly on StanfordCars, which may be caused by the large label set size of the dataset."
+            ]
+        },
+        "3": {
+            "4.4": [
+                "A critical difference between chip-tuning and the previous structured pruning method is that chip-tuning requires additional training data.",
+                "With these training data, we can also finetune the backbone language model to achieve better performance.",
+                "To better study the effectiveness of chip-tuning, we finetune models with the same data using LoRA Hu et al.",
+                "(2021 ) and observe the performance gap between chip-tuning and finetuning.",
+                "We set rank and LoRA alpha 222See Appendix D for detailed settings.. Table 3 shows the comparison results.",
+                "Finetuning the backbone model with LoRA could improve the performance on various benchmarks, and outperforms chip-tuning on the raw model as expected.",
+                "Nevertheless, we can perform chip-tuning on finetuned models, which will only lead to marginal performance loss and will even improve the performance on certain datasets.",
+                "These results clearly indicate that chip-tuning is compatible with traditional finetuning methods.",
+                "Considering that the target of probing is to read out relevant features from the internal representations of models, finetuning the model would help the backbone model develop better representations for the given classification task.",
+                "Thus, chips could benefit from the optimized input features and achieve better performance."
+            ]
+        },
+        "4": {
+            "5.2": [
+                "Aside from choosing chips on a fixed layer, there exist other strategies to achieve better performance.",
+                "We adopt three distinct strategies and evaluate them on Llama-2-7B: selects a fixed layer for all tasks ( for 7B models and for 13B models), which is the strategy we use in main experiments.",
+                "constructs a small validation set consisting of 200 examples, and chooses the chip which performs best on the validation set.",
+                "evaluates the performance of all chips, and selects the chip with the highest accuracy.",
+                "This strategy reflects the upper bound of chip-tuning.",
+                "The experimental results are shown in Table 4 .",
+                "Choosing chips according to the validation set generally achieves better performance than pruning the model on a fixed layer, but the pruning ratio may vary across different datasets.",
+                "While the Optimal strategy outperforms other strategies, the performance gap is not large, The Validate strategy could achieve comparable results with Optimal accuracy, proving the robustness of chip-tuning."
+            ]
+        },
+        "5": {},
+        "6": {},
+        "7": {},
+        "8": {},
+        "9": {}
+    },
+    "image_result": {
+        "2(a)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "2(b)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    9,
+                    10
+                ]
+            }
+        },
+        "3": {
+            "5.1": {
+                "related_sentences_ids": [
+                    12,
+                    13
+                ]
+            }
+        },
+        "4": {
+            "5.3": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.2": {
+                "related_sentences_ids": [
+                    1,
+                    3,
+                    4,
+                    5,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "2": {
+            "4.3": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "3": {
+            "4.4": {
+                "related_sentences_ids": [
+                    2,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "4": {
+            "5.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        }
+    }
+}

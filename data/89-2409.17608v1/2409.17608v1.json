@@ -1,0 +1,1233 @@
+{
+    "title": "Appearance Blur-driven AutoEncoder and Motion-guided Memory Module for Video Anomaly Detection",
+    "abstract": "Video anomaly detection (VAD) often learns the distribution of normal samples and detects the anomaly through measuring significant deviations, but the undesired generalization may reconstruct a few anomalies thus suppressing the deviations. Meanwhile, most VADs cannot cope with cross-dataset validation for new target domains, and few-shot methods must laboriously rely on model-tuning from the target domain to complete domain adaptation. To address these problems, we propose a novel VAD method with a motion-guided memory module to achieve cross-dataset validation with zero-shot. First, we add Gaussian blur to the raw appearance images, thereby constructing the global pseudo-anomaly, which serves as the input to the network. Then, we propose multi-scale residual channel attention to deblur the pseudo-anomaly in normal samples. Next, memory items are obtained by recording the motion features in the training phase, which are used to retrieve the motion features from the raw information in the testing phase. Lastly, our method can ignore the blurred real anomaly through attention and rely on motion memory items to increase the normality gap between normal and abnormal motion. Extensive experiments on three benchmark datasets demonstrate the effectiveness of the proposed method. Compared with cross-domain methods, our method achieves state-of-the-art performance without adaptation during testing.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "###figure_1### Video surveillance devices are extensively employed in transportation and industry, undeniably augmenting the burden of manual detection, and potentially leading to overlooked anomalies. Hence, video anomaly detection (VAD) has been introduced as a crucial technology into intelligent surveillance systems. With surging surveillance videos, labeling samples becomes particularly tedious [44  ###reference_b44###]. Fully-unsupervised anomaly detection methods [44  ###reference_b44###, 30  ###reference_b30###] remain in their infancy, and their performances depend on the imbalance of samples in the dataset and the differences between the normal and anomaly [22  ###reference_b22###]. Therefore, one-class classification (OCC) unsupervised111To avoid ambiguity, in this work, we define OCC fall in the category of unsupervised. methods have been considered as the predominant method for solving VAD problems [29  ###reference_b29###].\nMost OCC methods fall into two categories: prediction-based and reconstruction-based: (1) prediction-based methods [20  ###reference_b20###] predict future frame by inputting multiple frames, and identify anomalies by measuring the deviations between the predicted and the real frame. (2) reconstruction-based methods [8  ###reference_b8###] identify anomalies by reconstructing the inputs and measuring the reconstruction errors. OCC primarily uses generative models as benchmarks, such as autoencoder (AE) [21  ###reference_b21###] or generative adversarial network (GAN) [18  ###reference_b18###]. These methods can be further categorized into single-stream [21  ###reference_b21###, 48  ###reference_b48###, 4  ###reference_b4###] or dual-stream [37  ###reference_b37###, 50  ###reference_b50###, 6  ###reference_b6###] codec architectures. Besides decoupling appearance features, motion features are used as auxiliary information in most dual-stream networks. Among them, the optical flow-based methods have achieved outstanding performance. However, the shortcoming of optical flow is its high computational complexity [14  ###reference_b14###], which limits the detection efficiency. Furthermore, the memory modules [8  ###reference_b8###, 31  ###reference_b31###] have been adopted as a normality discrimination way.\nExisting OCCs have mainly been modeling the entire raw image and completing anomaly detection by decoupling various normal samples [31  ###reference_b31###]. These methods work well for handling anomalies with significant deviations, but face challenges when the boundaries between the normal and anomaly are ambiguous. Furthermore, these methods have limited performance in cross-domain VAD problems. Therefore, the existing methods have two main shortcomings: (1) Existing methods aim to enhance model sensitivity to anomalies by reconstructing the entire video frame and introducing various operations, such as the attention mechanism [48  ###reference_b48###, 16  ###reference_b16###, 39  ###reference_b39###, 15  ###reference_b15###, 35  ###reference_b35###], multi-scale feature extraction [21  ###reference_b21###, 50  ###reference_b50###], and memory module [8  ###reference_b8###, 21  ###reference_b21###, 31  ###reference_b31###, 3  ###reference_b3###]. These methods are inevitably influenced by the negative impact of complex and redundant background information. (2) Most previous methods do not consider the cross-domain VAD problem and can only achieve good performance in the source domain. Few-shot methods [25  ###reference_b25###, 27  ###reference_b27###, 40  ###reference_b40###, 12  ###reference_b12###, 47  ###reference_b47###], meanwhile, must undergo laborious target domain fine-tuning to achieve the adaptation. Moreover, the memory module-based methods record the background information of the source domain and further hinder cross-domain adaptation.\nTo this end, the motivation of our work is to focus on motion features that may contain anomalies. We achieve this by using memory items to record motion features while ignoring the detrimental effect of the background. Figure 1  ###reference_### illustrates different memory modules in VAD. Focusing on clean motion features means that the proposed memory module can be independent from the background, and can distinguish between normal and abnormal motion. Moreover, from the visualization results of most VADs, it can be observed that the anomalies are presented as blurred, so we consider the VAD process as adding blur only to the anomalies, and thus we transform the VAD into an inverse process of the above process, i.e., we complete the deblurring process for the blurred normal features, and the anomaly features continue to retain the blurred features. Therefore, we design a skip connection with multi-scale residual channel attention (MRCA) to utilize appearance images with Gaussian blur as the pseudo-anomaly. In the training phase, the MRCA ensures the model removes the blur from normal samples. In the testing phase, the blurred real anomaly is ignored by the attention. Finally, our work achieves efficient anomaly detection and addresses the cross-domain VAD. Our contributions are summarized below:\nWe transform VAD from a fixed decoupling method of learning normal images into the process of eliminating Gaussian blur pseudo-anomaly, enhancing the robustness of the model to anomaly detection.\nWe focus on motion features in videos and propose a motion-guided memory module. The normal motion distribution is learned in the training phase, and motion memory items are used to retrieve motion features from appearance information in the testing phase.\nExtensive experiments on the three benchmark datasets show that our method has advantages against state-of-the-art methods. Importantly, the cross-dataset validations demonstrate the scene generalizability of the proposed method.\n###figure_2###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related work",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Unsupervised VAD",
+            "text": "Unsupervised VAD [5  ###reference_b5###, 42  ###reference_b42###] learns a model of normality using solely normal samples in the training phase and identifies the anomaly samples by measuring deviations during the testing phase. Many works are based on AE to complete the reconstruction or prediction of the entire raw image. Zhang et al. [48  ###reference_b48###] proposed a hybrid attention and motion constrained anomaly detection method, in which channel attention and spatial attention are added in the encoding and skip connection stages, respectively. This allows the model to focus on normal samples by attention. Wang et al. [38  ###reference_b38###] proposed a prediction network based on multi-path ConvGRU, which processes feature information at different scales while obtaining the temporal relationship between consecutive frames, thereby reducing the attention given to static and background features. In addition, several works are developed on GAN [20  ###reference_b20###, 18  ###reference_b18###, 35  ###reference_b35###]. These methods rely on stronger feature expression capabilities and achieve better performance.\nMeanwhile, some new variants of detection methods are available. Zhong et al. [50  ###reference_b50###] proposed a bidirectional frame prediction method to generate video frames at both ends of the video sequence through forward and backward prediction. Moreover, they designed a new evaluation method to achieve multi-scale anomaly evaluation using an error pyramid and mean pooling to detect target objects of different sizes effectively. Fang et al. [6  ###reference_b6###] proposed another bidirectional prediction method that utilizes the video frames at both ends to predict the intermediate frames simultaneously and performs anomaly detection on the two results based on consistency evaluation standards. Yang et al. [42  ###reference_b42###] proposed a prediction-like method based on keyframe recovery to recover complex motion features in videos through cross-attention. Shi et al. [34  ###reference_b34###] implemented a hybrid model for VAD by ranking a combination of three different tasks: prediction, reconstruction, and classification."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Cross-domain Detection",
+            "text": "Mainstream unsupervised VADs fail to consider cross-domain validation [22  ###reference_b22###], can usually achieve good performance only in the source domain, and cannot be effectively transferred from the source domain to another domain. The real world always contains multiple dissimilar scenes, and how to consider cross-domain detection under scenario differences is a significant challenge for VAD. To address this, some works[25  ###reference_b25###, 27  ###reference_b27###, 40  ###reference_b40###, 12  ###reference_b12###] introduce meta-learning methods to explore the potential for solving the challenge. For instance, Lu et al. [25  ###reference_b25###] based on the meta-learning method, first introduce few-shot scene-adaptive, which effectively adapts to new domains by using only a few frames from the relative scenario. Moreover, Aich et al. [1  ###reference_b1###] perform pseudo-anomaly synthesis using untrained CNNs with auxiliary Data. The proposed Normalcy Classifier Module can discriminate the differences between real and pseudo anomalies, which not only reduces the overfitting of normal video features in the source domain, but also achieves cross-domain detection by discriminating different anomalies in different target domains from the extremely diverse pseudo-anomalies."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "Memory Module",
+            "text": "Memory modules are widely used in video prediction [10  ###reference_b10###], video segmentation [17  ###reference_b17###], industrial anomaly detection [41  ###reference_b41###], and VAD [37  ###reference_b37###]. Most VADs have completed normality judgment by designing various memory modules [37  ###reference_b37###, 8  ###reference_b8###, 31  ###reference_b31###, 3  ###reference_b3###], and part of the work focuses on how to achieve the cooperation and collaboration of multiple memory modules [23  ###reference_b23###, 21  ###reference_b21###] to achieve the discrimination of different dimensional features. For instance, MemAE [8  ###reference_b8###] is the memory module with Hard Shrinkage, which alleviates the possibility that a few anomalies may remain in the memory items. MNAD [31  ###reference_b31###] is the memory module that includes two modes Read and Update. Especially in the test phase, weighted conventional scores are used to prevent memory items from recording abnormal information. Liu et al. [23  ###reference_b23###] explored three forms of multi-memory module cooperation, and finally inserted memory modules to complete optical flow reconstruction when decoding different features. Unlike the work [23  ###reference_b23###], MSN-net [21  ###reference_b21###] implemented the anomaly detection of multi-scale features by using three individual memory modules during skip connections.\nMost modules belong to Left in Figure 1  ###reference_###, which aims to reconstruct entire appearance features through stored memory items. However, if the memory item is too small, it will easily lose its normal distribution, and if it is too large, it will help the anomaly to be reverted. And [23  ###reference_b23###] belongs to Middle in Figure 1  ###reference_###. Its purpose is to reconstruct the optical flow features, as a condition to assist conditional variational autoencoder in making final predictions."
+        },
+        {
+            "section_id": "2.4",
+            "parent_section_id": "2",
+            "section_name": "Pseudo-anomaly Data",
+            "text": "Unsupervised VAD focuses on the raw appearance, but the difference between normal and anomaly is only in motion features, the redundant background increases the burden on the model training [28  ###reference_b28###] and causes over-fitting for the anomaly. Therefore, some works proposed using the pseudo-anomaly [2  ###reference_b2###, 1  ###reference_b1###] or random mask [51  ###reference_b51###] to improve the robustness of the model. Zhong et al. [51  ###reference_b51###] multiplied the mask patch composed of 0 or 1 with the input frame pixel by pixel, and video frames with black pixel blocks are treated as the pseudo-anomaly. Astrid et al. [2  ###reference_b2###] employed five ways to composite various pseudo-anomaly, including skip frames, add noise, random fusion frames, etc. Based on GAN, Li et al. [18  ###reference_b18###] utilized an initially poorly-performing generator to create low-quality predicted frames as pseudo-anomaly, thereby training the discriminator to better distinguish the anomaly. Zhu et al. [52  ###reference_b52###] proposed the multi-cross illumination datasets from the perspective of video illumination to make the baseline model more accurate and robust. The aforementioned methods alleviated over-fitting in unsupervised VAD from the perspective of data augmentation. Still, they never considered the differences in morphology and appearance between normal and abnormal after reconstruction or prediction."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "METHODOLOGY",
+            "text": "According to the above descriptions, how to avoid undesired anomaly generalization in target domains and simultaneously cope with cross-domain validation has significant gaps. Therefore, we introduce a novel VAD method based on the Gaussian blur pseudo-anomaly and motion-guided memory module. Figure 2  ###reference_### shows the framework of our proposed method. Different from previous work, the proposed method needs extra auxiliary motion images in the training phase and no longer needs them in the testing phase, which guarantees fast inference speed without complex computation.\nThe basic structure of this work is presented in Section 3.1  ###reference_###, including how to construct the dual-stream AE, the attention mechanism, and the feature fusion module, as well as the application of zero-convolution to the motion encoder. Section 3.2  ###reference_### describes applying the motion-guided memory module to the training and testing phase, respectively. We elaborate on the loss functions in training and describe the details of anomaly detection during testing in Section 3.3  ###reference_###."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Dual-stream Network Architecture",
+            "text": ""
+        },
+        {
+            "section_id": "3.1.1",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.1 Gaussian blur-driven AE",
+            "text": "Based on U-net [32  ###reference_b32###], we design a dual-encoder and single-decoder AE, to capture the representation of the blurred image  in the temporal and spatial domains, and to complete anomaly detection. Typically, unsupervised methods are trained using raw images , and can easily recognize anomalies with remarkable differences, but generalization may reconstruct a few anomalies. Moreover, we observed that in most VADs [45  ###reference_b45###, 42  ###reference_b42###, 21  ###reference_b21###, 7  ###reference_b7###], when anomalies are generated through reconstruction or prediction, anomalies are eventually represented as blurred patterns. Therefore, we have transformed the original VAD mode into the Gaussian blur elimination process, and the Gaussian blur pseudo-anomaly images  can be formulated as follows:\nwhere  denotes element-wise multiplication,  is the Gaussian blur filter,  and  are the Gaussian kernel size and standard deviation, respectively.\nNotice that the blurring process requires only  seconds to blur a  image. For example, in the same framework, blurring of all images for an epoch just requires an auxiliary 5s (from 158.8s to 163.9s). The auxiliary 5s is considered to be negligible, when compared with the 158.8s."
+        },
+        {
+            "section_id": "3.1.2",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.2 Multi-scale residual channel attention",
+            "text": "Attention mechanism is widely used in many vision tasks, and attention with residual units can further enhance the performance of tasks [36  ###reference_b36###]. Meanwhile, to avoid copying abnormal features in skip connections, we propose the skip connection with MRCA to help the model focus on normal pseudo-anomaly and ignore the blurred real anomaly.\nFigure 3  ###reference_### shows MRCA, it taking feature maps  as input. Firstly, the shallow intermediate feature map  is obtained through two different two-dimensional (2D) convolutions. Secondly, we use element-wise multiplication between  and the channel attention map  to obtain . Finally, the upper and lower attention maps are added with  to obtain the final refined output . The overall MRCA can be as follows:\n###figure_3### The shallow features  and  can be expressed as:\nwhere  is the ReLU activation function,  and  are 2D convolutions with different filter sizes. The filter sizes of  and  for different dimensions and datasets are described in Section 4.1  ###reference_###. We use the global average-pooling to obtain the attention feature map  of :\nwhere  the Sigmoid activation function,  and  are 2D convolutions kernels whose size is , and  is the global average-pooling operation."
+        },
+        {
+            "section_id": "3.1.3",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.3 Zero convolution removes motion noise",
+            "text": "In contrast to building pseudo-anomaly in appearance images, we want to record motion distributions from the cleanest motion images. Foreground extraction [13  ###reference_b13###] or optical flow estimation networks [14  ###reference_b14###] are unable to achieve the desired effect, namely, it cannot avoid noise. Therefore, we add zero convolutions [46  ###reference_b46###] to the motion encoder, and the rest of the structure is the same as the appearance encoder. Zero convolution has recently been used in diffusion models [46  ###reference_b46###], which ensures that harmful noise does not damage the model fine-tuning of trainable copy. Therefore, to pursue cleaner motion features, we use zero convolution to let the network parameters learn the feature distribution from scratch, thereby reducing the harmful noise that may be hidden in different motion features."
+        },
+        {
+            "section_id": "3.1.4",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.4 Appearance motion fusion module",
+            "text": "We fuse and concatenate the appearance features  from the appearance encoder and the motion features  obtained through the motion memory item as a new representation for the decoder. Since the appearance motion fusion module (AMFM) is just used in the training phase, and the testing phase consists only of the appearance encoder, to avoid destroying the feature distribution during testing, the AMFM consists of two convolutions with the filter size of  and a Tanh activation function."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Motion-guided Memory Module",
+            "text": "The new motion-guided memory module, as shown in Figure 4  ###reference_###, aims to record normal motion distribution from clean motion feature representation so that it extracts normal motion features from appearance information during the test phase, excluding possible abnormal motion.\n###figure_4### First, during the training phase, the motion feature map  obtained from the motion encoder is expanded along the channel dimension into motion query maps  and input into the motion memory pool. The motion memory pool is a 2D matrix , where  represents the number of memory items, and  is the dimension of each memory item . Then,  records the normal motion feature. Finally, calculate the similarity between  and :\nThen we execute the Softmax function for each  to calculate the weight  as follows:\nThe final reconstructed motion features  are obtained by retrieving the most similar memory item to  in the memory module:\nIn the testing phase, we input the appearance query map  composed of the appearance feature map , and reconstruct the normal motion in the appearance features through . Specifically, using Eq. (7  ###reference_###) and Eq. (8  ###reference_###) to calculate the cosine similarity between  and , then we obtain the new appearance weight , and finally obtain the appearance features  without background from . This process can be formulated as:\nWe extract two different motion images  by basic foreground extraction and FlowNet2.0 [14  ###reference_b14###] to design different models for independent experiments. Foreground extraction is subtracting the grayscale frames from the grayscale background frame by frame to obtain the foreground motion images with 3 channels. For the single-scene UCSD Ped2 [33  ###reference_b33###] and CUHK Avenue [24  ###reference_b24###] datasets, this method subtracts the global average background, and for the multi-scene ShanghaiTech [26  ###reference_b26###] dataset, it subtracts the average background of the relevant scene. FlowNet2.0 [14  ###reference_b14###] extracts flow motion images between frames, so the zero convolution of the flow motion encoder needs to be changed to 6 channels. Figure 5  ###reference_### shows the blurred appearance and two motion images.\n###figure_5###"
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Loss Function and Anomaly Scoring",
+            "text": "As mentioned above, the proposed method involves the appearance feature, motion feature, and memory module, so we use prediction, gradient, similarity, motion, and compactness losses (, , , , and , respectively) to train our model:\nFor the frame prediction task, we first adopt the mean square error (MSE) to calculate the frame prediction loss:\nwhere  and  are the real future frame and the predicted future frame, respectively. Secondly, to improve the pixel reconstruction quality of blurred input images, we deployed the gradient difference loss:\nwhere  and  represent the spatial index of the video frame. Then, in the training process the dual-stream encoder, in order to make the appearance features and motion features consistent, we use the similarity loss to minimize the cosine distance between the above two features:\nwhere  and  represent the final output of the appearance encoder and motion encoder, respectively. Finally, since our method additionally focuses on motion features, we use L1 loss to measure the motion loss between the real future motion  and the predicted future motion :\nTo keep a query close to its nearest memory item, we provide a compactness loss that minimizes the MSE between the query and the memory items output:\nIn the testing phase, we use the anomaly evaluation proposed by [50  ###reference_b50###] to calculate the Peak Signal-to-Noise Ratio (PSNR) between the real frames  and the predicted frames :\nwhere  is the patch-based maximum prediction error in scale , and  represents the total number of scales included in the error pyramid. Then, we normalize the PSNR to the  range by applying Eq. (18  ###reference_###), and we apply the Gaussian filter for temporal smoothing over all anomaly scores ."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "EXPERIMENTS",
+            "text": "To demonstrate the effectiveness of the proposed methods, we conduct experiments on three benchmark VAD datasets and compare them with many state-of-the-art methods, and the generalizability of our method is further compared and analyzed with cross-domain methods.\n###figure_6###"
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experimental setup",
+            "text": "We conduct experiments on three benchmark datasets UCSD Ped2 [33  ###reference_b33###], CUHK Avenue [24  ###reference_b24###] and ShanghaiTech (SHT) [26  ###reference_b26###]. Table 1  ###reference_### summarizes the statistics of these VAD datasets. All the experiments are trained on PyTorch and a single Nvidia RTX 4090 GPU. Our model is trained using the Adam optimizer with a learning rate of 0.0002, and employs cosine annealing scheduler to adjust the learning rate. The number of input frames  is empirically set to 4. All the input images are resized to  and normalized the pixel values to the range [-1, 1]. The memory items  are all set to 10. The Gaussian blur hyperparameters  of Ped2, Avenue, and SHT are set to (3,5), (3,10), and (3,5) respectively. In Ped2, the filter sizes of  and  in MRCA are (1,3), (3,5), and (5,7) from the high to the low dimensions, respectively, and are set to (3,3), (3,5) and (3,7) in the Avenue and SHT."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Comparison with State-of-the-Art methods",
+            "text": "In this section, we compare 19 reconstruction-based (Recon.) [31  ###reference_b31###, 8  ###reference_b8###, 2  ###reference_b2###, 37  ###reference_b37###, 35  ###reference_b35###, 15  ###reference_b15###] and prediction-based (Pred.) [31  ###reference_b31###, 20  ###reference_b20###, 18  ###reference_b18###, 21  ###reference_b21###, 39  ###reference_b39###, 50  ###reference_b50###, 45  ###reference_b45###, 5  ###reference_b5###, 42  ###reference_b42###, 43  ###reference_b43###, 3  ###reference_b3###, 19  ###reference_b19###, 11  ###reference_b11###] methods, and conduct a frame-level AUC quantitative comparison to prove the effectiveness of the proposed method, which includes two models: foreground-based model (fore-based) and optical flow-based model (flow-based). The quantitative results are reported in Table 2  ###reference_###, and we show the yielded frame-level ROC curves on different datasets in Figure 6  ###reference_###.\nQuantitative Results. As shown in Table 2  ###reference_###, our method achieves the best performance on Ped2 and SHT, with AUC reaching at 99.0% and 75.6% respectively. Compared with memory modules such as MemAE [8  ###reference_b8###] and MNAD [31  ###reference_b31###], the proposed new memory module better identifies abnormal motion features by focusing on motion features. Conversely, unsatisfying performance for Avenue is caused by the failure to extract clean motion features. This is because the background of Avenue is complex, and we adopt the simplest foreground extraction for efficiency. We have tried to binarize the foreground image using thresholding, similar to paper [49  ###reference_b49###], but AUC is sensitive to thresholding. As shown in Figure 5  ###reference_###, there is severe background noise in the foreground of Avenue, but less noise in the optical flow. If the computation time is flexible, we can refer to the work [38  ###reference_b38###], which utilizes VGG16 to reduce the noise, it can generate less noisy foreground images. The intermediate output features (the second ReLU layer output) of VGG carry a lot of semantic information while filtering out noise. As the output contains redundant channel information, in our model, we thus select the output feature with channel  as the final denoised foreground images. Eventually, the Avenue is improved by 4.0% with the cleaner motion information, which again prove the effectiveness of our method. However, the fact that the training efficiency of the fore-based model without VGG is much greater than that of the flow-based model. Despite the fact that it can be observed from the results of [37  ###reference_b37###, 45  ###reference_b45###] that excellent flow motion features can assist the models in improving the upper-limit, but this comes with an additional computational cost. In contrast, motion images are only used in the training phase of our model, and the testing phase includes only blurred appearance images as input. For example, in Ped2, the model parameters and inference speed (FPS) in the testing phase are 21.98M and 68.5, respectively. Therefore, our model not only improves the detection performance but also ensures the testing efficiency.\nFurthermore, it is noted that A2D-GAN [35  ###reference_b35###] and MAAM-Net [37  ###reference_b37###] methods achieve good AUC for Avenue. The reasons are: (1) both methods use two weighted anomaly scores for the final result, which are more effective than a single frame score when facing complex environments. However, finding a universal weighting strategy is challenging; (2) A2D-GAN includes both image and noise discriminators, with the noise discriminator enhancing robustness but increasing training difficulty; (3) MAAM-Net employs two tasks, frame reconstruction and optical flow prediction, which improves anomaly sensitivity to subtle errors based on local patches. However, since patches are based on the average size of the person and there is significant variance in person size in SHT, AUC suffers.\n###figure_7### Qualitative Results. To demonstrate the visual detection effect of the proposed method, we visualize representative video frames in Figure 7  ###reference_###. Several phenomena can be intuitively observed through Figure 7  ###reference_###: (1) With color images, the predicted frame of the fore-based model is the grayscale image, while the flow-based model remains in color. This is because we have extracted the foreground motion features from grayscale images, and grayscale features can influence the model’s perception of color. This situation also occurs in [51  ###reference_b51###] due to the black mask patch pseudo-anomaly. (2) The abnormal samples in predicted frames have obvious blur. In contrast, our model removes the blur features from the normal samples, because attention can focus only on the normal samples. (3) We visualize the same video frames on Avenue and observe that the fore-based model preserves appearance errors against anomalies in addition to producing color errors against anomalies, which is also observed in low-saturation color video images in the SHT.\nFurthermore, to illustrate the special attention to the motion features of our method, we visualize and compare the motion details in the anomaly with two memory module methods, MNAD (Pred.) [31  ###reference_b31###] and MAAM-Net (Recon.) [37  ###reference_b37###]. Figure 8  ###reference_### illustrates the five states in the consecutive frames, including the frame edge (Edge), foreground overlap (Overlap), bright background (Bright), normal and abnormal border (Border), and anomaly covered (Cover). By Figure 8  ###reference_###, it can be noted: (1) The proposed method predicts anomaly in five states and has the most pronounced errors compared to the other methods. In Border, the weak errors in the normal sample are represented in the object contour, which is also observed in most VAD methods. (2) In the Edge and Bright, MNAD performs poorly due to delayed updates of memory items to affect detection. (3) In Overlap and Cover, our memory module focuses on the normal motion, thus maximally ignoring the recovery from anomalous motion, and other methods are not able to efficiently distinguish these two states. (4) In the Border and the Cover, MAAM-Net can be found that it cannot separate normal from abnormal, and produce significant errors. The sum square errors are used to measure the quality of the generated anomaly, the higher indicates that the anomaly is recognized more obviously. For Border, the error result only calculates the anomaly part. The normal error in Cover cannot be avoided, so MAAM-Net should be lower than 14.7.\n###figure_8###"
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Curve of Anomaly Score",
+            "text": "This section further visualizes the anomaly detection curves for some of the test clips in the three datasets. (1) We achieve perfect frame-level AUCs for both models in test video #2 and #4 in Ped2, as shown in Figure 9  ###reference_###(a). The curves show that the model clearly distinguishes between normal and abnormal. This is because Ped2 is the single scene dataset composed of grayscale images, which enables models to extract motion features better and thus achieve higher performance. (2) In the previous section, we mentioned that the reason for the poor performance in Avenue is due to poor extraction of motion features, for instance, in the blue bounding box in test video #1, as shown in Figure 9  ###reference_###(b). The anomaly motion is similar to the background, which causes motion feature extraction to be hard, thus the model is unable to determine the anomaly effectively. But as shown in test video #6, with foreground motion and optical flow motion extraction unaffected, our model gets better performance. (3) Compared with Ped2 and Avenue, there are more scenes and more anomalies in the ShanghaiTech dataset, as shown in test video #01_0134 at Figure 9  ###reference_###(c). Our method can discriminate multiple anomalies in the same scene and efficiently discriminate anomalies with different orientations and appearances. Besides, the inter-domain differences in different scenes lead to insensitivity to some anomalies, as shown in the blue bounding box in test video #12_0151, which cannot be efficiently detected for the anomaly that is occluded and at the edge of the surveillance video.\n###figure_9###"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Cross-dataset Validation",
+            "text": "To demonstrate the generalizability of our proposed method, we conduct the cross-dataset validation comparison with few-shot methods [25  ###reference_b25###, 40  ###reference_b40###, 12  ###reference_b12###, 27  ###reference_b27###, 47  ###reference_b47###] and zero-shot methods [7  ###reference_b7###, 1  ###reference_b1###]. Following [25  ###reference_b25###], we use SHT as the training dataset and do not use small datasets Ped2/Avenue as the training dataset, because they are unable to draw reasonable conclusions. The SHT contains up to 300,000 video frames and more than 150 types of anomalous events, which far exceeds the size and anomaly variety of the testing datasets Ped2 and Avenue. The multi-scene and inconsistent-size targets of SHT provide data diversity and generalization for cross-domain detection. Table 3  ###reference_### shows the cross-dataset performance trained on the large dataset SHT and tested on Ped2/Avenue.\nThe performance of few-shot methods depends on the fine-tuning with different numbers of K-shot, and the optimal performance is all obtained under K=10 or K=5, while the performance of these methods degrades under K=0, for instance in CG-VAD [47  ###reference_b47###], drop to 92.90% (-3.80%) and 79.80% (-5.30%), respectively. Zero-shot methods do not require additional target domains for fine-tuning. Similar to our method, zxVAD [1  ###reference_b1###] employs different auxiliary data (SHT, HMDB, UCF101, and Jester) as pseudo-anomaly, but the auxiliary data inevitably increases the requirement of the computation time and memory. In contrast, our method achieves cross-domain adaptive by focusing on the motion features and eliminating background interference. It can be seen that our method has achieved very impressive performance, especially achieving SOTA on Ped2 and Avenue."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "Ablation Studies",
+            "text": "Component Analysis. To elucidate the contribution of each component to the proposed method, we design the component ablation study of the fore-based model, as shown in Table 4  ###reference_###. Firstly, the removal of the memory module resulted in the most significant performance degradation, indicating that the memory module enhances the ability to represent normal motions. This further illustrates the special focus on motion features in the new memory module, which enables more explicit retrieval and separation of normal and abnormal features by memory items. Secondly, we use blur-free images as input, and although the MRCA still pays attention to normally distributed features, this increases the risk of over-fitting and reduces the focus on anomalous information during the testing process. Then, we remove the MRCA under blurred appearance images, which undoubtedly cannot prevent anomalies from entering the decoder, with its impact being second only to the removal of the memory module. Finally, we remove the zero convolution layer in the motion encoder. Although this had the least impact compared to other variant models, the performance of learning from two types of motion features suggests that the cleaner features, the more likely they are to achieve better performance. Therefore, zero convolution is necessary to eliminate harmful noise and ensure higher accuracy. Naturally, to further demonstrate the effectiveness of the deblurring solution for VAD, we exclude the motion image branch (w/o Motion), and the results demonstrate that better performance is still obtained in the configuration of inputting only blurred appearance images. Especially, it can be demonstrated by Avenue that the quality of motion images also impacts performance.\n###table_1### ###figure_10### Blur Hyperparameter. We show the results of the blur hyperparameter ablation experiment based on the fore-based model in Figure 10  ###reference_###. It can be seen that the model is almost unaffected in Ped2 by the different blur hyperparameters, the performance varies within a reasonable range. The average of the six settings is about 98.4%, which maintains good performance. On the other hand, due to the negative factors of the object’s own unclarity and illumination variations in Avenue, too large a degree of blur will further affect the discrimination and thus hurt the accuracy. But the maximum difference AUC between the six settings is also only 2.2%, proving once again the robustness of our method.\nMemory item. Most memory models [8  ###reference_b8###, 3  ###reference_b3###] rely on many memory items to record the distribution of normal features, whereas we use tiny memory sizes to record the motion features and mitigate undesirable generalizations. Figure 11  ###reference_### shows the ablation results based on the fore-based model for different numbers of memory items. It can noted that the increase in the number of items decreases the performance and leads to overfitting. Despite the different performance of AUC at , it is still much lower than the performance at . Thus causing too many memory items can increase the sensitivity of similarity weights to anomalous retrievals during testing.\n###figure_11###"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "CONCLUSION",
+            "text": "We propose a novel VAD method from the perspective of generated anomaly representation and motion features. We transform VAD into the deblurring process for normal samples, ignoring the blurred real anomaly through attention, and design a new memory module to focus on motion features that may contain anomalies, thereby overcoming the over-fitting by background interference and the cross-domain VAD problem. Extensive experimental evaluations on three benchmark datasets demonstrate that our model outperforms the state-of-the-art methods. Our performance demonstrates the potential for focusing on motion-related samples with background-agnostic to become a favorable direction for addressing the VAD problem. Most importantly, our method achieves desirable performance in cross-dataset validation and provides a simple idea for future domain-adaptive models."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>The statistics of three unsupervised VAD datasets.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T1.1.1.1.1.1\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T1.1.1.1.2.1\">Scene</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"2\" id=\"S4.T1.1.1.1.3\">Training</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" colspan=\"2\" id=\"S4.T1.1.1.1.4\">Testing</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S4.T1.1.2.2.1\">Clips</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S4.T1.1.2.2.2\">Frames</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S4.T1.1.2.2.3\">Clips</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T1.1.2.2.4\">Frames</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.3.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.3.1.1\">Ped2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.3.1.2\">1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.3.1.3\">16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.3.1.4\">2,550</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.3.1.5\">12</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.3.1.6\">2,010</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.1.4.2.1\">Avenue</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.1.4.2.2\">1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.1.4.2.3\">16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.1.4.2.4\">15,328</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.1.4.2.5\">21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.2.6\">15,324</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.5.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.1.5.3.1\">SHT</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.1.5.3.2\">13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.1.5.3.3\">330</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.1.5.3.4\">274,515</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.1.5.3.5\">107</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.1.5.3.6\">42,883</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: The statistics of three unsupervised VAD datasets."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Comparison with state-of-the-art methods on three benchmark datasets. The best and second-best performances are marked in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.1\">bold</span> and <span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.9.2\">underlined</span>, respectively. <sup class=\"ltx_sup\" id=\"S4.T2.10.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.10.3.1\">∘</span></sup> denotes denoising by VGG16.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.4\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.4.3.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.3.1.1\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.3.1.2\">Method</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.3.1.3\">Ped2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.3.1.4\">Avenue</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.3.1.5\">SHT</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.2.1\" rowspan=\"6\"><span class=\"ltx_text\" id=\"S4.T2.4.4.2.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T2.4.4.2.1.1.1\" style=\"width:6.8pt;height:29.6pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"width:29.6pt;transform:translate(-11.38pt,-11.38pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T2.4.4.2.1.1.1.1\">Recon.</span>\n</span></span></span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.2.2\">MemAE <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib8\" title=\"\">8</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.2.3\">94.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.2.4\">83.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.2.5\">71.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.5.3.1\">MNAD <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib31\" title=\"\">31</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.5.3.2\">90.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.5.3.3\">82.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.5.3.4\">69.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.6.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.6.4.1\">PseudoBound <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib2\" title=\"\">2</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.6.4.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.4.6.4.2.1\">98.4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.6.4.3\">87.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.6.4.4\">73.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.7.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.7.5.1\">MAAM-Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib37\" title=\"\">37</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.7.5.2\">97.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.7.5.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.4.7.5.3.1\">90.9</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.7.5.4\">71.3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.8.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.8.6.1\">DAST-Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib15\" title=\"\">15</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.8.6.2\">97.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.8.6.3\">89.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.8.6.4\">73.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.9.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.9.7.1\">A2D-GAN <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib35\" title=\"\">35</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.9.7.2\">97.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.9.7.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.4.9.7.3.1\">91.0</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.9.7.4\">74.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.10.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.10.8.1\" rowspan=\"13\"><span class=\"ltx_text\" id=\"S4.T2.4.10.8.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T2.4.10.8.1.1.1\" style=\"width:6.9pt;height:23.5pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"width:23.5pt;transform:translate(-8.28pt,-8.28pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T2.4.10.8.1.1.1.1\">Pred.</span>\n</span></span></span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.10.8.2\">Frame-Pred <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib20\" title=\"\">20</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.10.8.3\">95.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.10.8.4\">85.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.10.8.5\">72.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.11.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.11.9.1\">MNAD <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib31\" title=\"\">31</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.11.9.2\">97.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.11.9.3\">88.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.11.9.4\">70.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.12.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.12.10.1\">VEC <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib45\" title=\"\">45</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.12.10.2\">97.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.12.10.3\">89.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.12.10.4\">74.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.13.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.13.11.1\">AMMC-Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib3\" title=\"\">3</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.13.11.2\">96.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.13.11.3\">86.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.13.11.4\">73.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.14.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.14.12.1\">DLAN-AC <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib43\" title=\"\">43</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.14.12.2\">97.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.14.12.3\">89.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.14.12.4\">74.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.15.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.15.13.1\">MGAN-CL <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib18\" title=\"\">18</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.15.13.2\">96.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.15.13.3\">87.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.15.13.4\">73.6</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.16.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.16.14.1\">MSN-net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib21\" title=\"\">21</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.16.14.2\">97.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.16.14.3\">89.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.16.14.4\">73.4</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.17.15\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.17.15.1\">STR-VAD <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib39\" title=\"\">39</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.17.15.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.4.17.15.2.1\">98.4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.17.15.3\">86.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.17.15.4\">73.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.18.16\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.18.16.1\">DEDDnet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib50\" title=\"\">50</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.18.16.2\">98.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.18.16.3\">89.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.18.16.4\">74.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.19.17\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.19.17.1\">STGCN-FFP <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib5\" title=\"\">5</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.19.17.2\">96.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.19.17.3\">88.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.19.17.4\">73.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.20.18\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.20.18.1\">USTN-DSC <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib42\" title=\"\">42</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.20.18.2\">98.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.20.18.3\">89.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.20.18.4\">73.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.3.1.1\">C<sup class=\"ltx_sup\" id=\"S4.T2.3.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.3.1.1.1.1\">2</span></sup>Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib19\" title=\"\">19</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.2\">98.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.3\">87.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4\">71.4</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.21.19\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.21.19.1\">PDM-Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib11\" title=\"\">11</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.21.19.2\">97.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.21.19.3\">88.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.21.19.4\">74.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.22.20\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T2.4.22.20.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T2.4.22.20.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T2.4.22.20.1.1.1\" style=\"width:6.8pt;height:21.2pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"width:21.2pt;transform:translate(-7.18pt,-7.18pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T2.4.22.20.1.1.1.1\">Ours</span>\n</span></span></span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.22.20.2\">Flow-based</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.22.20.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.4.22.20.3.1\">98.4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.22.20.4\">88.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.22.20.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.4.22.20.5.1\">75.6</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"S4.T2.4.2.2\">Fore-based</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.4.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.4.2.3.1\">99.0</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.4.2.1\">85.6 / 89.6<sup class=\"ltx_sup\" id=\"S4.T2.4.2.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.4.2.1.1.1\">∘</span></sup>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.4.2.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T2.4.2.4.1\">74.9</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Comparison with state-of-the-art methods on three benchmark datasets. The best and second-best performances are marked in bold and underlined, respectively. ∘ denotes denoising by VGG16."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Comparison with cross-domain methods only trained on SHT. The best performance in each category is highlighted in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.18.1\">bold</span>. <sup class=\"ltx_sup\" id=\"S4.T3.19.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.19.2.1\">+5</span></sup>: 5-shot. <sup class=\"ltx_sup\" id=\"S4.T3.20.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.20.3.1\">+10</span></sup>: 10-shot.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.14\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.14.11.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.14.11.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.14.11.1.2\">Method</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.14.11.1.3\">Ped2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.14.11.1.4\">Avenue</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.6.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.6.2.3\" rowspan=\"5\"><span class=\"ltx_text\" id=\"S4.T3.6.2.3.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T3.6.2.3.1.1\" style=\"width:6.9pt;height:39.1pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"width:39.1pt;transform:translate(-16.07pt,-16.07pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T3.6.2.3.1.1.1\">Few-shot</span>\n</span></span></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.6.2.4\">r-GAN <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib25\" title=\"\">25</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.5.1.1\">92.80<sup class=\"ltx_sup\" id=\"S4.T3.5.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.5.1.1.1.1\">+10</span></sup>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.6.2.2\">78.79<sup class=\"ltx_sup\" id=\"S4.T3.6.2.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.6.2.2.1.1\">+10</span></sup>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.8.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.8.4.3\">MPN <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib27\" title=\"\">27</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.7.3.1\">95.75<sup class=\"ltx_sup\" id=\"S4.T3.7.3.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.7.3.1.1.1\">+10</span></sup>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.8.4.2\">81.69<sup class=\"ltx_sup\" id=\"S4.T3.8.4.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.8.4.2.1.1\">+10</span></sup>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.10.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.10.6.3\">Wang et al. <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib40\" title=\"\">40</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.9.5.1\">92.45<sup class=\"ltx_sup\" id=\"S4.T3.9.5.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.5.1.1.1\">+10</span></sup>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.10.6.2\">84.46<sup class=\"ltx_sup\" id=\"S4.T3.10.6.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.10.6.2.1.1\">+10</span></sup>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.12.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.12.8.3\">VADNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib12\" title=\"\">12</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.11.7.1\">95.12<sup class=\"ltx_sup\" id=\"S4.T3.11.7.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.11.7.1.1.1\">+10</span></sup>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.12.8.2\">82.62<sup class=\"ltx_sup\" id=\"S4.T3.12.8.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.12.8.2.1.1\">+10</span></sup>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.14.10.3\">CG-VAD <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib47\" title=\"\">47</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.13.9.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.13.9.1.1\">96.70<sup class=\"ltx_sup\" id=\"S4.T3.13.9.1.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T3.13.9.1.1.1.1\">+5</span></sup></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.10.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.14.10.2.1\">85.10<sup class=\"ltx_sup\" id=\"S4.T3.14.10.2.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T3.14.10.2.1.1.1\">+5</span></sup></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.12.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T3.14.12.2.1\" rowspan=\"8\"><span class=\"ltx_text\" id=\"S4.T3.14.12.2.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T3.14.12.2.1.1.1\" style=\"width:6.9pt;height:41.2pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"width:41.2pt;transform:translate(-17.13pt,-17.13pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T3.14.12.2.1.1.1.1\">Zero-shot</span>\n</span></span></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.14.12.2.2\">BG-Agnostic <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib7\" title=\"\">7</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.14.12.2.3\">90.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.14.12.2.4\">83.60</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.13.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.14.13.3.1\">zxVAD (SHT) <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib1\" title=\"\">1</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.14.13.3.2\">95.78</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.13.3.3\">82.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.14.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.14.14.4.1\">zxVAD (HMDB) <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib1\" title=\"\">1</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.14.14.4.2\">95.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.14.4.3\">83.19</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.15.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.14.15.5.1\">zxVAD (UCF101) <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib1\" title=\"\">1</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.14.15.5.2\">95.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.15.5.3\">82.25</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.16.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.14.16.6.1\">zxVAD (Jester) <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib1\" title=\"\">1</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.14.16.6.2\">95.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.16.6.3\">82.49</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.17.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.14.17.7.1\">Ada-VAD <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.17608v1#bib.bib9\" title=\"\">9</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.14.17.7.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.14.17.7.2.1\">97.53</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.17.7.3\">83.62</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.18.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.14.18.8.1\">Fore-based (Ours)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.14.18.8.2\">95.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.18.8.3\">83.36</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.19.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"S4.T3.14.19.9.1\">Flow-based (Ours)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T3.14.19.9.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.14.19.9.2.1\">97.53</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.14.19.9.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.14.19.9.3.1\">87.47</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Comparison with cross-domain methods only trained on SHT. The best performance in each category is highlighted in bold. +5: 5-shot. +10: 10-shot."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Component ablation study of the fore-based model.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T4.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T4.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T4.1.1.1\" rowspan=\"2\" style=\"padding-left:4.8pt;padding-right:4.8pt;\"><span class=\"ltx_text ltx_nopad\" id=\"S4.T4.1.1.1.1\"><svg height=\"19.07\" overflow=\"visible\" version=\"1.1\" width=\"69.19\"><g transform=\"translate(0,19.07) scale(1,-1)\"><path d=\"M 0,19.07 69.19,0\" stroke=\"#000000\" stroke-width=\"0.4\"></path><g class=\"ltx_svg_fog\" transform=\"translate(0,0)\"><g transform=\"translate(0,9.46) scale(1, -1)\"><foreignobject height=\"9.46\" overflow=\"visible\" width=\"46.78\">\n<span class=\"ltx_inline-block\" id=\"S4.T4.1.1.1.1.pic1.1.1\">\n<span class=\"ltx_inline-block ltx_align_left\" id=\"S4.T4.1.1.1.1.pic1.1.1.1\">\n<span class=\"ltx_p\" id=\"S4.T4.1.1.1.1.pic1.1.1.1.1\">Dataset</span>\n</span>\n</span></foreignobject></g></g><g class=\"ltx_svg_fog\" transform=\"translate(31.52,9.46)\"><g transform=\"translate(0,9.61) scale(1, -1)\"><foreignobject height=\"9.61\" overflow=\"visible\" width=\"37.67\">\n<span class=\"ltx_inline-block\" id=\"S4.T4.1.1.1.1.pic1.2.1\">\n<span class=\"ltx_inline-block ltx_align_right\" id=\"S4.T4.1.1.1.1.pic1.2.1.1\">\n<span class=\"ltx_p\" id=\"S4.T4.1.1.1.1.pic1.2.1.1.1\">Model</span>\n</span>\n</span></foreignobject></g></g></g></svg></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T4.1.1.2\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">w/o</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T4.1.1.3\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">w/o</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T4.1.1.4\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">w/o</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T4.1.1.5\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">w/o</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T4.1.1.6\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">w/o</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.2.1.1\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">Memory</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.2.1.2\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">Blur</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.2.1.3\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">MRCA</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.2.1.4\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">Zero</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.2.1.5\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">Motion</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.1.3.2.1\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">Ped2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.1.3.2.2\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">97.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.1.3.2.3\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">97.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.1.3.2.4\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">97.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.1.3.2.5\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">98.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.1.3.2.6\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">98.1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.4.3.1\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">Avenue</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.4.3.2\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">83.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.4.3.3\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">83.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.4.3.4\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">83.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.1.4.3.5\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">83.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.4.3.6\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">86.6</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T4.1.5.4.1\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">SHT</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T4.1.5.4.2\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">73.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T4.1.5.4.3\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">73.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T4.1.5.4.4\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">73.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T4.1.5.4.5\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">73.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.1.5.4.6\" style=\"padding-left:4.8pt;padding-right:4.8pt;\">74.9</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 4: Component ablation study of the fore-based model."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.17608v1_figure_1.png",
+            "caption": "Figure 1: Typical solutions of memory modules in video anomaly detection. Left: Most memory modules reconstruct entire appearance features, but are limited by the memory item size. Middle: A few memory modules reconstruct motion features, but are limited to RoI bounding boxes. Right: The new memory module proposed is not limited by the above shortcomings. By retrieving background-independent motion features, it is simple to implement VAD and cross-domain detection.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/mm4.png"
+        },
+        "2": {
+            "figure_path": "2409.17608v1_figure_2.png",
+            "caption": "Figure 2: Overview framework of the proposed method. It employs a dual-stream AE with input Gaussian blur appearance images B1:tsubscript𝐵:1𝑡B_{1:t}italic_B start_POSTSUBSCRIPT 1 : italic_t end_POSTSUBSCRIPT and motion images O1:tsubscript𝑂:1𝑡O_{1:t}italic_O start_POSTSUBSCRIPT 1 : italic_t end_POSTSUBSCRIPT to output a predicted image I^t+1subscript^𝐼𝑡1\\hat{I}_{t+1}over^ start_ARG italic_I end_ARG start_POSTSUBSCRIPT italic_t + 1 end_POSTSUBSCRIPT, and consists of skip connections with MRCA, a motion-guided memory module, an appearance motion fusion module. During testing, just input blurred appearance images. The horizontal dimension indicates the number of output channels. H and W denote the height and width of features, respectively.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/fig2_3.png"
+        },
+        "3": {
+            "figure_path": "2409.17608v1_figure_3.png",
+            "caption": "Figure 3: Multi-scale residual channel attention.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/MRCA3.png"
+        },
+        "4": {
+            "figure_path": "2409.17608v1_figure_4.png",
+            "caption": "Figure 4: Motion-guided memory module. c: Cosine similarities, s: Softmax function. See text for details.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/m34.png"
+        },
+        "5": {
+            "figure_path": "2409.17608v1_figure_5.png",
+            "caption": "Figure 5: Different input images of three datasets. From top to bottom are UCSD Ped2, CUHK Avenue, and ShanghaiTech.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/inputx1.png"
+        },
+        "6": {
+            "figure_path": "2409.17608v1_figure_6.png",
+            "caption": "Figure 6: Comparison of frame-level ROC curves on three datasets. The larger area under the curve, the better performance.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/AUC.png"
+        },
+        "7": {
+            "figure_path": "2409.17608v1_figure_7.png",
+            "caption": "Figure 7: Visualization of frame prediction. From top to bottom, we show real future frames, predicted future frames, and error maps. In the error map, brighter color indicates larger errors. The objects remarked with red borders are the anomaly.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/diff6_low.png"
+        },
+        "8": {
+            "figure_path": "2409.17608v1_figure_8.png",
+            "caption": "Figure 8: The anomaly motion error in different states. Each column in the error includes prediction/reconstruction details and error details. The numbers denote the sum-square error between the real anomaly and the predicted anomaly.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/diff_mem5_low.png"
+        },
+        "9": {
+            "figure_path": "2409.17608v1_figure_9.png",
+            "caption": "Figure 9: Examples of frame-level anomaly curves of test videos on (a) Ped2, (b) Avenue and (c) SHT. The green and navy indicate the results of the fore-based and the flow-based model, respectively. The red (blue) bounding boxes represent the detected (undetected) objects, and the red regions indicate the anomaly ground truth. The lines and accuracy numbers are anomaly curves and AUCs for the corresponding scenes, respectively. Zoom in better.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/score1.png"
+        },
+        "10": {
+            "figure_path": "2409.17608v1_figure_10.png",
+            "caption": "Figure 10: Evaluate the six settings of blur hyperparameter and test on Ped2 and Avenue.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/blur.png"
+        },
+        "11": {
+            "figure_path": "2409.17608v1_figure_11.png",
+            "caption": "Figure 11: Different memory item settings in Ped2 and Avenue.",
+            "url": "http://arxiv.org/html/2409.17608v1/extracted/5881046/figures/ms1.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Cross-domain video anomaly detection without target domain\nadaptation.",
+                "author": "A. Aich, K.-C. Peng, and A. K. Roy-Chowdhury.",
+                "venue": "In Proceedings of the IEEE/CVF Winter Conference on Applications\nof Computer Vision, pages 2579–2591, 2023.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Pseudobound: Limiting the anomaly reconstruction capability of\none-class classifiers using pseudo anomalies.",
+                "author": "M. Astrid, M. Z. Zaheer, and S.-I. Lee.",
+                "venue": "Neurocomputing, 534:147–160, 2023.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Appearance-motion memory consistency network for video anomaly\ndetection.",
+                "author": "R. Cai, H. Zhang, W. Liu, S. Gao, and Z. Hao.",
+                "venue": "In Proceedings of the AAAI conference on artificial\nintelligence, volume 35, pages 938–946, 2021.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Video anomaly detection with spatio-temporal dissociation.",
+                "author": "Y. Chang, Z. Tu, W. Xie, B. Luo, S. Zhang, H. Sui, and J. Yuan.",
+                "venue": "Pattern Recognition, 122:108213, 2022.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Spatial-temporal graph convolutional network boosted flow-frame\nprediction for video anomaly detection.",
+                "author": "K. Cheng, X. Zeng, Y. Liu, M. Zhao, C. Pang, and X. Hu.",
+                "venue": "In ICASSP 2023-2023 IEEE International Conference on Acoustics,\nSpeech and Signal Processing (ICASSP), pages 1–5. IEEE, 2023.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Anomaly detection with bidirectional consistency in videos.",
+                "author": "Z. Fang, J. Liang, J. T. Zhou, Y. Xiao, and F. Yang.",
+                "venue": "IEEE transactions on neural networks and learning systems,\n33(3):1079–1092, 2020.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "A background-agnostic framework with adversarial training for\nabnormal event detection in video.",
+                "author": "M. I. Georgescu, R. T. Ionescu, F. S. Khan, M. Popescu, and M. Shah.",
+                "venue": "IEEE transactions on pattern analysis and machine intelligence,\n44(9):4505–4523, 2021.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Memorizing normality to detect anomaly: Memory-augmented deep\nautoencoder for unsupervised anomaly detection.",
+                "author": "D. Gong, L. Liu, V. Le, B. Saha, M. R. Mansour, S. Venkatesh, and A. v. d.\nHengel.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on\nComputer Vision, pages 1705–1714, 2019.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Ada-vad: Domain adaptable video anomaly detection.",
+                "author": "D. Guo, Y. Fu, and S. Li.",
+                "venue": "In Proceedings of the 2024 SIAM International Conference on Data\nMining (SDM), pages 634–642. SIAM, 2024.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "A dynamic multi-scale voxel flow network for video prediction.",
+                "author": "X. Hu, Z. Huang, A. Huang, J. Xu, and S. Zhou.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and\nPattern Recognition, pages 6121–6131, 2023.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Long short-term dynamic prototype alignment learning for video\nanomaly detection.",
+                "author": "C. Huang, J. Wen, C. Liu, and Y. Liu.",
+                "venue": "In K. Larson, editor, Proceedings of the Thirty-Third\nInternational Joint Conference on Artificial Intelligence, IJCAI-24, pages\n866–874, 2024.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Boosting variational inference with margin learning for few-shot\nscene-adaptive anomaly detection.",
+                "author": "X. Huang, Y. Hu, X. Luo, J. Han, B. Zhang, and X. Cao.",
+                "venue": "IEEE Transactions on Circuits and Systems for Video Technology,\n2022.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Nic: A robust background extraction algorithm for foreground\ndetection in dynamic scenes.",
+                "author": "T. Huynh-The, O. Banos, S. Lee, B. H. Kang, E.-S. Kim, and T. Le-Tien.",
+                "venue": "IEEE transactions on circuits and systems for video technology,\n27(7):1478–1490, 2016.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Flownet 2.0: Evolution of optical flow estimation with deep networks.",
+                "author": "E. Ilg, N. Mayer, T. Saikia, M. Keuper, A. Dosovitskiy, and T. Brox.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and\npattern recognition, pages 2462–2470, 2017.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Dast-net: Dense visual attention augmented spatio-temporal network\nfor unsupervised video anomaly detection.",
+                "author": "R. Kommanduri and M. Ghorai.",
+                "venue": "Neurocomputing, page 127444, 2024.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Attention-based residual autoencoder for video anomaly detection.",
+                "author": "V.-T. Le and Y.-G. Kim.",
+                "venue": "Applied Intelligence, 53(3):3240–3254, 2023.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Unsupervised video object segmentation via prototype memory network.",
+                "author": "M. Lee, S. Cho, S. Lee, C. Park, and S. Lee.",
+                "venue": "In Proceedings of the IEEE/CVF Winter Conference on Applications\nof Computer Vision, pages 5924–5934, 2023.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Multi-branch gan-based abnormal events detection via context learning\nin surveillance videos.",
+                "author": "D. Li, X. Nie, R. Gong, X. Lin, and H. Yu.",
+                "venue": "IEEE Transactions on Circuits and Systems for Video Technology,\n2023.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "C 2 net: content-dependent and-independent cross-attention network\nfor anomaly detection in videos.",
+                "author": "J. Liang, Y. Xiao, J. T. Zhou, F. Yang, T. Li, and Z. Fang.",
+                "venue": "Applied Intelligence, 54(2):1980–1996, 2024.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Future frame prediction for anomaly detection–a new baseline.",
+                "author": "W. Liu, W. Luo, D. Lian, and S. Gao.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and\npattern recognition, pages 6536–6545, 2018.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Msn-net: Multi-scale normality network for video anomaly detection.",
+                "author": "Y. Liu, D. Li, W. Zhu, D. Yang, J. Liu, and L. Song.",
+                "venue": "In ICASSP 2023-2023 IEEE International Conference on Acoustics,\nSpeech and Signal Processing (ICASSP), pages 1–5. IEEE, 2023.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Generalized video anomaly event detection: Systematic taxonomy and\ncomparison of deep models.",
+                "author": "Y. Liu, D. Yang, Y. Wang, J. Liu, J. Liu, A. Boukerche, P. Sun, and L. Song.",
+                "venue": "ACM Computing Surveys, 2023.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "A hybrid video anomaly detection framework via memory-augmented flow\nreconstruction and flow-guided frame prediction.",
+                "author": "Z. Liu, Y. Nie, C. Long, Q. Zhang, and G. Li.",
+                "venue": "In Proceedings of the IEEE/CVF international conference on\ncomputer vision, pages 13588–13597, 2021.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Abnormal event detection at 150 fps in matlab.",
+                "author": "C. Lu, J. Shi, and J. Jia.",
+                "venue": "In Proceedings of the IEEE international conference on computer\nvision, pages 2720–2727, 2013.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Few-shot scene-adaptive anomaly detection.",
+                "author": "Y. Lu, F. Yu, M. K. K. Reddy, and Y. Wang.",
+                "venue": "In Computer Vision–ECCV 2020: 16th European Conference,\nGlasgow, UK, August 23–28, 2020, Proceedings, Part V 16, pages 125–141.\nSpringer, 2020.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "A revisit of sparse coding based anomaly detection in stacked rnn\nframework.",
+                "author": "W. Luo, W. Liu, and S. Gao.",
+                "venue": "In Proceedings of the IEEE international conference on computer\nvision, pages 341–349, 2017.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Learning normal dynamics in videos with meta prototype network.",
+                "author": "H. Lv, C. Chen, Z. Cui, C. Xu, Y. Li, and J. Yang.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and\npattern recognition, pages 15425–15434, 2021.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Learning regularity in skeleton trajectories for anomaly detection in\nvideos.",
+                "author": "R. Morais, V. Le, T. Tran, B. Saha, M. Mansour, and S. Venkatesh.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and\npattern recognition, pages 11996–12004, 2019.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Deep learning for anomaly detection: A review.",
+                "author": "G. Pang, C. Shen, L. Cao, and A. V. D. Hengel.",
+                "venue": "ACM Computing Surveys, 54(2):1–38, 2021.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Self-trained deep ordinal regression for end-to-end video anomaly\ndetection.",
+                "author": "G. Pang, C. Yan, C. Shen, A. v. d. Hengel, and X. Bai.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and\npattern recognition, pages 12173–12182, 2020.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Learning memory-guided normality for anomaly detection.",
+                "author": "H. Park, J. Noh, and B. Ham.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and\npattern recognition, pages 14372–14381, 2020.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "U-net: Convolutional networks for biomedical image segmentation.",
+                "author": "O. Ronneberger, P. Fischer, and T. Brox.",
+                "venue": "In Medical Image Computing and Computer-Assisted\nIntervention–MICCAI 2015: 18th International Conference, Munich, Germany,\nOctober 5-9, 2015, Proceedings, Part III 18, pages 234–241. Springer, 2015.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Real-time anomaly detection and localization in crowded scenes.",
+                "author": "M. Sabokrou, M. Fathy, M. Hoseini, and R. Klette.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and\npattern recognition workshops, pages 56–62, 2015.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Video anomaly detection via sequentially learning multiple pretext\ntasks.",
+                "author": "C. Shi, C. Sun, Y. Wu, and Y. Jia.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on\nComputer Vision, pages 10330–10340, 2023.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Attention-guided generator with dual discriminator gan for real-time\nvideo anomaly detection.",
+                "author": "R. Singh, A. Sethi, K. Saini, S. Saurav, A. Tiwari, and S. Singh.",
+                "venue": "Engineering Applications of Artificial Intelligence,\n131:107830, 2024.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Residual attention network for image classification.",
+                "author": "F. Wang, M. Jiang, C. Qian, S. Yang, C. Li, H. Zhang, X. Wang, and X. Tang.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and\npattern recognition, pages 3156–3164, 2017.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Memory-augmented appearance-motion network for video anomaly\ndetection.",
+                "author": "L. Wang, J. Tian, S. Zhou, H. Shi, and G. Hua.",
+                "venue": "Pattern Recognition, 138:109335, 2023.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Robust unsupervised video anomaly detection by multipath frame\nprediction.",
+                "author": "X. Wang, Z. Che, B. Jiang, N. Xiao, K. Yang, J. Tang, J. Ye, J. Wang, and\nQ. Qi.",
+                "venue": "IEEE transactions on neural networks and learning systems,\n33(6):2301–2312, 2021.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Video anomaly detection based on spatio-temporal relationships among\nobjects.",
+                "author": "Y. Wang, T. Liu, J. Zhou, and J. Guan.",
+                "venue": "Neurocomputing, 532:141–151, 2023.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Few-shot fast-adaptive anomaly detection.",
+                "author": "Z. Wang, Y. Zhou, R. Wang, T.-Y. Lin, A. Shah, and S. N. Lim.",
+                "venue": "Advances in Neural Information Processing Systems,\n35:4957–4970, 2022.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Visual anomaly detection via partition memory bank module and error\nestimation.",
+                "author": "P. Xing and Z. Li.",
+                "venue": "IEEE Transactions on Circuits and Systems for Video Technology,\n2023.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Video event restoration based on keyframes for video anomaly\ndetection.",
+                "author": "Z. Yang, J. Liu, Z. Wu, P. Wu, and X. Liu.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and\nPattern Recognition, pages 14592–14601, 2023.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Dynamic local aggregation network with adaptive clusterer for anomaly\ndetection.",
+                "author": "Z. Yang, P. Wu, J. Liu, and X. Liu.",
+                "venue": "In European Conference on Computer Vision, pages 404–421.\nSpringer, 2022.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Deep anomaly discovery from unlabeled videos via normality advantage\nand self-paced refinement.",
+                "author": "G. Yu, S. Wang, Z. Cai, X. Liu, C. Xu, and C. Wu.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on computer vision and\npattern recognition, pages 13987–13998, 2022.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Cloze test helps: Effective video anomaly detection via learning to\ncomplete video events.",
+                "author": "G. Yu, S. Wang, Z. Cai, E. Zhu, C. Xu, J. Yin, and M. Kloft.",
+                "venue": "In Proceedings of the 28th ACM International Conference on\nMultimedia, pages 583–591, 2020.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Adding conditional control to text-to-image diffusion models.",
+                "author": "L. Zhang, A. Rao, and M. Agrawala.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on\nComputer Vision, pages 3836–3847, 2023.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Cognition guided video anomaly detection framework for surveillance\nservices.",
+                "author": "M. Zhang, J. Wang, Q. Qi, Z. Zhuang, H. Sun, and J. Liao.",
+                "venue": "IEEE Transactions on Services Computing, 2024.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Hybrid attention and motion constraint for anomaly detection in\ncrowded scenes.",
+                "author": "X. Zhang, J. Fang, B. Yang, S. Chen, and B. Li.",
+                "venue": "IEEE Transactions on Circuits and Systems for Video Technology,\n2022.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Detecting abnormality with separated foreground and background:\nMutual generative adversarial networks for video abnormal event detection.",
+                "author": "Z. Zhang, S.-h. Zhong, A. Fares, and Y. Liu.",
+                "venue": "Computer Vision and Image Understanding, 219:103416, 2022.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Bidirectional spatio-temporal feature learning with multiscale\nevaluation for video anomaly detection.",
+                "author": "Y. Zhong, X. Chen, Y. Hu, P. Tang, and F. Ren.",
+                "venue": "IEEE Transactions on Circuits and Systems for Video Technology,\n32(12):8285–8296, 2022.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "A cascade reconstruction model with generalization ability evaluation\nfor anomaly detection in videos.",
+                "author": "Y. Zhong, X. Chen, J. Jiang, and F. Ren.",
+                "venue": "Pattern Recognition, 122:108336, 2022.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Cross-illumination video anomaly detection benchmark.",
+                "author": "D. Zhu, R. Hu, S. Song, X. Guo, X. Li, and Z. Wang.",
+                "venue": "In Proceedings of the 31st ACM International Conference on\nMultimedia, pages 2516–2525, 2023.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.17608v1",
+    "Chart": [
+        "6",
+        "9",
+        "10",
+        "11"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Video surveillance devices are extensively employed in transportation and industry, undeniably augmenting the burden of manual detection, and potentially leading to overlooked anomalies.",
+                "Hence, video anomaly detection (VAD) has been introduced as a crucial technology into intelligent surveillance systems.",
+                "With surging surveillance videos, labeling samples becomes particularly tedious [44 ].",
+                "Fully-unsupervised anomaly detection methods [44 , 30 ] remain in their infancy, and their performances depend on the imbalance of samples in the dataset and the differences between the normal and anomaly [22 ].",
+                "Therefore, one-class classification (OCC) unsupervised111To avoid ambiguity, in this work, we define OCC fall in the category of unsupervised.",
+                "methods have been considered as the predominant method for solving VAD problems [29 ].",
+                "Most OCC methods fall into two categories: prediction-based and reconstruction-based: (1) prediction-based methods [20 ] predict future frame by inputting multiple frames, and identify anomalies by measuring the deviations between the predicted and the real frame.",
+                "(2) reconstruction-based methods [8 ] identify anomalies by reconstructing the inputs and measuring the reconstruction errors.",
+                "OCC primarily uses generative models as benchmarks, such as autoencoder (AE) [21 ] or generative adversarial network (GAN) [18 ].",
+                "These methods can be further categorized into single-stream [21 , 48 , 4 ] or dual-stream [37 , 50 , 6 ] codec architectures.",
+                "Besides decoupling appearance features, motion features are used as auxiliary information in most dual-stream networks.",
+                "Among them, the optical flow-based methods have achieved outstanding performance.",
+                "However, the shortcoming of optical flow is its high computational complexity [14 ], which limits the detection efficiency.",
+                "Furthermore, the memory modules [8 , 31 ] have been adopted as a normality discrimination way.",
+                "Existing OCCs have mainly been modeling the entire raw image and completing anomaly detection by decoupling various normal samples [31 ].",
+                "These methods work well for handling anomalies with significant deviations, but face challenges when the boundaries between the normal and anomaly are ambiguous.",
+                "Furthermore, these methods have limited performance in cross-domain VAD problems.",
+                "Therefore, the existing methods have two main shortcomings: (1) Existing methods aim to enhance model sensitivity to anomalies by reconstructing the entire video frame and introducing various operations, such as the attention mechanism [48 , 16 , 39 , 15 , 35 ], multi-scale feature extraction [21 , 50 ], and memory module [8 , 21 , 31 , 3 ].",
+                "These methods are inevitably influenced by the negative impact of complex and redundant background information.",
+                "(2) Most previous methods do not consider the cross-domain VAD problem and can only achieve good performance in the source domain.",
+                "Few-shot methods [25 , 27 , 40 , 12 , 47 ], meanwhile, must undergo laborious target domain fine-tuning to achieve the adaptation.",
+                "Moreover, the memory module-based methods record the background information of the source domain and further hinder cross-domain adaptation.",
+                "To this end, the motivation of our work is to focus on motion features that may contain anomalies.",
+                "We achieve this by using memory items to record motion features while ignoring the detrimental effect of the background.",
+                "Figure 1 illustrates different memory modules in VAD.",
+                "Focusing on clean motion features means that the proposed memory module can be independent from the background, and can distinguish between normal and abnormal motion.",
+                "Moreover, from the visualization results of most VADs, it can be observed that the anomalies are presented as blurred, so we consider the VAD process as adding blur only to the anomalies, and thus we transform the VAD into an inverse process of the above process, i.e., we complete the deblurring process for the blurred normal features, and the anomaly features continue to retain the blurred features.",
+                "Therefore, we design a skip connection with multi-scale residual channel attention (MRCA) to utilize appearance images with Gaussian blur as the pseudo-anomaly.",
+                "In the training phase, the MRCA ensures the model removes the blur from normal samples.",
+                "In the testing phase, the blurred real anomaly is ignored by the attention.",
+                "Finally, our work achieves efficient anomaly detection and addresses the cross-domain VAD.",
+                "Our contributions are summarized below: We transform VAD from a fixed decoupling method of learning normal images into the process of eliminating Gaussian blur pseudo-anomaly, enhancing the robustness of the model to anomaly detection.",
+                "We focus on motion features in videos and propose a motion-guided memory module.",
+                "The normal motion distribution is learned in the training phase, and motion memory items are used to retrieve motion features from appearance information in the testing phase.",
+                "Extensive experiments on the three benchmark datasets show that our method has advantages against state-of-the-art methods.",
+                "Importantly, the cross-dataset validations demonstrate the scene generalizability of the proposed method."
+            ],
+            "2.3": [
+                "Memory modules are widely used in video prediction [10 ], video segmentation [17 ], industrial anomaly detection [41 ], and VAD [37 ].",
+                "Most VADs have completed normality judgment by designing various memory modules [37 , 8 , 31 , 3 ], and part of the work focuses on how to achieve the cooperation and collaboration of multiple memory modules [23 , 21 ] to achieve the discrimination of different dimensional features.",
+                "For instance, MemAE [8 ] is the memory module with Hard Shrinkage, which alleviates the possibility that a few anomalies may remain in the memory items.",
+                "MNAD [31 ] is the memory module that includes two modes Read and Update.",
+                "Especially in the test phase, weighted conventional scores are used to prevent memory items from recording abnormal information.",
+                "Liu et al.",
+                "[23 ] explored three forms of multi-memory module cooperation, and finally inserted memory modules to complete optical flow reconstruction when decoding different features.",
+                "Unlike the work [23 ], MSN-net [21 ] implemented the anomaly detection of multi-scale features by using three individual memory modules during skip connections.",
+                "Most modules belong to Left in Figure 1 , which aims to reconstruct entire appearance features through stored memory items.",
+                "However, if the memory item is too small, it will easily lose its normal distribution, and if it is too large, it will help the anomaly to be reverted.",
+                "And [23 ] belongs to Middle in Figure 1 .",
+                "Its purpose is to reconstruct the optical flow features, as a condition to assist conditional variational autoencoder in making final predictions."
+            ]
+        },
+        "2": {
+            "3": [
+                "According to the above descriptions, how to avoid undesired anomaly generalization in target domains and simultaneously cope with cross-domain validation has significant gaps.",
+                "Therefore, we introduce a novel VAD method based on the Gaussian blur pseudo-anomaly and motion-guided memory module.",
+                "Figure 2 shows the framework of our proposed method.",
+                "Different from previous work, the proposed method needs extra auxiliary motion images in the training phase and no longer needs them in the testing phase, which guarantees fast inference speed without complex computation.",
+                "The basic structure of this work is presented in Section 3.1 , including how to construct the dual-stream AE, the attention mechanism, and the feature fusion module, as well as the application of zero-convolution to the motion encoder.",
+                "Section 3.2 describes applying the motion-guided memory module to the training and testing phase, respectively.",
+                "We elaborate on the loss functions in training and describe the details of anomaly detection during testing in Section 3.3 ."
+            ]
+        },
+        "3": {
+            "3.1.2": [
+                "Attention mechanism is widely used in many vision tasks, and attention with residual units can further enhance the performance of tasks [36 ].",
+                "Meanwhile, to avoid copying abnormal features in skip connections, we propose the skip connection with MRCA to help the model focus on normal pseudo-anomaly and ignore the blurred real anomaly.",
+                "Figure 3 shows MRCA, it taking feature maps as input.",
+                "Firstly, the shallow intermediate feature map is obtained through two different two-dimensional (2D) convolutions.",
+                "Secondly, we use element-wise multiplication between and the channel attention map to obtain .",
+                "Finally, the upper and lower attention maps are added with to obtain the final refined output .",
+                "The overall MRCA can be as follows: The shallow features and can be expressed as: where is the ReLU activation function, and are 2D convolutions with different filter sizes.",
+                "The filter sizes of and for different dimensions and datasets are described in Section 4.1 .",
+                "We use the global average-pooling to obtain the attention feature map of : where the Sigmoid activation function, and are 2D convolutions kernels whose size is , and is the global average-pooling operation."
+            ]
+        },
+        "4": {
+            "3.2": [
+                "The new motion-guided memory module, as shown in Figure 4 , aims to record normal motion distribution from clean motion feature representation so that it extracts normal motion features from appearance information during the test phase, excluding possible abnormal motion.",
+                "First, during the training phase, the motion feature map obtained from the motion encoder is expanded along the channel dimension into motion query maps and input into the motion memory pool.",
+                "The motion memory pool is a 2D matrix , where represents the number of memory items, and is the dimension of each memory item .",
+                "Then, records the normal motion feature.",
+                "Finally, calculate the similarity between and : Then we execute the Softmax function for each to calculate the weight as follows: The final reconstructed motion features are obtained by retrieving the most similar memory item to in the memory module: In the testing phase, we input the appearance query map composed of the appearance feature map , and reconstruct the normal motion in the appearance features through .",
+                "Specifically, using Eq.",
+                "(7 ) and Eq.",
+                "(8 ) to calculate the cosine similarity between and , then we obtain the new appearance weight , and finally obtain the appearance features without background from .",
+                "This process can be formulated as: We extract two different motion images by basic foreground extraction and FlowNet2.0 [14 ] to design different models for independent experiments.",
+                "Foreground extraction is subtracting the grayscale frames from the grayscale background frame by frame to obtain the foreground motion images with 3 channels.",
+                "For the single-scene UCSD Ped2 [33 ] and CUHK Avenue [24 ] datasets, this method subtracts the global average background, and for the multi-scene ShanghaiTech [26 ] dataset, it subtracts the average background of the relevant scene.",
+                "FlowNet2.0 [14 ] extracts flow motion images between frames, so the zero convolution of the flow motion encoder needs to be changed to 6 channels.",
+                "Figure 5 shows the blurred appearance and two motion images."
+            ]
+        },
+        "5": {
+            "3.2": [
+                "The new motion-guided memory module, as shown in Figure 4 , aims to record normal motion distribution from clean motion feature representation so that it extracts normal motion features from appearance information during the test phase, excluding possible abnormal motion.",
+                "First, during the training phase, the motion feature map obtained from the motion encoder is expanded along the channel dimension into motion query maps and input into the motion memory pool.",
+                "The motion memory pool is a 2D matrix , where represents the number of memory items, and is the dimension of each memory item .",
+                "Then, records the normal motion feature.",
+                "Finally, calculate the similarity between and : Then we execute the Softmax function for each to calculate the weight as follows: The final reconstructed motion features are obtained by retrieving the most similar memory item to in the memory module: In the testing phase, we input the appearance query map composed of the appearance feature map , and reconstruct the normal motion in the appearance features through .",
+                "Specifically, using Eq.",
+                "(7 ) and Eq.",
+                "(8 ) to calculate the cosine similarity between and , then we obtain the new appearance weight , and finally obtain the appearance features without background from .",
+                "This process can be formulated as: We extract two different motion images by basic foreground extraction and FlowNet2.0 [14 ] to design different models for independent experiments.",
+                "Foreground extraction is subtracting the grayscale frames from the grayscale background frame by frame to obtain the foreground motion images with 3 channels.",
+                "For the single-scene UCSD Ped2 [33 ] and CUHK Avenue [24 ] datasets, this method subtracts the global average background, and for the multi-scene ShanghaiTech [26 ] dataset, it subtracts the average background of the relevant scene.",
+                "FlowNet2.0 [14 ] extracts flow motion images between frames, so the zero convolution of the flow motion encoder needs to be changed to 6 channels.",
+                "Figure 5 shows the blurred appearance and two motion images."
+            ],
+            "4.2": [
+                "In this section, we compare 19 reconstruction-based (Recon.)",
+                "[31 , 8 , 2 , 37 , 35 , 15 ] and prediction-based (Pred.)",
+                "[31 , 20 , 18 , 21 , 39 , 50 , 45 , 5 , 42 , 43 , 3 , 19 , 11 ] methods, and conduct a frame-level AUC quantitative comparison to prove the effectiveness of the proposed method, which includes two models: foreground-based model (fore-based) and optical flow-based model (flow-based).",
+                "The quantitative results are reported in Table 2 , and we show the yielded frame-level ROC curves on different datasets in Figure 6 .",
+                "Quantitative Results.",
+                "As shown in Table 2 , our method achieves the best performance on Ped2 and SHT, with AUC reaching at 99.0% and 75.6% respectively.",
+                "Compared with memory modules such as MemAE [8 ] and MNAD [31 ], the proposed new memory module better identifies abnormal motion features by focusing on motion features.",
+                "Conversely, unsatisfying performance for Avenue is caused by the failure to extract clean motion features.",
+                "This is because the background of Avenue is complex, and we adopt the simplest foreground extraction for efficiency.",
+                "We have tried to binarize the foreground image using thresholding, similar to paper [49 ], but AUC is sensitive to thresholding.",
+                "As shown in Figure 5 , there is severe background noise in the foreground of Avenue, but less noise in the optical flow.",
+                "If the computation time is flexible, we can refer to the work [38 ], which utilizes VGG16 to reduce the noise, it can generate less noisy foreground images.",
+                "The intermediate output features (the second ReLU layer output) of VGG carry a lot of semantic information while filtering out noise.",
+                "As the output contains redundant channel information, in our model, we thus select the output feature with channel as the final denoised foreground images.",
+                "Eventually, the Avenue is improved by 4.0% with the cleaner motion information, which again prove the effectiveness of our method.",
+                "However, the fact that the training efficiency of the fore-based model without VGG is much greater than that of the flow-based model.",
+                "Despite the fact that it can be observed from the results of [37 , 45 ] that excellent flow motion features can assist the models in improving the upper-limit, but this comes with an additional computational cost.",
+                "In contrast, motion images are only used in the training phase of our model, and the testing phase includes only blurred appearance images as input.",
+                "For example, in Ped2, the model parameters and inference speed (FPS) in the testing phase are 21.98M and 68.5, respectively.",
+                "Therefore, our model not only improves the detection performance but also ensures the testing efficiency.",
+                "Furthermore, it is noted that A2D-GAN [35 ] and MAAM-Net [37 ] methods achieve good AUC for Avenue.",
+                "The reasons are: (1) both methods use two weighted anomaly scores for the final result, which are more effective than a single frame score when facing complex environments.",
+                "However, finding a universal weighting strategy is challenging; (2) A2D-GAN includes both image and noise discriminators, with the noise discriminator enhancing robustness but increasing training difficulty; (3) MAAM-Net employs two tasks, frame reconstruction and optical flow prediction, which improves anomaly sensitivity to subtle errors based on local patches.",
+                "However, since patches are based on the average size of the person and there is significant variance in person size in SHT, AUC suffers.",
+                "Qualitative Results.",
+                "To demonstrate the visual detection effect of the proposed method, we visualize representative video frames in Figure 7 .",
+                "Several phenomena can be intuitively observed through Figure 7 : (1) With color images, the predicted frame of the fore-based model is the grayscale image, while the flow-based model remains in color.",
+                "This is because we have extracted the foreground motion features from grayscale images, and grayscale features can influence the model’s perception of color.",
+                "This situation also occurs in [51 ] due to the black mask patch pseudo-anomaly.",
+                "(2) The abnormal samples in predicted frames have obvious blur.",
+                "In contrast, our model removes the blur features from the normal samples, because attention can focus only on the normal samples.",
+                "(3) We visualize the same video frames on Avenue and observe that the fore-based model preserves appearance errors against anomalies in addition to producing color errors against anomalies, which is also observed in low-saturation color video images in the SHT.",
+                "Furthermore, to illustrate the special attention to the motion features of our method, we visualize and compare the motion details in the anomaly with two memory module methods, MNAD (Pred.)",
+                "[31 ] and MAAM-Net (Recon.)",
+                "[37 ].",
+                "Figure 8 illustrates the five states in the consecutive frames, including the frame edge (Edge), foreground overlap (Overlap), bright background (Bright), normal and abnormal border (Border), and anomaly covered (Cover).",
+                "By Figure 8 , it can be noted: (1) The proposed method predicts anomaly in five states and has the most pronounced errors compared to the other methods.",
+                "In Border, the weak errors in the normal sample are represented in the object contour, which is also observed in most VAD methods.",
+                "(2) In the Edge and Bright, MNAD performs poorly due to delayed updates of memory items to affect detection.",
+                "(3) In Overlap and Cover, our memory module focuses on the normal motion, thus maximally ignoring the recovery from anomalous motion, and other methods are not able to efficiently distinguish these two states.",
+                "(4) In the Border and the Cover, MAAM-Net can be found that it cannot separate normal from abnormal, and produce significant errors.",
+                "The sum square errors are used to measure the quality of the generated anomaly, the higher indicates that the anomaly is recognized more obviously.",
+                "For Border, the error result only calculates the anomaly part.",
+                "The normal error in Cover cannot be avoided, so MAAM-Net should be lower than 14.7."
+            ]
+        },
+        "6": {
+            "4.2": [
+                "In this section, we compare 19 reconstruction-based (Recon.)",
+                "[31 , 8 , 2 , 37 , 35 , 15 ] and prediction-based (Pred.)",
+                "[31 , 20 , 18 , 21 , 39 , 50 , 45 , 5 , 42 , 43 , 3 , 19 , 11 ] methods, and conduct a frame-level AUC quantitative comparison to prove the effectiveness of the proposed method, which includes two models: foreground-based model (fore-based) and optical flow-based model (flow-based).",
+                "The quantitative results are reported in Table 2 , and we show the yielded frame-level ROC curves on different datasets in Figure 6 .",
+                "Quantitative Results.",
+                "As shown in Table 2 , our method achieves the best performance on Ped2 and SHT, with AUC reaching at 99.0% and 75.6% respectively.",
+                "Compared with memory modules such as MemAE [8 ] and MNAD [31 ], the proposed new memory module better identifies abnormal motion features by focusing on motion features.",
+                "Conversely, unsatisfying performance for Avenue is caused by the failure to extract clean motion features.",
+                "This is because the background of Avenue is complex, and we adopt the simplest foreground extraction for efficiency.",
+                "We have tried to binarize the foreground image using thresholding, similar to paper [49 ], but AUC is sensitive to thresholding.",
+                "As shown in Figure 5 , there is severe background noise in the foreground of Avenue, but less noise in the optical flow.",
+                "If the computation time is flexible, we can refer to the work [38 ], which utilizes VGG16 to reduce the noise, it can generate less noisy foreground images.",
+                "The intermediate output features (the second ReLU layer output) of VGG carry a lot of semantic information while filtering out noise.",
+                "As the output contains redundant channel information, in our model, we thus select the output feature with channel as the final denoised foreground images.",
+                "Eventually, the Avenue is improved by 4.0% with the cleaner motion information, which again prove the effectiveness of our method.",
+                "However, the fact that the training efficiency of the fore-based model without VGG is much greater than that of the flow-based model.",
+                "Despite the fact that it can be observed from the results of [37 , 45 ] that excellent flow motion features can assist the models in improving the upper-limit, but this comes with an additional computational cost.",
+                "In contrast, motion images are only used in the training phase of our model, and the testing phase includes only blurred appearance images as input.",
+                "For example, in Ped2, the model parameters and inference speed (FPS) in the testing phase are 21.98M and 68.5, respectively.",
+                "Therefore, our model not only improves the detection performance but also ensures the testing efficiency.",
+                "Furthermore, it is noted that A2D-GAN [35 ] and MAAM-Net [37 ] methods achieve good AUC for Avenue.",
+                "The reasons are: (1) both methods use two weighted anomaly scores for the final result, which are more effective than a single frame score when facing complex environments.",
+                "However, finding a universal weighting strategy is challenging; (2) A2D-GAN includes both image and noise discriminators, with the noise discriminator enhancing robustness but increasing training difficulty; (3) MAAM-Net employs two tasks, frame reconstruction and optical flow prediction, which improves anomaly sensitivity to subtle errors based on local patches.",
+                "However, since patches are based on the average size of the person and there is significant variance in person size in SHT, AUC suffers.",
+                "Qualitative Results.",
+                "To demonstrate the visual detection effect of the proposed method, we visualize representative video frames in Figure 7 .",
+                "Several phenomena can be intuitively observed through Figure 7 : (1) With color images, the predicted frame of the fore-based model is the grayscale image, while the flow-based model remains in color.",
+                "This is because we have extracted the foreground motion features from grayscale images, and grayscale features can influence the model’s perception of color.",
+                "This situation also occurs in [51 ] due to the black mask patch pseudo-anomaly.",
+                "(2) The abnormal samples in predicted frames have obvious blur.",
+                "In contrast, our model removes the blur features from the normal samples, because attention can focus only on the normal samples.",
+                "(3) We visualize the same video frames on Avenue and observe that the fore-based model preserves appearance errors against anomalies in addition to producing color errors against anomalies, which is also observed in low-saturation color video images in the SHT.",
+                "Furthermore, to illustrate the special attention to the motion features of our method, we visualize and compare the motion details in the anomaly with two memory module methods, MNAD (Pred.)",
+                "[31 ] and MAAM-Net (Recon.)",
+                "[37 ].",
+                "Figure 8 illustrates the five states in the consecutive frames, including the frame edge (Edge), foreground overlap (Overlap), bright background (Bright), normal and abnormal border (Border), and anomaly covered (Cover).",
+                "By Figure 8 , it can be noted: (1) The proposed method predicts anomaly in five states and has the most pronounced errors compared to the other methods.",
+                "In Border, the weak errors in the normal sample are represented in the object contour, which is also observed in most VAD methods.",
+                "(2) In the Edge and Bright, MNAD performs poorly due to delayed updates of memory items to affect detection.",
+                "(3) In Overlap and Cover, our memory module focuses on the normal motion, thus maximally ignoring the recovery from anomalous motion, and other methods are not able to efficiently distinguish these two states.",
+                "(4) In the Border and the Cover, MAAM-Net can be found that it cannot separate normal from abnormal, and produce significant errors.",
+                "The sum square errors are used to measure the quality of the generated anomaly, the higher indicates that the anomaly is recognized more obviously.",
+                "For Border, the error result only calculates the anomaly part.",
+                "The normal error in Cover cannot be avoided, so MAAM-Net should be lower than 14.7."
+            ]
+        },
+        "7": {
+            "4.2": [
+                "In this section, we compare 19 reconstruction-based (Recon.)",
+                "[31 , 8 , 2 , 37 , 35 , 15 ] and prediction-based (Pred.)",
+                "[31 , 20 , 18 , 21 , 39 , 50 , 45 , 5 , 42 , 43 , 3 , 19 , 11 ] methods, and conduct a frame-level AUC quantitative comparison to prove the effectiveness of the proposed method, which includes two models: foreground-based model (fore-based) and optical flow-based model (flow-based).",
+                "The quantitative results are reported in Table 2 , and we show the yielded frame-level ROC curves on different datasets in Figure 6 .",
+                "Quantitative Results.",
+                "As shown in Table 2 , our method achieves the best performance on Ped2 and SHT, with AUC reaching at 99.0% and 75.6% respectively.",
+                "Compared with memory modules such as MemAE [8 ] and MNAD [31 ], the proposed new memory module better identifies abnormal motion features by focusing on motion features.",
+                "Conversely, unsatisfying performance for Avenue is caused by the failure to extract clean motion features.",
+                "This is because the background of Avenue is complex, and we adopt the simplest foreground extraction for efficiency.",
+                "We have tried to binarize the foreground image using thresholding, similar to paper [49 ], but AUC is sensitive to thresholding.",
+                "As shown in Figure 5 , there is severe background noise in the foreground of Avenue, but less noise in the optical flow.",
+                "If the computation time is flexible, we can refer to the work [38 ], which utilizes VGG16 to reduce the noise, it can generate less noisy foreground images.",
+                "The intermediate output features (the second ReLU layer output) of VGG carry a lot of semantic information while filtering out noise.",
+                "As the output contains redundant channel information, in our model, we thus select the output feature with channel as the final denoised foreground images.",
+                "Eventually, the Avenue is improved by 4.0% with the cleaner motion information, which again prove the effectiveness of our method.",
+                "However, the fact that the training efficiency of the fore-based model without VGG is much greater than that of the flow-based model.",
+                "Despite the fact that it can be observed from the results of [37 , 45 ] that excellent flow motion features can assist the models in improving the upper-limit, but this comes with an additional computational cost.",
+                "In contrast, motion images are only used in the training phase of our model, and the testing phase includes only blurred appearance images as input.",
+                "For example, in Ped2, the model parameters and inference speed (FPS) in the testing phase are 21.98M and 68.5, respectively.",
+                "Therefore, our model not only improves the detection performance but also ensures the testing efficiency.",
+                "Furthermore, it is noted that A2D-GAN [35 ] and MAAM-Net [37 ] methods achieve good AUC for Avenue.",
+                "The reasons are: (1) both methods use two weighted anomaly scores for the final result, which are more effective than a single frame score when facing complex environments.",
+                "However, finding a universal weighting strategy is challenging; (2) A2D-GAN includes both image and noise discriminators, with the noise discriminator enhancing robustness but increasing training difficulty; (3) MAAM-Net employs two tasks, frame reconstruction and optical flow prediction, which improves anomaly sensitivity to subtle errors based on local patches.",
+                "However, since patches are based on the average size of the person and there is significant variance in person size in SHT, AUC suffers.",
+                "Qualitative Results.",
+                "To demonstrate the visual detection effect of the proposed method, we visualize representative video frames in Figure 7 .",
+                "Several phenomena can be intuitively observed through Figure 7 : (1) With color images, the predicted frame of the fore-based model is the grayscale image, while the flow-based model remains in color.",
+                "This is because we have extracted the foreground motion features from grayscale images, and grayscale features can influence the model’s perception of color.",
+                "This situation also occurs in [51 ] due to the black mask patch pseudo-anomaly.",
+                "(2) The abnormal samples in predicted frames have obvious blur.",
+                "In contrast, our model removes the blur features from the normal samples, because attention can focus only on the normal samples.",
+                "(3) We visualize the same video frames on Avenue and observe that the fore-based model preserves appearance errors against anomalies in addition to producing color errors against anomalies, which is also observed in low-saturation color video images in the SHT.",
+                "Furthermore, to illustrate the special attention to the motion features of our method, we visualize and compare the motion details in the anomaly with two memory module methods, MNAD (Pred.)",
+                "[31 ] and MAAM-Net (Recon.)",
+                "[37 ].",
+                "Figure 8 illustrates the five states in the consecutive frames, including the frame edge (Edge), foreground overlap (Overlap), bright background (Bright), normal and abnormal border (Border), and anomaly covered (Cover).",
+                "By Figure 8 , it can be noted: (1) The proposed method predicts anomaly in five states and has the most pronounced errors compared to the other methods.",
+                "In Border, the weak errors in the normal sample are represented in the object contour, which is also observed in most VAD methods.",
+                "(2) In the Edge and Bright, MNAD performs poorly due to delayed updates of memory items to affect detection.",
+                "(3) In Overlap and Cover, our memory module focuses on the normal motion, thus maximally ignoring the recovery from anomalous motion, and other methods are not able to efficiently distinguish these two states.",
+                "(4) In the Border and the Cover, MAAM-Net can be found that it cannot separate normal from abnormal, and produce significant errors.",
+                "The sum square errors are used to measure the quality of the generated anomaly, the higher indicates that the anomaly is recognized more obviously.",
+                "For Border, the error result only calculates the anomaly part.",
+                "The normal error in Cover cannot be avoided, so MAAM-Net should be lower than 14.7."
+            ]
+        },
+        "8": {
+            "4.2": [
+                "In this section, we compare 19 reconstruction-based (Recon.)",
+                "[31 , 8 , 2 , 37 , 35 , 15 ] and prediction-based (Pred.)",
+                "[31 , 20 , 18 , 21 , 39 , 50 , 45 , 5 , 42 , 43 , 3 , 19 , 11 ] methods, and conduct a frame-level AUC quantitative comparison to prove the effectiveness of the proposed method, which includes two models: foreground-based model (fore-based) and optical flow-based model (flow-based).",
+                "The quantitative results are reported in Table 2 , and we show the yielded frame-level ROC curves on different datasets in Figure 6 .",
+                "Quantitative Results.",
+                "As shown in Table 2 , our method achieves the best performance on Ped2 and SHT, with AUC reaching at 99.0% and 75.6% respectively.",
+                "Compared with memory modules such as MemAE [8 ] and MNAD [31 ], the proposed new memory module better identifies abnormal motion features by focusing on motion features.",
+                "Conversely, unsatisfying performance for Avenue is caused by the failure to extract clean motion features.",
+                "This is because the background of Avenue is complex, and we adopt the simplest foreground extraction for efficiency.",
+                "We have tried to binarize the foreground image using thresholding, similar to paper [49 ], but AUC is sensitive to thresholding.",
+                "As shown in Figure 5 , there is severe background noise in the foreground of Avenue, but less noise in the optical flow.",
+                "If the computation time is flexible, we can refer to the work [38 ], which utilizes VGG16 to reduce the noise, it can generate less noisy foreground images.",
+                "The intermediate output features (the second ReLU layer output) of VGG carry a lot of semantic information while filtering out noise.",
+                "As the output contains redundant channel information, in our model, we thus select the output feature with channel as the final denoised foreground images.",
+                "Eventually, the Avenue is improved by 4.0% with the cleaner motion information, which again prove the effectiveness of our method.",
+                "However, the fact that the training efficiency of the fore-based model without VGG is much greater than that of the flow-based model.",
+                "Despite the fact that it can be observed from the results of [37 , 45 ] that excellent flow motion features can assist the models in improving the upper-limit, but this comes with an additional computational cost.",
+                "In contrast, motion images are only used in the training phase of our model, and the testing phase includes only blurred appearance images as input.",
+                "For example, in Ped2, the model parameters and inference speed (FPS) in the testing phase are 21.98M and 68.5, respectively.",
+                "Therefore, our model not only improves the detection performance but also ensures the testing efficiency.",
+                "Furthermore, it is noted that A2D-GAN [35 ] and MAAM-Net [37 ] methods achieve good AUC for Avenue.",
+                "The reasons are: (1) both methods use two weighted anomaly scores for the final result, which are more effective than a single frame score when facing complex environments.",
+                "However, finding a universal weighting strategy is challenging; (2) A2D-GAN includes both image and noise discriminators, with the noise discriminator enhancing robustness but increasing training difficulty; (3) MAAM-Net employs two tasks, frame reconstruction and optical flow prediction, which improves anomaly sensitivity to subtle errors based on local patches.",
+                "However, since patches are based on the average size of the person and there is significant variance in person size in SHT, AUC suffers.",
+                "Qualitative Results.",
+                "To demonstrate the visual detection effect of the proposed method, we visualize representative video frames in Figure 7 .",
+                "Several phenomena can be intuitively observed through Figure 7 : (1) With color images, the predicted frame of the fore-based model is the grayscale image, while the flow-based model remains in color.",
+                "This is because we have extracted the foreground motion features from grayscale images, and grayscale features can influence the model’s perception of color.",
+                "This situation also occurs in [51 ] due to the black mask patch pseudo-anomaly.",
+                "(2) The abnormal samples in predicted frames have obvious blur.",
+                "In contrast, our model removes the blur features from the normal samples, because attention can focus only on the normal samples.",
+                "(3) We visualize the same video frames on Avenue and observe that the fore-based model preserves appearance errors against anomalies in addition to producing color errors against anomalies, which is also observed in low-saturation color video images in the SHT.",
+                "Furthermore, to illustrate the special attention to the motion features of our method, we visualize and compare the motion details in the anomaly with two memory module methods, MNAD (Pred.)",
+                "[31 ] and MAAM-Net (Recon.)",
+                "[37 ].",
+                "Figure 8 illustrates the five states in the consecutive frames, including the frame edge (Edge), foreground overlap (Overlap), bright background (Bright), normal and abnormal border (Border), and anomaly covered (Cover).",
+                "By Figure 8 , it can be noted: (1) The proposed method predicts anomaly in five states and has the most pronounced errors compared to the other methods.",
+                "In Border, the weak errors in the normal sample are represented in the object contour, which is also observed in most VAD methods.",
+                "(2) In the Edge and Bright, MNAD performs poorly due to delayed updates of memory items to affect detection.",
+                "(3) In Overlap and Cover, our memory module focuses on the normal motion, thus maximally ignoring the recovery from anomalous motion, and other methods are not able to efficiently distinguish these two states.",
+                "(4) In the Border and the Cover, MAAM-Net can be found that it cannot separate normal from abnormal, and produce significant errors.",
+                "The sum square errors are used to measure the quality of the generated anomaly, the higher indicates that the anomaly is recognized more obviously.",
+                "For Border, the error result only calculates the anomaly part.",
+                "The normal error in Cover cannot be avoided, so MAAM-Net should be lower than 14.7."
+            ]
+        },
+        "9": {
+            "4.3": [
+                "This section further visualizes the anomaly detection curves for some of the test clips in the three datasets.",
+                "(1) We achieve perfect frame-level AUCs for both models in test video #2 and #4 in Ped2, as shown in Figure 9 (a).",
+                "The curves show that the model clearly distinguishes between normal and abnormal.",
+                "This is because Ped2 is the single scene dataset composed of grayscale images, which enables models to extract motion features better and thus achieve higher performance.",
+                "(2) In the previous section, we mentioned that the reason for the poor performance in Avenue is due to poor extraction of motion features, for instance, in the blue bounding box in test video #1, as shown in Figure 9 (b).",
+                "The anomaly motion is similar to the background, which causes motion feature extraction to be hard, thus the model is unable to determine the anomaly effectively.",
+                "But as shown in test video #6, with foreground motion and optical flow motion extraction unaffected, our model gets better performance.",
+                "(3) Compared with Ped2 and Avenue, there are more scenes and more anomalies in the ShanghaiTech dataset, as shown in test video #01_0134 at Figure 9 (c).",
+                "Our method can discriminate multiple anomalies in the same scene and efficiently discriminate anomalies with different orientations and appearances.",
+                "Besides, the inter-domain differences in different scenes lead to insensitivity to some anomalies, as shown in the blue bounding box in test video #12_0151, which cannot be efficiently detected for the anomaly that is occluded and at the edge of the surveillance video."
+            ]
+        },
+        "10": {
+            "4.5": [
+                "Component Analysis.",
+                "To elucidate the contribution of each component to the proposed method, we design the component ablation study of the fore-based model, as shown in Table 4 .",
+                "Firstly, the removal of the memory module resulted in the most significant performance degradation, indicating that the memory module enhances the ability to represent normal motions.",
+                "This further illustrates the special focus on motion features in the new memory module, which enables more explicit retrieval and separation of normal and abnormal features by memory items.",
+                "Secondly, we use blur-free images as input, and although the MRCA still pays attention to normally distributed features, this increases the risk of over-fitting and reduces the focus on anomalous information during the testing process.",
+                "Then, we remove the MRCA under blurred appearance images, which undoubtedly cannot prevent anomalies from entering the decoder, with its impact being second only to the removal of the memory module.",
+                "Finally, we remove the zero convolution layer in the motion encoder.",
+                "Although this had the least impact compared to other variant models, the performance of learning from two types of motion features suggests that the cleaner features, the more likely they are to achieve better performance.",
+                "Therefore, zero convolution is necessary to eliminate harmful noise and ensure higher accuracy.",
+                "Naturally, to further demonstrate the effectiveness of the deblurring solution for VAD, we exclude the motion image branch (w/o Motion), and the results demonstrate that better performance is still obtained in the configuration of inputting only blurred appearance images.",
+                "Especially, it can be demonstrated by Avenue that the quality of motion images also impacts performance.",
+                "Blur Hyperparameter.",
+                "We show the results of the blur hyperparameter ablation experiment based on the fore-based model in Figure 10 .",
+                "It can be seen that the model is almost unaffected in Ped2 by the different blur hyperparameters, the performance varies within a reasonable range.",
+                "The average of the six settings is about 98.4%, which maintains good performance.",
+                "On the other hand, due to the negative factors of the object’s own unclarity and illumination variations in Avenue, too large a degree of blur will further affect the discrimination and thus hurt the accuracy.",
+                "But the maximum difference AUC between the six settings is also only 2.2%, proving once again the robustness of our method.",
+                "Memory item.",
+                "Most memory models [8 , 3 ] rely on many memory items to record the distribution of normal features, whereas we use tiny memory sizes to record the motion features and mitigate undesirable generalizations.",
+                "Figure 11 shows the ablation results based on the fore-based model for different numbers of memory items.",
+                "It can noted that the increase in the number of items decreases the performance and leads to overfitting.",
+                "Despite the different performance of AUC at , it is still much lower than the performance at .",
+                "Thus causing too many memory items can increase the sensitivity of similarity weights to anomalous retrievals during testing."
+            ]
+        },
+        "11": {
+            "4.5": [
+                "Component Analysis.",
+                "To elucidate the contribution of each component to the proposed method, we design the component ablation study of the fore-based model, as shown in Table 4 .",
+                "Firstly, the removal of the memory module resulted in the most significant performance degradation, indicating that the memory module enhances the ability to represent normal motions.",
+                "This further illustrates the special focus on motion features in the new memory module, which enables more explicit retrieval and separation of normal and abnormal features by memory items.",
+                "Secondly, we use blur-free images as input, and although the MRCA still pays attention to normally distributed features, this increases the risk of over-fitting and reduces the focus on anomalous information during the testing process.",
+                "Then, we remove the MRCA under blurred appearance images, which undoubtedly cannot prevent anomalies from entering the decoder, with its impact being second only to the removal of the memory module.",
+                "Finally, we remove the zero convolution layer in the motion encoder.",
+                "Although this had the least impact compared to other variant models, the performance of learning from two types of motion features suggests that the cleaner features, the more likely they are to achieve better performance.",
+                "Therefore, zero convolution is necessary to eliminate harmful noise and ensure higher accuracy.",
+                "Naturally, to further demonstrate the effectiveness of the deblurring solution for VAD, we exclude the motion image branch (w/o Motion), and the results demonstrate that better performance is still obtained in the configuration of inputting only blurred appearance images.",
+                "Especially, it can be demonstrated by Avenue that the quality of motion images also impacts performance.",
+                "Blur Hyperparameter.",
+                "We show the results of the blur hyperparameter ablation experiment based on the fore-based model in Figure 10 .",
+                "It can be seen that the model is almost unaffected in Ped2 by the different blur hyperparameters, the performance varies within a reasonable range.",
+                "The average of the six settings is about 98.4%, which maintains good performance.",
+                "On the other hand, due to the negative factors of the object’s own unclarity and illumination variations in Avenue, too large a degree of blur will further affect the discrimination and thus hurt the accuracy.",
+                "But the maximum difference AUC between the six settings is also only 2.2%, proving once again the robustness of our method.",
+                "Memory item.",
+                "Most memory models [8 , 3 ] rely on many memory items to record the distribution of normal features, whereas we use tiny memory sizes to record the motion features and mitigate undesirable generalizations.",
+                "Figure 11 shows the ablation results based on the fore-based model for different numbers of memory items.",
+                "It can noted that the increase in the number of items decreases the performance and leads to overfitting.",
+                "Despite the different performance of AUC at , it is still much lower than the performance at .",
+                "Thus causing too many memory items can increase the sensitivity of similarity weights to anomalous retrievals during testing."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1": [
+                "We conduct experiments on three benchmark datasets UCSD Ped2 [33 ], CUHK Avenue [24 ] and ShanghaiTech (SHT) [26 ].",
+                "Table 1 summarizes the statistics of these VAD datasets.",
+                "All the experiments are trained on PyTorch and a single Nvidia RTX 4090 GPU.",
+                "Our model is trained using the Adam optimizer with a learning rate of 0.0002, and employs cosine annealing scheduler to adjust the learning rate.",
+                "The number of input frames is empirically set to 4.",
+                "All the input images are resized to and normalized the pixel values to the range [-1, 1].",
+                "The memory items are all set to 10.",
+                "The Gaussian blur hyperparameters of Ped2, Avenue, and SHT are set to (3,5), (3,10), and (3,5) respectively.",
+                "In Ped2, the filter sizes of and in MRCA are (1,3), (3,5), and (5,7) from the high to the low dimensions, respectively, and are set to (3,3), (3,5) and (3,7) in the Avenue and SHT."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "In this section, we compare 19 reconstruction-based (Recon.)",
+                "[31 , 8 , 2 , 37 , 35 , 15 ] and prediction-based (Pred.)",
+                "[31 , 20 , 18 , 21 , 39 , 50 , 45 , 5 , 42 , 43 , 3 , 19 , 11 ] methods, and conduct a frame-level AUC quantitative comparison to prove the effectiveness of the proposed method, which includes two models: foreground-based model (fore-based) and optical flow-based model (flow-based).",
+                "The quantitative results are reported in Table 2 , and we show the yielded frame-level ROC curves on different datasets in Figure 6 .",
+                "Quantitative Results.",
+                "As shown in Table 2 , our method achieves the best performance on Ped2 and SHT, with AUC reaching at 99.0% and 75.6% respectively.",
+                "Compared with memory modules such as MemAE [8 ] and MNAD [31 ], the proposed new memory module better identifies abnormal motion features by focusing on motion features.",
+                "Conversely, unsatisfying performance for Avenue is caused by the failure to extract clean motion features.",
+                "This is because the background of Avenue is complex, and we adopt the simplest foreground extraction for efficiency.",
+                "We have tried to binarize the foreground image using thresholding, similar to paper [49 ], but AUC is sensitive to thresholding.",
+                "As shown in Figure 5 , there is severe background noise in the foreground of Avenue, but less noise in the optical flow.",
+                "If the computation time is flexible, we can refer to the work [38 ], which utilizes VGG16 to reduce the noise, it can generate less noisy foreground images.",
+                "The intermediate output features (the second ReLU layer output) of VGG carry a lot of semantic information while filtering out noise.",
+                "As the output contains redundant channel information, in our model, we thus select the output feature with channel as the final denoised foreground images.",
+                "Eventually, the Avenue is improved by 4.0% with the cleaner motion information, which again prove the effectiveness of our method.",
+                "However, the fact that the training efficiency of the fore-based model without VGG is much greater than that of the flow-based model.",
+                "Despite the fact that it can be observed from the results of [37 , 45 ] that excellent flow motion features can assist the models in improving the upper-limit, but this comes with an additional computational cost.",
+                "In contrast, motion images are only used in the training phase of our model, and the testing phase includes only blurred appearance images as input.",
+                "For example, in Ped2, the model parameters and inference speed (FPS) in the testing phase are 21.98M and 68.5, respectively.",
+                "Therefore, our model not only improves the detection performance but also ensures the testing efficiency.",
+                "Furthermore, it is noted that A2D-GAN [35 ] and MAAM-Net [37 ] methods achieve good AUC for Avenue.",
+                "The reasons are: (1) both methods use two weighted anomaly scores for the final result, which are more effective than a single frame score when facing complex environments.",
+                "However, finding a universal weighting strategy is challenging; (2) A2D-GAN includes both image and noise discriminators, with the noise discriminator enhancing robustness but increasing training difficulty; (3) MAAM-Net employs two tasks, frame reconstruction and optical flow prediction, which improves anomaly sensitivity to subtle errors based on local patches.",
+                "However, since patches are based on the average size of the person and there is significant variance in person size in SHT, AUC suffers.",
+                "Qualitative Results.",
+                "To demonstrate the visual detection effect of the proposed method, we visualize representative video frames in Figure 7 .",
+                "Several phenomena can be intuitively observed through Figure 7 : (1) With color images, the predicted frame of the fore-based model is the grayscale image, while the flow-based model remains in color.",
+                "This is because we have extracted the foreground motion features from grayscale images, and grayscale features can influence the model’s perception of color.",
+                "This situation also occurs in [51 ] due to the black mask patch pseudo-anomaly.",
+                "(2) The abnormal samples in predicted frames have obvious blur.",
+                "In contrast, our model removes the blur features from the normal samples, because attention can focus only on the normal samples.",
+                "(3) We visualize the same video frames on Avenue and observe that the fore-based model preserves appearance errors against anomalies in addition to producing color errors against anomalies, which is also observed in low-saturation color video images in the SHT.",
+                "Furthermore, to illustrate the special attention to the motion features of our method, we visualize and compare the motion details in the anomaly with two memory module methods, MNAD (Pred.)",
+                "[31 ] and MAAM-Net (Recon.)",
+                "[37 ].",
+                "Figure 8 illustrates the five states in the consecutive frames, including the frame edge (Edge), foreground overlap (Overlap), bright background (Bright), normal and abnormal border (Border), and anomaly covered (Cover).",
+                "By Figure 8 , it can be noted: (1) The proposed method predicts anomaly in five states and has the most pronounced errors compared to the other methods.",
+                "In Border, the weak errors in the normal sample are represented in the object contour, which is also observed in most VAD methods.",
+                "(2) In the Edge and Bright, MNAD performs poorly due to delayed updates of memory items to affect detection.",
+                "(3) In Overlap and Cover, our memory module focuses on the normal motion, thus maximally ignoring the recovery from anomalous motion, and other methods are not able to efficiently distinguish these two states.",
+                "(4) In the Border and the Cover, MAAM-Net can be found that it cannot separate normal from abnormal, and produce significant errors.",
+                "The sum square errors are used to measure the quality of the generated anomaly, the higher indicates that the anomaly is recognized more obviously.",
+                "For Border, the error result only calculates the anomaly part.",
+                "The normal error in Cover cannot be avoided, so MAAM-Net should be lower than 14.7."
+            ]
+        },
+        "3": {
+            "4.4": [
+                "To demonstrate the generalizability of our proposed method, we conduct the cross-dataset validation comparison with few-shot methods [25 , 40 , 12 , 27 , 47 ] and zero-shot methods [7 , 1 ].",
+                "Following [25 ], we use SHT as the training dataset and do not use small datasets Ped2/Avenue as the training dataset, because they are unable to draw reasonable conclusions.",
+                "The SHT contains up to 300,000 video frames and more than 150 types of anomalous events, which far exceeds the size and anomaly variety of the testing datasets Ped2 and Avenue.",
+                "The multi-scene and inconsistent-size targets of SHT provide data diversity and generalization for cross-domain detection.",
+                "Table 3 shows the cross-dataset performance trained on the large dataset SHT and tested on Ped2/Avenue.",
+                "The performance of few-shot methods depends on the fine-tuning with different numbers of K-shot, and the optimal performance is all obtained under K=10 or K=5, while the performance of these methods degrades under K=0, for instance in CG-VAD [47 ], drop to 92.90% (-3.80%) and 79.80% (-5.30%), respectively.",
+                "Zero-shot methods do not require additional target domains for fine-tuning.",
+                "Similar to our method, zxVAD [1 ] employs different auxiliary data (SHT, HMDB, UCF101, and Jester) as pseudo-anomaly, but the auxiliary data inevitably increases the requirement of the computation time and memory.",
+                "In contrast, our method achieves cross-domain adaptive by focusing on the motion features and eliminating background interference.",
+                "It can be seen that our method has achieved very impressive performance, especially achieving SOTA on Ped2 and Avenue."
+            ]
+        },
+        "4": {
+            "4.5": [
+                "Component Analysis.",
+                "To elucidate the contribution of each component to the proposed method, we design the component ablation study of the fore-based model, as shown in Table 4 .",
+                "Firstly, the removal of the memory module resulted in the most significant performance degradation, indicating that the memory module enhances the ability to represent normal motions.",
+                "This further illustrates the special focus on motion features in the new memory module, which enables more explicit retrieval and separation of normal and abnormal features by memory items.",
+                "Secondly, we use blur-free images as input, and although the MRCA still pays attention to normally distributed features, this increases the risk of over-fitting and reduces the focus on anomalous information during the testing process.",
+                "Then, we remove the MRCA under blurred appearance images, which undoubtedly cannot prevent anomalies from entering the decoder, with its impact being second only to the removal of the memory module.",
+                "Finally, we remove the zero convolution layer in the motion encoder.",
+                "Although this had the least impact compared to other variant models, the performance of learning from two types of motion features suggests that the cleaner features, the more likely they are to achieve better performance.",
+                "Therefore, zero convolution is necessary to eliminate harmful noise and ensure higher accuracy.",
+                "Naturally, to further demonstrate the effectiveness of the deblurring solution for VAD, we exclude the motion image branch (w/o Motion), and the results demonstrate that better performance is still obtained in the configuration of inputting only blurred appearance images.",
+                "Especially, it can be demonstrated by Avenue that the quality of motion images also impacts performance.",
+                "Blur Hyperparameter.",
+                "We show the results of the blur hyperparameter ablation experiment based on the fore-based model in Figure 10 .",
+                "It can be seen that the model is almost unaffected in Ped2 by the different blur hyperparameters, the performance varies within a reasonable range.",
+                "The average of the six settings is about 98.4%, which maintains good performance.",
+                "On the other hand, due to the negative factors of the object’s own unclarity and illumination variations in Avenue, too large a degree of blur will further affect the discrimination and thus hurt the accuracy.",
+                "But the maximum difference AUC between the six settings is also only 2.2%, proving once again the robustness of our method.",
+                "Memory item.",
+                "Most memory models [8 , 3 ] rely on many memory items to record the distribution of normal features, whereas we use tiny memory sizes to record the motion features and mitigate undesirable generalizations.",
+                "Figure 11 shows the ablation results based on the fore-based model for different numbers of memory items.",
+                "It can noted that the increase in the number of items decreases the performance and leads to overfitting.",
+                "Despite the different performance of AUC at , it is still much lower than the performance at .",
+                "Thus causing too many memory items can increase the sensitivity of similarity weights to anomalous retrievals during testing."
+            ]
+        }
+    },
+    "image_result": {
+        "6": {
+            "4.2": {
+                "related_sentences_ids": [
+                    3,
+                    13
+                ]
+            }
+        },
+        "9": {
+            "4.3": {
+                "related_sentences_ids": [
+                    1,
+                    4,
+                    7,
+                    8
+                ]
+            }
+        },
+        "10": {
+            "4.5": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14,
+                    15,
+                    16
+                ]
+            }
+        },
+        "11": {
+            "4.5": {
+                "related_sentences_ids": [
+                    20,
+                    21,
+                    22,
+                    23,
+                    24
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    0,
+                    1
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40,
+                    41,
+                    42
+                ]
+            }
+        },
+        "3": {
+            "4.4": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    9
+                ]
+            }
+        },
+        "4": {
+            "4.5": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        }
+    }
+}

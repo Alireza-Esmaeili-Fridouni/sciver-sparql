@@ -1,0 +1,670 @@
+{
+    "title": "MIRAGE: Multimodal Identification and Recognition of Annotations in Indian General Prescriptions",
+    "abstract": "Hospitals in India still rely on handwritten medical records despite the availability of Electronic Medical Records (EMR), complicating statistical analysis and record retrieval. Handwritten records pose a unique challenge, requiring specialized data for training models to recognize medications and their recommendation patterns. While traditional handwriting recognition approaches employ 2-D LSTMs, recent studies have explored using Multimodal Large Language Models (MLLMs) for OCR tasks. Building on this approach, we focus on extracting medication names and dosages from simulated medical records. Our methodology MIRAGE (Multimodal Identification and Recognition of Annotations in Indian GEneral Prescriptions) involves fine-tuning the QWEN VL, LLaVA 1.6 and Idefics2 models on 743,118 high-resolution simulated medical record images - fully annotated from 1,133 doctors across India. Our approach achieves 82% accuracy in extracting medication names and dosages.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Handwritten prescriptions dominate medical records in India, despite known high error rates. Once written, they are often impossible for untrained individuals to decipher without the help of a pharmacist. A study conducted in South Africa concluded that pharmacists read medical records with a median correct percentage of 75% indicating the increased risk of wrongful medication [1  ###reference_b1###].\nAddressing the challenge of accurately reading handwritten prescriptions is complex and cannot be solved effectively using unspecialized models (see Table 1  ###reference_###). MLLMs have recently demonstrated state-of-the-art performance in Optical Character Recognition (OCR) [2  ###reference_b2###]. Building on this success, we applied these models to the challenging task of Hand Writing Recognition (HWR). Our results are promising and in real world scenarios surpass existing computer vision approaches."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Literature Review",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "HWR with LLMs",
+            "text": "Fadeeva et al. used MLLMs for online handwriting recognition (not paper based), achieving state-of-the-art accuracy by representing handwriting data with various methods, including color coding for step size & duration [3  ###reference_b3###]. Additionally, another study that investigated the performance of MLLMs in reading tasks notes HWR and semantic reliance as two primary weaknesses [4  ###reference_b4###]."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Reading Handwritten Prescriptions with AI",
+            "text": "Reported accuracies for handwritten prescription recognition remain impractical for real-world use. One study achieved an accuracy of 64-70% with a model first trained on the IAM dataset, while another reached 74.13% using a lexicon-driven approach, which was also limited by its small 520 word lexicon [5  ###reference_b5###, 6  ###reference_b6###]. Another work performing online recognition achieved 68.78% accuracy averaged across all users [7  ###reference_b7###]. However, this study had only 9 users from whom data was collected with a total of 3000 medicine samples. While Tabassum et al. report 89% accuracy for the simpler online handwritten medical word recognition using BLSTMs and SRP augmentation, their system suffers from the following limitations: a small, unrealistic dataset comprising of 17,431 handwritten samples of 480 medical words from 39 doctors; samples were collected on a tablet resulting in artificially clean handwriting—see Figure 1  ###reference_###; impractical for developing countries due to its stylus requirement [8  ###reference_b8###].\nCurrent handwritten prescription recognition models are limited by: inadequate datasets—trained primarily on small, unrepresentative prescription datasets, these models struggle to capture the real-world variability of handwriting and lack the diversity needed to detect rarer medications; insufficient training on medical abbreviations [5  ###reference_b5###, 6  ###reference_b6###, 7  ###reference_b7###]—this contributes to 60% of medication name errors by experts[1  ###reference_b1###]; insufficient attention to crucial non-textual and dosage information, as in Figure 2  ###reference_### (a) & (b) [5  ###reference_b5###, 6  ###reference_b6###, 7  ###reference_b7###, 8  ###reference_b8###]; and a word-level segmentation approach also suboptimally handles complex prescriptions, as illustrated in Figure 2  ###reference_### (a) [5  ###reference_b5###, 6  ###reference_b6###, 7  ###reference_b7###, 8  ###reference_b8###]. Our work naturally handles non-textual, dosage and abbreviations information as we feed the entire medical record to the LLM (thus, we don’t do word-level splitting).\n###figure_1### \n###figure_2### (a) Sections, non-text elements and diagonal writing\n\n###figure_3### (b) Eye diagram\n\n###figure_4### (c) Unclear strokes"
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Methodology",
+            "text": "Dataset:\nThe novelty of our work lies in the application of MLLMs and the utilization of a novel simulated dataset of 743,118 handwritten medical records, realistically mimicking patient type frequencies, created by 1,133 doctors across 52 specialties with the 6 most frequent shown in Table 2  ###reference_###. After filtering for spam, 513,407 records were used for training and 15,000 for testing. This dataset includes 1,386,015 individual medicines prescribed from a pool of 21,075 unique medicine brand names. Rare prescriptions are notably common (see Figure 4  ###reference_###). In a simulation we conducted, a hypothesized model identifies the top ’N’ most frequently prescribed medications by each doctor, aiming to enhance recognition precision by prioritizing common medicines and ignoring those prescribed less frequently, illustrating the increasing importance of detecting these rarer medications for achieving higher accuracies (see Figure 4  ###reference_###). A subset of 100 prescriptions has been made publicly available [9  ###reference_b9###].\n###figure_5### ###figure_6### Extracting all information: We initially aimed to extract all information (age, gender, vitals, medication dosages and frequencies, diagnostics, and diagnoses) from the simulated medical records. To achieve this, we fine-tuned QWEN VL and LLaVA [10  ###reference_b10###, 11  ###reference_b11###]. We also evaluated the impact of dataset size and character spacing (e.g., M O N T A I R F X) within the targets to reduce semantic reliance, as suggested in [3  ###reference_b3###]. The training process took 9 days, utilizing 7 A6000 GPUs.\n###figure_7### Medicine names and dosages with LLaVA: Owing to low performance while extracting all details from these simulated medical records, we settled on the less ambitious goal of only extracting medicine names. We trained LLaVA 1.6 with the Mistral 7B LLM and the CLIP vision encoder, connected via a trainable projector as in Figure 5  ###reference_### [11  ###reference_b11###, 13  ###reference_b13###]. We employed LoRA for fine-tuning with a rank of 128 and an alpha of 256 to allow extensive fine-tuning. The initial learning rate was set at 2e-5, with a warm-up ratio of 0.03. We also used DeepSpeed’s ZeRO Stage 3 to train on 7 A6000s for 3.5 days. In our experiments, the learning rate declined sharply during the 3rd epoch. While calculating accuracy, we considered getting either medicine name or dosage wrong to be a mistake for the entire medication.\nThings to note: We now noticed the following:\nImportance of the Vision Encoder: The first LLaVA paper states that the the CLIP vision encoder’s output is aligned with the pre-trained LLM word embeddings via the projector [12  ###reference_b12###]. Consequently, if CLIP’s handwriting performance is inadequate, the LLM has limited capacity to rectify these deficiencies during fine-tuning.\nChallenge with CLIP at HWR: Although zero-shot CLIP generally outperforms fully supervised linear classifiers on ResNet-50, its performance is notably deficient on the MNIST dataset [13  ###reference_b13###].\nThe best performing model: For our analysis, we evaluated several prominent MLLMs\non the IAM Line handwriting dataset against the non-transformer state-of-the-art model that is OrigamiNet [14  ###reference_b14###]. The error rates of each model are plotted in Figure 6  ###reference_###. While general MLLMs have demonstrated somewhat comparable performance against non-transformer state-of-the-art methods in OCR tasks, our findings reveal a far more substantial performance gap in HWR [4  ###reference_b4###, 15  ###reference_b15###]. We must highlight that HWR is generally more challenging than OCR. We proceeded to use Idefics2 due to its superior HWR performance. We must also mention that Idefics2 has been trained on PDF documents to improve its OCR performance [15  ###reference_b15###].\n###figure_8### Medicine names and dosages with Idefics2: We fine-tuned Idefics2, which employs the SigLIP vision encoder and Mistral 7B [15  ###reference_b15###, 16  ###reference_b16###]. Idefics-2 supports image resolutions up to 980x980 compared to LLaVA’s 672x672 and QWEN’s 480x480, making it especially strong at OCR [15  ###reference_b15###]. We used QLoRA and Distributed Data Parallel (DDP) for training, and used the same rank and alpha as in LLaVA. We trained on 6 A6000s for a total of 13 days (including below experiments).\nIdefics2 and LLaVA perform well on common medications but struggle with rarer ones (see Figure 9  ###reference_###). For Idefics2, along with no extra information for 1 epoch (Model A), we investigated augmenting the recognition process with:\nDoctor’s specialty (Model B): This helps the model narrow down likely prescriptions for each specialty. We ran a second epoch to see if scores would improve (Model C).\nPatient age, gender, and top 15 most frequently prescribed medications by the doctor for 1 epoch (Model D): This information helps to identify the patient type and provides a clearer understanding of the doctor’s prescribing tendencies."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Results",
+            "text": "###figure_9### ###figure_10### ###figure_11### Extracting all information: QWEN yielded a negligible F1 score of 7% after 5 epochs. LLaVA achieved a maximum average F1 score of 40%, and its accuracy on medicine names was limited to 49%. Results are in Table 3  ###reference_###.\nMedicine names and dosages with LLaVA: We achieved a final F1 score of 79.8%. Training and validation accuracies are illustrated in Figure 7  ###reference_###. Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9  ###reference_###.\nMedicine names and dosages with Idefics2: On our first epoch, we got an F1 score of 82%. All our results are in Figure 8  ###reference_###. Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9  ###reference_###."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Discussion",
+            "text": "Modifications to the prompts in Idefics2 did not yield performance improvements; one modification notably decreased accuracy. We attribute this outcome to the model’s inherent familiarity with the prescribing patterns, given that it achieved 82% accuracy with minimal input—solely instructions and no other details. We suggest that the model has implicitly learned information about prescribing tendencies, potentially inferring details about the doctor and patient demographics based on the medications involved as may be supported by Figure 4  ###reference_###. We hypothesize that restricting the input to only the top 15 most commonly prescribed medications biased the model, causing it to overly rely on these selections. On another note, we must mention that our accuracy is in no way deployable and should not be deployed."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "Our study demonstrates significant promise and highlights clear opportunities for improvement. With an accuracy of 82% on a far more challenging dataset than previous works, our approach is the most practical for real-world applications yet. The ablation studies we conducted, which assess the impact of different components in the prompt, methods of representing the targets and the effect of dataset size on accuracy, provide valuable insights for future research. Furthermore, our work sheds light on the current state of Handwriting Recognition (HWR) using Large Language Models (LLMs)."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Compliance with ethical standards",
+            "text": "This study utilized a simulated dataset of medical records created by doctors. Ethical approval was not required as the research involved no interaction with human subjects."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "Acknowledgments",
+            "text": "This work was sponsored by Medyug Technology Pvt. Ltd., which provided the dataset and computational resources for this task. Tavish Mankash, V. S. Chaithanya Kota, and Anish De are high school students, and Tavish and Chaithanya are also interning at Medyug Technology. Praveen Prakash serves as Medyug Technology’s CTO, and Kshitij Jadhav is an assistant professor at IIT Bombay."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S1.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S1.T1.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S1.T1.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.1.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S1.T1.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.2.1\">Precision (%)</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S1.T1.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.3.1\">Recall (%)</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S1.T1.2.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.4.1\">F1 (%)</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S1.T1.2.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S1.T1.2.2.1.1\">LLaVA 1.6</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S1.T1.2.2.1.2\">2.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S1.T1.2.2.1.3\">2.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S1.T1.2.2.1.4\">2.00</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S1.T1.2.3.2.1\">Gemini 1.5 Pro</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S1.T1.2.3.2.2\">5.65</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S1.T1.2.3.2.3\">5.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S1.T1.2.3.2.4\">5.53</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r\" id=\"S1.T1.2.4.3.1\">GPT 4o</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S1.T1.2.4.3.2\">7.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S1.T1.2.4.3.3\">7.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S1.T1.2.4.3.4\">7.57</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.3.1.1\">Table 1</span>: </span>Scores of various LLMs on our dataset without fine-tuning.</figcaption>\n</figure>",
+            "capture": "Table 1: Scores of various LLMs on our dataset without fine-tuning."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T2.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T2.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.1.1.1.1\">Specialty</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T2.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.1.1.2.1\">Number of Prescriptions</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T2.2.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.2.1.1\">Physician</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.2.1.2\">79,676</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S3.T2.2.3.2.1\">Pediatrician</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.2.3.2.2\">68,420</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S3.T2.2.4.3.1\">Neurologist</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.2.4.3.2\">49,573</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S3.T2.2.5.4.1\">Gynecologist</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.2.5.4.2\">48,388</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S3.T2.2.6.5.1\">Not Mentioned</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.2.6.5.2\">43,633</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r\" id=\"S3.T2.2.7.6.1\">Cardiologist</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T2.2.7.6.2\">37,385</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.3.1.1\">Table 2</span>: </span>Frequency distribution of medical records across various medical specialties in the dataset.</figcaption>\n</figure>",
+            "capture": "Table 2: Frequency distribution of medical records across various medical specialties in the dataset."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.1.1.1.1\">Category</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.1.1.2.1\">U</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.1.1.3.1\">V</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.1.1.4.1\">W</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.1.1.5.1\">X</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.1.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.1.1.6.1\">Y</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.2.1.1.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.1.1.7.1\">Z</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.1.1\">PII</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.1.2\">25</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.1.3\">32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.1.4\">39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.1.5\">46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.1.6\">44</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.1.7\">44</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.3.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.3.2.1\">Vitals</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.3.2.2\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.3.2.3\">17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.3.2.4\">26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.3.2.5\">33</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.3.2.6\">34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.3.2.7\">43</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.4.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.4.3.1\">Medicine Name</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.4.3.2\">6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.4.3.3\">10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.4.3.4\">29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.4.3.5\">49</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.4.3.6\">40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.4.3.7\">41</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.5.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.5.4.1\">Medicine Properties</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.5.4.2\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.5.4.3\">7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.5.4.4\">23</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.5.4.5\">41</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.5.4.6\">34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.5.4.7\">35</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.6.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.6.5.1\">Diagnostic Test</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.6.5.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.2.6.5.2.1\">0</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.6.5.3\">11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.6.5.4\">35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.6.5.5\">50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.6.5.6\">42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.6.5.7\">38</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.7.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.7.6.1\">Diagnosis</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.7.6.2\">1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.7.6.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.7.6.4\">14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.7.6.5\">20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.7.6.6\">24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.7.6.7\">35</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.8.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.2.8.7.1\">Average</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S4.T3.2.8.7.2\">7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S4.T3.2.8.7.3\">14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S4.T3.2.8.7.4\">28</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S4.T3.2.8.7.5\">40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S4.T3.2.8.7.6\">36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T3.2.8.7.7\">39</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.1.1\">Table 3</span>: </span>F1 scores (%) for different fine-tuning strategies for LLaVA. Three models were trained for 5 epochs on 10k (U), 100k (W), and 528k (X) medical records to assess data size impact on accuracy. Improved performance with spacing from scratch on 10k samples (V) led to further fine-tuning of the normal 528k model (X) with spaced targets for two additional epochs (Y and Z).</figcaption>\n</figure>",
+            "capture": "Table 3: F1 scores (%) for different fine-tuning strategies for LLaVA. Three models were trained for 5 epochs on 10k (U), 100k (W), and 528k (X) medical records to assess data size impact on accuracy. Improved performance with spacing from scratch on 10k samples (V) led to further fine-tuning of the normal 528k model (X) with spaced targets for two additional epochs (Y and Z)."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.09729v2_figure_1.png",
+            "caption": "Fig. 1: Difference between digital and paper-written handwriting. (a) From [8] by Tabassum et al., reprinted with permission © 2021 IEEE (b) Typical prescribed medication from our dataset.",
+            "url": "http://arxiv.org/html/2410.09729v2/x1.png"
+        },
+        "2(a)": {
+            "figure_path": "2410.09729v2_figure_2(a).png",
+            "caption": "Fig. 2: (a) Tilted text complicates word isolation. Chronological order would be incomprehensible without understanding sectioning",
+            "url": "http://arxiv.org/html/2410.09729v2/extracted/5993665/figs/related_works/sections.jpg"
+        },
+        "2(b)": {
+            "figure_path": "2410.09729v2_figure_2(b).png",
+            "caption": "Fig. 2: (a) Tilted text complicates word isolation. Chronological order would be incomprehensible without understanding sectioning",
+            "url": "http://arxiv.org/html/2410.09729v2/extracted/5993665/figs/related_works/eye.jpg"
+        },
+        "2(c)": {
+            "figure_path": "2410.09729v2_figure_2(c).png",
+            "caption": "Fig. 2: (a) Tilted text complicates word isolation. Chronological order would be incomprehensible without understanding sectioning",
+            "url": "http://arxiv.org/html/2410.09729v2/extracted/5993665/figs/related_works/stroke.jpg"
+        },
+        "3": {
+            "figure_path": "2410.09729v2_figure_3.png",
+            "caption": "Fig. 3: Medicine name distribution, with the most frequent on the left. Percentage frequency is in log scale.\n",
+            "url": "http://arxiv.org/html/2410.09729v2/x2.png"
+        },
+        "4": {
+            "figure_path": "2410.09729v2_figure_4.png",
+            "caption": "Fig. 4: Model precision when identifying the top ’N’ most frequently prescribed medications per doctor.\n",
+            "url": "http://arxiv.org/html/2410.09729v2/x3.png"
+        },
+        "5": {
+            "figure_path": "2410.09729v2_figure_5.png",
+            "caption": "Fig. 5: LLaVA architecture. Source: Liu et al. [12]",
+            "url": "http://arxiv.org/html/2410.09729v2/extracted/5993665/llava_architecture.jpg"
+        },
+        "6": {
+            "figure_path": "2410.09729v2_figure_6.png",
+            "caption": "Fig. 6: Error rates of various models on the IAM Line handwriting dataset (lower is better).",
+            "url": "http://arxiv.org/html/2410.09729v2/x4.png"
+        },
+        "7": {
+            "figure_path": "2410.09729v2_figure_7.png",
+            "caption": "Fig. 7: Training and validation scores against epochs for LLaVA. LLaVA without fine-tuning had an F1 of 2%.",
+            "url": "http://arxiv.org/html/2410.09729v2/x5.png"
+        },
+        "8": {
+            "figure_path": "2410.09729v2_figure_8.png",
+            "caption": "Fig. 8: Scores of various models evaluated on Idefics2.",
+            "url": "http://arxiv.org/html/2410.09729v2/x6.png"
+        },
+        "9": {
+            "figure_path": "2410.09729v2_figure_9.png",
+            "caption": "Fig. 9: Comparison of predicted vs. target medication frequencies for 1681 medicines in 1000 records. The dotted line represents perfect accuracy. It is seen that distance from perfect accuracy increases in rarer medications. Purple points are for times when LLaVA and Idefics2 points happened to coincide.",
+            "url": "http://arxiv.org/html/2410.09729v2/x7.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "“Illegible handwriting and other prescription errors on prescriptions at national district hospital, bloemfontein,”",
+                "author": "H Brits, A Botha, L Niksch, K Venter, R Terblanché, and G Joubert,",
+                "venue": "Professional Nursing Today, vol. 21, no. 2, pp. 53–56, 2017.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "“Ocr-free document understanding transformer,”",
+                "author": "Geewook Kim, Teakgyu Hong, Moonbin Yim, JeongYeon Nam, Jinyoung Park, Jinyeong Yim, Wonseok Hwang, Sangdoo Yun, Dongyoon Han, and Seunghyun Park,",
+                "venue": "in European Conference on Computer Vision. Springer, 2022, pp. 498–517.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "“Representing online handwriting for recognition in large vision-language models,”",
+                "author": "Anastasiia Fadeeva, Philippe Schlattner, Andrii Maksai, Mark Collier, Efi Kokiopoulou, Jesse Berent, and Claudiu Musat,",
+                "venue": "arXiv preprint arXiv:2402.15307, 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "“On the hidden mystery of ocr in large multimodal models,”",
+                "author": "Yuliang Liu, Zhang Li, Biao Yang, Chunyuan Li, Xucheng Yin, Cheng-lin Liu, Lianwen Jin, and Xiang Bai,",
+                "venue": "arXiv preprint arXiv:2305.07895, 2023.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "“Patientcare: Patient assistive tool with automatic hand-written prescription reader,”",
+                "author": "Dinuka Kulathunga, Chamika Muthukumarana, Umindu Pasan, Chamudika Hemachandra, Muditha Tissera, and Hansi De Silva,",
+                "venue": "in 2020 2nd International Conference on Advancements in Computing (ICAC), 2020, vol. 1, pp. 275–280.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "“Handwritten character strings on medical prescription reading by using lexicon-driven,”",
+                "author": "Narumol Chumuang and Mahasak Ketcham,",
+                "venue": "in Advances in Natural Language Processing, Intelligent Informatics and Smart Technology, pp. 137–147. Springer, 03 2018.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "“Recognition of handwritten medical prescription using signature verification techniques,”",
+                "author": "Seerat Rani, Abd Ur Rehman, Beenish Yousaf, Hafiz Tayyab Rauf, Emad Abouel Nasr, and Seifedine Kadry,",
+                "venue": "Computational and Mathematical Methods in Medicine, vol. 2022, no. 1, pp. 9297548, 2022.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "“Recognition of doctors’ cursive handwritten medical words by using bidirectional lstm and srp data augmentation,”",
+                "author": "Shaira Tabassum, Ryo Takahashi, Md Mahmudur Rahman, Yosuke Imamura, Luo Sixian, Md Moshiur Rahman, and Ashir Ahmed,",
+                "venue": "in 2021 IEEE Technology & Engineering Management Conference-Europe (TEMSCON-EUR). IEEE, 2021, pp. 1–6.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "“100 medical records dataset,” https://huggingface.co/datasets/chaithanyakota/100-handwritten-medical-records, 2024,",
+                "author": "Chaithanya Kota and Tavish Mankash,",
+                "venue": "Accessed: October 31, 2024.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "“Qwen-vl: A versatile vision-language model for understanding, localization, text reading, and beyond,” 2023.",
+                "author": "Jinze Bai, Shuai Bai, Shusheng Yang, Shijie Wang, Sinan Tan, Peng Wang, Junyang Lin, Chang Zhou, and Jingren Zhou,",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "“Llava-next: Improved reasoning, ocr, and world knowledge,” January 2024.",
+                "author": "Haotian Liu, Chunyuan Li, Yuheng Li, Bo Li, Yuanhan Zhang, Sheng Shen, and Yong Jae Lee,",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "“Visual instruction tuning,” 2023.",
+                "author": "Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee,",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "“Learning transferable visual models from natural language supervision,” 2021.",
+                "author": "Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, Gretchen Krueger, and Ilya Sutskever,",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "“Origaminet: weakly-supervised, segmentation-free, one-step, full page text recognition by learning to unfold,”",
+                "author": "Mohamed Yousef and Tom E Bishop,",
+                "venue": "in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, 2020, pp. 14710–14719.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "“What matters when building vision-language models?,” 2024.",
+                "author": "Hugo Laurençon, Léo Tronchon, Matthieu Cord, and Victor Sanh,",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "“Sigmoid loss for language image pre-training,” 2023.",
+                "author": "Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, and Lucas Beyer,",
+                "venue": null,
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.09729v2",
+    "Chart": [
+        "3",
+        "4",
+        "6",
+        "7",
+        "8",
+        "9"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "2.2": [
+                "Reported accuracies for handwritten prescription recognition remain impractical for real-world use.",
+                "One study achieved an accuracy of 64-70% with a model first trained on the IAM dataset, while another reached 74.13% using a lexicon-driven approach, which was also limited by its small 520 word lexicon [5 , 6 ].",
+                "Another work performing online recognition achieved 68.78% accuracy averaged across all users [7 ].",
+                "However, this study had only 9 users from whom data was collected with a total of 3000 medicine samples.",
+                "While Tabassum et al.",
+                "report 89% accuracy for the simpler online handwritten medical word recognition using BLSTMs and SRP augmentation, their system suffers from the following limitations: a small, unrealistic dataset comprising of 17,431 handwritten samples of 480 medical words from 39 doctors; samples were collected on a tablet resulting in artificially clean handwriting—see Figure 1 ; impractical for developing countries due to its stylus requirement [8 ].",
+                "Current handwritten prescription recognition models are limited by: inadequate datasets—trained primarily on small, unrepresentative prescription datasets, these models struggle to capture the real-world variability of handwriting and lack the diversity needed to detect rarer medications; insufficient training on medical abbreviations [5 , 6 , 7 ]—this contributes to 60% of medication name errors by experts[1 ]; insufficient attention to crucial non-textual and dosage information, as in Figure 2 (a) & (b) [5 , 6 , 7 , 8 ]; and a word-level segmentation approach also suboptimally handles complex prescriptions, as illustrated in Figure 2 (a) [5 , 6 , 7 , 8 ].",
+                "Our work naturally handles non-textual, dosage and abbreviations information as we feed the entire medical record to the LLM (thus, we don’t do word-level splitting).",
+                "(a) Sections, non-text elements and diagonal writing (b) Eye diagram (c) Unclear strokes"
+            ]
+        },
+        "2(a)": {
+            "2.2": [
+                "Reported accuracies for handwritten prescription recognition remain impractical for real-world use.",
+                "One study achieved an accuracy of 64-70% with a model first trained on the IAM dataset, while another reached 74.13% using a lexicon-driven approach, which was also limited by its small 520 word lexicon [5 , 6 ].",
+                "Another work performing online recognition achieved 68.78% accuracy averaged across all users [7 ].",
+                "However, this study had only 9 users from whom data was collected with a total of 3000 medicine samples.",
+                "While Tabassum et al.",
+                "report 89% accuracy for the simpler online handwritten medical word recognition using BLSTMs and SRP augmentation, their system suffers from the following limitations: a small, unrealistic dataset comprising of 17,431 handwritten samples of 480 medical words from 39 doctors; samples were collected on a tablet resulting in artificially clean handwriting—see Figure 1 ; impractical for developing countries due to its stylus requirement [8 ].",
+                "Current handwritten prescription recognition models are limited by: inadequate datasets—trained primarily on small, unrepresentative prescription datasets, these models struggle to capture the real-world variability of handwriting and lack the diversity needed to detect rarer medications; insufficient training on medical abbreviations [5 , 6 , 7 ]—this contributes to 60% of medication name errors by experts[1 ]; insufficient attention to crucial non-textual and dosage information, as in Figure 2 (a) & (b) [5 , 6 , 7 , 8 ]; and a word-level segmentation approach also suboptimally handles complex prescriptions, as illustrated in Figure 2 (a) [5 , 6 , 7 , 8 ].",
+                "Our work naturally handles non-textual, dosage and abbreviations information as we feed the entire medical record to the LLM (thus, we don’t do word-level splitting).",
+                "(a) Sections, non-text elements and diagonal writing (b) Eye diagram (c) Unclear strokes"
+            ]
+        },
+        "2(b)": {
+            "2.2": [
+                "Reported accuracies for handwritten prescription recognition remain impractical for real-world use.",
+                "One study achieved an accuracy of 64-70% with a model first trained on the IAM dataset, while another reached 74.13% using a lexicon-driven approach, which was also limited by its small 520 word lexicon [5 , 6 ].",
+                "Another work performing online recognition achieved 68.78% accuracy averaged across all users [7 ].",
+                "However, this study had only 9 users from whom data was collected with a total of 3000 medicine samples.",
+                "While Tabassum et al.",
+                "report 89% accuracy for the simpler online handwritten medical word recognition using BLSTMs and SRP augmentation, their system suffers from the following limitations: a small, unrealistic dataset comprising of 17,431 handwritten samples of 480 medical words from 39 doctors; samples were collected on a tablet resulting in artificially clean handwriting—see Figure 1 ; impractical for developing countries due to its stylus requirement [8 ].",
+                "Current handwritten prescription recognition models are limited by: inadequate datasets—trained primarily on small, unrepresentative prescription datasets, these models struggle to capture the real-world variability of handwriting and lack the diversity needed to detect rarer medications; insufficient training on medical abbreviations [5 , 6 , 7 ]—this contributes to 60% of medication name errors by experts[1 ]; insufficient attention to crucial non-textual and dosage information, as in Figure 2 (a) & (b) [5 , 6 , 7 , 8 ]; and a word-level segmentation approach also suboptimally handles complex prescriptions, as illustrated in Figure 2 (a) [5 , 6 , 7 , 8 ].",
+                "Our work naturally handles non-textual, dosage and abbreviations information as we feed the entire medical record to the LLM (thus, we don’t do word-level splitting).",
+                "(a) Sections, non-text elements and diagonal writing (b) Eye diagram (c) Unclear strokes"
+            ]
+        },
+        "2(c)": {
+            "2.2": [
+                "Reported accuracies for handwritten prescription recognition remain impractical for real-world use.",
+                "One study achieved an accuracy of 64-70% with a model first trained on the IAM dataset, while another reached 74.13% using a lexicon-driven approach, which was also limited by its small 520 word lexicon [5 , 6 ].",
+                "Another work performing online recognition achieved 68.78% accuracy averaged across all users [7 ].",
+                "However, this study had only 9 users from whom data was collected with a total of 3000 medicine samples.",
+                "While Tabassum et al.",
+                "report 89% accuracy for the simpler online handwritten medical word recognition using BLSTMs and SRP augmentation, their system suffers from the following limitations: a small, unrealistic dataset comprising of 17,431 handwritten samples of 480 medical words from 39 doctors; samples were collected on a tablet resulting in artificially clean handwriting—see Figure 1 ; impractical for developing countries due to its stylus requirement [8 ].",
+                "Current handwritten prescription recognition models are limited by: inadequate datasets—trained primarily on small, unrepresentative prescription datasets, these models struggle to capture the real-world variability of handwriting and lack the diversity needed to detect rarer medications; insufficient training on medical abbreviations [5 , 6 , 7 ]—this contributes to 60% of medication name errors by experts[1 ]; insufficient attention to crucial non-textual and dosage information, as in Figure 2 (a) & (b) [5 , 6 , 7 , 8 ]; and a word-level segmentation approach also suboptimally handles complex prescriptions, as illustrated in Figure 2 (a) [5 , 6 , 7 , 8 ].",
+                "Our work naturally handles non-textual, dosage and abbreviations information as we feed the entire medical record to the LLM (thus, we don’t do word-level splitting).",
+                "(a) Sections, non-text elements and diagonal writing (b) Eye diagram (c) Unclear strokes"
+            ]
+        },
+        "3": {},
+        "4": {
+            "3": [
+                "Dataset: The novelty of our work lies in the application of MLLMs and the utilization of a novel simulated dataset of 743,118 handwritten medical records, realistically mimicking patient type frequencies, created by 1,133 doctors across 52 specialties with the 6 most frequent shown in Table 2 .",
+                "After filtering for spam, 513,407 records were used for training and 15,000 for testing.",
+                "This dataset includes 1,386,015 individual medicines prescribed from a pool of 21,075 unique medicine brand names.",
+                "Rare prescriptions are notably common (see Figure 4 ).",
+                "In a simulation we conducted, a hypothesized model identifies the top ’N’ most frequently prescribed medications by each doctor, aiming to enhance recognition precision by prioritizing common medicines and ignoring those prescribed less frequently, illustrating the increasing importance of detecting these rarer medications for achieving higher accuracies (see Figure 4 ).",
+                "A subset of 100 prescriptions has been made publicly available [9 ].",
+                "Extracting all information: We initially aimed to extract all information (age, gender, vitals, medication dosages and frequencies, diagnostics, and diagnoses) from the simulated medical records.",
+                "To achieve this, we fine-tuned QWEN VL and LLaVA [10 , 11 ].",
+                "We also evaluated the impact of dataset size and character spacing (e.g., M O N T A I R F X) within the targets to reduce semantic reliance, as suggested in [3 ].",
+                "The training process took 9 days, utilizing 7 A6000 GPUs.",
+                "Medicine names and dosages with LLaVA: Owing to low performance while extracting all details from these simulated medical records, we settled on the less ambitious goal of only extracting medicine names.",
+                "We trained LLaVA 1.6 with the Mistral 7B LLM and the CLIP vision encoder, connected via a trainable projector as in Figure 5 [11 , 13 ].",
+                "We employed LoRA for fine-tuning with a rank of 128 and an alpha of 256 to allow extensive fine-tuning.",
+                "The initial learning rate was set at 2e-5, with a warm-up ratio of 0.03.",
+                "We also used DeepSpeed’s ZeRO Stage 3 to train on 7 A6000s for 3.5 days.",
+                "In our experiments, the learning rate declined sharply during the 3rd epoch.",
+                "While calculating accuracy, we considered getting either medicine name or dosage wrong to be a mistake for the entire medication.",
+                "Things to note: We now noticed the following: Importance of the Vision Encoder: The first LLaVA paper states that the the CLIP vision encoder’s output is aligned with the pre-trained LLM word embeddings via the projector [12 ].",
+                "Consequently, if CLIP’s handwriting performance is inadequate, the LLM has limited capacity to rectify these deficiencies during fine-tuning.",
+                "Challenge with CLIP at HWR: Although zero-shot CLIP generally outperforms fully supervised linear classifiers on ResNet-50, its performance is notably deficient on the MNIST dataset [13 ].",
+                "The best performing model: For our analysis, we evaluated several prominent MLLMs on the IAM Line handwriting dataset against the non-transformer state-of-the-art model that is OrigamiNet [14 ].",
+                "The error rates of each model are plotted in Figure 6 .",
+                "While general MLLMs have demonstrated somewhat comparable performance against non-transformer state-of-the-art methods in OCR tasks, our findings reveal a far more substantial performance gap in HWR [4 , 15 ].",
+                "We must highlight that HWR is generally more challenging than OCR.",
+                "We proceeded to use Idefics2 due to its superior HWR performance.",
+                "We must also mention that Idefics2 has been trained on PDF documents to improve its OCR performance [15 ].",
+                "Medicine names and dosages with Idefics2: We fine-tuned Idefics2, which employs the SigLIP vision encoder and Mistral 7B [15 , 16 ].",
+                "Idefics-2 supports image resolutions up to 980x980 compared to LLaVA’s 672x672 and QWEN’s 480x480, making it especially strong at OCR [15 ].",
+                "We used QLoRA and Distributed Data Parallel (DDP) for training, and used the same rank and alpha as in LLaVA.",
+                "We trained on 6 A6000s for a total of 13 days (including below experiments).",
+                "Idefics2 and LLaVA perform well on common medications but struggle with rarer ones (see Figure 9 ).",
+                "For Idefics2, along with no extra information for 1 epoch (Model A), we investigated augmenting the recognition process with: Doctor’s specialty (Model B): This helps the model narrow down likely prescriptions for each specialty.",
+                "We ran a second epoch to see if scores would improve (Model C).",
+                "Patient age, gender, and top 15 most frequently prescribed medications by the doctor for 1 epoch (Model D): This information helps to identify the patient type and provides a clearer understanding of the doctor’s prescribing tendencies."
+            ],
+            "5": [
+                "Modifications to the prompts in Idefics2 did not yield performance improvements; one modification notably decreased accuracy.",
+                "We attribute this outcome to the model’s inherent familiarity with the prescribing patterns, given that it achieved 82% accuracy with minimal input—solely instructions and no other details.",
+                "We suggest that the model has implicitly learned information about prescribing tendencies, potentially inferring details about the doctor and patient demographics based on the medications involved as may be supported by Figure 4 .",
+                "We hypothesize that restricting the input to only the top 15 most commonly prescribed medications biased the model, causing it to overly rely on these selections.",
+                "On another note, we must mention that our accuracy is in no way deployable and should not be deployed."
+            ]
+        },
+        "5": {
+            "3": [
+                "Dataset: The novelty of our work lies in the application of MLLMs and the utilization of a novel simulated dataset of 743,118 handwritten medical records, realistically mimicking patient type frequencies, created by 1,133 doctors across 52 specialties with the 6 most frequent shown in Table 2 .",
+                "After filtering for spam, 513,407 records were used for training and 15,000 for testing.",
+                "This dataset includes 1,386,015 individual medicines prescribed from a pool of 21,075 unique medicine brand names.",
+                "Rare prescriptions are notably common (see Figure 4 ).",
+                "In a simulation we conducted, a hypothesized model identifies the top ’N’ most frequently prescribed medications by each doctor, aiming to enhance recognition precision by prioritizing common medicines and ignoring those prescribed less frequently, illustrating the increasing importance of detecting these rarer medications for achieving higher accuracies (see Figure 4 ).",
+                "A subset of 100 prescriptions has been made publicly available [9 ].",
+                "Extracting all information: We initially aimed to extract all information (age, gender, vitals, medication dosages and frequencies, diagnostics, and diagnoses) from the simulated medical records.",
+                "To achieve this, we fine-tuned QWEN VL and LLaVA [10 , 11 ].",
+                "We also evaluated the impact of dataset size and character spacing (e.g., M O N T A I R F X) within the targets to reduce semantic reliance, as suggested in [3 ].",
+                "The training process took 9 days, utilizing 7 A6000 GPUs.",
+                "Medicine names and dosages with LLaVA: Owing to low performance while extracting all details from these simulated medical records, we settled on the less ambitious goal of only extracting medicine names.",
+                "We trained LLaVA 1.6 with the Mistral 7B LLM and the CLIP vision encoder, connected via a trainable projector as in Figure 5 [11 , 13 ].",
+                "We employed LoRA for fine-tuning with a rank of 128 and an alpha of 256 to allow extensive fine-tuning.",
+                "The initial learning rate was set at 2e-5, with a warm-up ratio of 0.03.",
+                "We also used DeepSpeed’s ZeRO Stage 3 to train on 7 A6000s for 3.5 days.",
+                "In our experiments, the learning rate declined sharply during the 3rd epoch.",
+                "While calculating accuracy, we considered getting either medicine name or dosage wrong to be a mistake for the entire medication.",
+                "Things to note: We now noticed the following: Importance of the Vision Encoder: The first LLaVA paper states that the the CLIP vision encoder’s output is aligned with the pre-trained LLM word embeddings via the projector [12 ].",
+                "Consequently, if CLIP’s handwriting performance is inadequate, the LLM has limited capacity to rectify these deficiencies during fine-tuning.",
+                "Challenge with CLIP at HWR: Although zero-shot CLIP generally outperforms fully supervised linear classifiers on ResNet-50, its performance is notably deficient on the MNIST dataset [13 ].",
+                "The best performing model: For our analysis, we evaluated several prominent MLLMs on the IAM Line handwriting dataset against the non-transformer state-of-the-art model that is OrigamiNet [14 ].",
+                "The error rates of each model are plotted in Figure 6 .",
+                "While general MLLMs have demonstrated somewhat comparable performance against non-transformer state-of-the-art methods in OCR tasks, our findings reveal a far more substantial performance gap in HWR [4 , 15 ].",
+                "We must highlight that HWR is generally more challenging than OCR.",
+                "We proceeded to use Idefics2 due to its superior HWR performance.",
+                "We must also mention that Idefics2 has been trained on PDF documents to improve its OCR performance [15 ].",
+                "Medicine names and dosages with Idefics2: We fine-tuned Idefics2, which employs the SigLIP vision encoder and Mistral 7B [15 , 16 ].",
+                "Idefics-2 supports image resolutions up to 980x980 compared to LLaVA’s 672x672 and QWEN’s 480x480, making it especially strong at OCR [15 ].",
+                "We used QLoRA and Distributed Data Parallel (DDP) for training, and used the same rank and alpha as in LLaVA.",
+                "We trained on 6 A6000s for a total of 13 days (including below experiments).",
+                "Idefics2 and LLaVA perform well on common medications but struggle with rarer ones (see Figure 9 ).",
+                "For Idefics2, along with no extra information for 1 epoch (Model A), we investigated augmenting the recognition process with: Doctor’s specialty (Model B): This helps the model narrow down likely prescriptions for each specialty.",
+                "We ran a second epoch to see if scores would improve (Model C).",
+                "Patient age, gender, and top 15 most frequently prescribed medications by the doctor for 1 epoch (Model D): This information helps to identify the patient type and provides a clearer understanding of the doctor’s prescribing tendencies."
+            ]
+        },
+        "6": {
+            "3": [
+                "Dataset: The novelty of our work lies in the application of MLLMs and the utilization of a novel simulated dataset of 743,118 handwritten medical records, realistically mimicking patient type frequencies, created by 1,133 doctors across 52 specialties with the 6 most frequent shown in Table 2 .",
+                "After filtering for spam, 513,407 records were used for training and 15,000 for testing.",
+                "This dataset includes 1,386,015 individual medicines prescribed from a pool of 21,075 unique medicine brand names.",
+                "Rare prescriptions are notably common (see Figure 4 ).",
+                "In a simulation we conducted, a hypothesized model identifies the top ’N’ most frequently prescribed medications by each doctor, aiming to enhance recognition precision by prioritizing common medicines and ignoring those prescribed less frequently, illustrating the increasing importance of detecting these rarer medications for achieving higher accuracies (see Figure 4 ).",
+                "A subset of 100 prescriptions has been made publicly available [9 ].",
+                "Extracting all information: We initially aimed to extract all information (age, gender, vitals, medication dosages and frequencies, diagnostics, and diagnoses) from the simulated medical records.",
+                "To achieve this, we fine-tuned QWEN VL and LLaVA [10 , 11 ].",
+                "We also evaluated the impact of dataset size and character spacing (e.g., M O N T A I R F X) within the targets to reduce semantic reliance, as suggested in [3 ].",
+                "The training process took 9 days, utilizing 7 A6000 GPUs.",
+                "Medicine names and dosages with LLaVA: Owing to low performance while extracting all details from these simulated medical records, we settled on the less ambitious goal of only extracting medicine names.",
+                "We trained LLaVA 1.6 with the Mistral 7B LLM and the CLIP vision encoder, connected via a trainable projector as in Figure 5 [11 , 13 ].",
+                "We employed LoRA for fine-tuning with a rank of 128 and an alpha of 256 to allow extensive fine-tuning.",
+                "The initial learning rate was set at 2e-5, with a warm-up ratio of 0.03.",
+                "We also used DeepSpeed’s ZeRO Stage 3 to train on 7 A6000s for 3.5 days.",
+                "In our experiments, the learning rate declined sharply during the 3rd epoch.",
+                "While calculating accuracy, we considered getting either medicine name or dosage wrong to be a mistake for the entire medication.",
+                "Things to note: We now noticed the following: Importance of the Vision Encoder: The first LLaVA paper states that the the CLIP vision encoder’s output is aligned with the pre-trained LLM word embeddings via the projector [12 ].",
+                "Consequently, if CLIP’s handwriting performance is inadequate, the LLM has limited capacity to rectify these deficiencies during fine-tuning.",
+                "Challenge with CLIP at HWR: Although zero-shot CLIP generally outperforms fully supervised linear classifiers on ResNet-50, its performance is notably deficient on the MNIST dataset [13 ].",
+                "The best performing model: For our analysis, we evaluated several prominent MLLMs on the IAM Line handwriting dataset against the non-transformer state-of-the-art model that is OrigamiNet [14 ].",
+                "The error rates of each model are plotted in Figure 6 .",
+                "While general MLLMs have demonstrated somewhat comparable performance against non-transformer state-of-the-art methods in OCR tasks, our findings reveal a far more substantial performance gap in HWR [4 , 15 ].",
+                "We must highlight that HWR is generally more challenging than OCR.",
+                "We proceeded to use Idefics2 due to its superior HWR performance.",
+                "We must also mention that Idefics2 has been trained on PDF documents to improve its OCR performance [15 ].",
+                "Medicine names and dosages with Idefics2: We fine-tuned Idefics2, which employs the SigLIP vision encoder and Mistral 7B [15 , 16 ].",
+                "Idefics-2 supports image resolutions up to 980x980 compared to LLaVA’s 672x672 and QWEN’s 480x480, making it especially strong at OCR [15 ].",
+                "We used QLoRA and Distributed Data Parallel (DDP) for training, and used the same rank and alpha as in LLaVA.",
+                "We trained on 6 A6000s for a total of 13 days (including below experiments).",
+                "Idefics2 and LLaVA perform well on common medications but struggle with rarer ones (see Figure 9 ).",
+                "For Idefics2, along with no extra information for 1 epoch (Model A), we investigated augmenting the recognition process with: Doctor’s specialty (Model B): This helps the model narrow down likely prescriptions for each specialty.",
+                "We ran a second epoch to see if scores would improve (Model C).",
+                "Patient age, gender, and top 15 most frequently prescribed medications by the doctor for 1 epoch (Model D): This information helps to identify the patient type and provides a clearer understanding of the doctor’s prescribing tendencies."
+            ]
+        },
+        "7": {
+            "4": [
+                "Extracting all information: QWEN yielded a negligible F1 score of 7% after 5 epochs.",
+                "LLaVA achieved a maximum average F1 score of 40%, and its accuracy on medicine names was limited to 49%.",
+                "Results are in Table 3 .",
+                "Medicine names and dosages with LLaVA: We achieved a final F1 score of 79.8%.",
+                "Training and validation accuracies are illustrated in Figure 7 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 .",
+                "Medicine names and dosages with Idefics2: On our first epoch, we got an F1 score of 82%.",
+                "All our results are in Figure 8 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 ."
+            ]
+        },
+        "8": {
+            "4": [
+                "Extracting all information: QWEN yielded a negligible F1 score of 7% after 5 epochs.",
+                "LLaVA achieved a maximum average F1 score of 40%, and its accuracy on medicine names was limited to 49%.",
+                "Results are in Table 3 .",
+                "Medicine names and dosages with LLaVA: We achieved a final F1 score of 79.8%.",
+                "Training and validation accuracies are illustrated in Figure 7 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 .",
+                "Medicine names and dosages with Idefics2: On our first epoch, we got an F1 score of 82%.",
+                "All our results are in Figure 8 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 ."
+            ]
+        },
+        "9": {
+            "3": [
+                "Dataset: The novelty of our work lies in the application of MLLMs and the utilization of a novel simulated dataset of 743,118 handwritten medical records, realistically mimicking patient type frequencies, created by 1,133 doctors across 52 specialties with the 6 most frequent shown in Table 2 .",
+                "After filtering for spam, 513,407 records were used for training and 15,000 for testing.",
+                "This dataset includes 1,386,015 individual medicines prescribed from a pool of 21,075 unique medicine brand names.",
+                "Rare prescriptions are notably common (see Figure 4 ).",
+                "In a simulation we conducted, a hypothesized model identifies the top ’N’ most frequently prescribed medications by each doctor, aiming to enhance recognition precision by prioritizing common medicines and ignoring those prescribed less frequently, illustrating the increasing importance of detecting these rarer medications for achieving higher accuracies (see Figure 4 ).",
+                "A subset of 100 prescriptions has been made publicly available [9 ].",
+                "Extracting all information: We initially aimed to extract all information (age, gender, vitals, medication dosages and frequencies, diagnostics, and diagnoses) from the simulated medical records.",
+                "To achieve this, we fine-tuned QWEN VL and LLaVA [10 , 11 ].",
+                "We also evaluated the impact of dataset size and character spacing (e.g., M O N T A I R F X) within the targets to reduce semantic reliance, as suggested in [3 ].",
+                "The training process took 9 days, utilizing 7 A6000 GPUs.",
+                "Medicine names and dosages with LLaVA: Owing to low performance while extracting all details from these simulated medical records, we settled on the less ambitious goal of only extracting medicine names.",
+                "We trained LLaVA 1.6 with the Mistral 7B LLM and the CLIP vision encoder, connected via a trainable projector as in Figure 5 [11 , 13 ].",
+                "We employed LoRA for fine-tuning with a rank of 128 and an alpha of 256 to allow extensive fine-tuning.",
+                "The initial learning rate was set at 2e-5, with a warm-up ratio of 0.03.",
+                "We also used DeepSpeed’s ZeRO Stage 3 to train on 7 A6000s for 3.5 days.",
+                "In our experiments, the learning rate declined sharply during the 3rd epoch.",
+                "While calculating accuracy, we considered getting either medicine name or dosage wrong to be a mistake for the entire medication.",
+                "Things to note: We now noticed the following: Importance of the Vision Encoder: The first LLaVA paper states that the the CLIP vision encoder’s output is aligned with the pre-trained LLM word embeddings via the projector [12 ].",
+                "Consequently, if CLIP’s handwriting performance is inadequate, the LLM has limited capacity to rectify these deficiencies during fine-tuning.",
+                "Challenge with CLIP at HWR: Although zero-shot CLIP generally outperforms fully supervised linear classifiers on ResNet-50, its performance is notably deficient on the MNIST dataset [13 ].",
+                "The best performing model: For our analysis, we evaluated several prominent MLLMs on the IAM Line handwriting dataset against the non-transformer state-of-the-art model that is OrigamiNet [14 ].",
+                "The error rates of each model are plotted in Figure 6 .",
+                "While general MLLMs have demonstrated somewhat comparable performance against non-transformer state-of-the-art methods in OCR tasks, our findings reveal a far more substantial performance gap in HWR [4 , 15 ].",
+                "We must highlight that HWR is generally more challenging than OCR.",
+                "We proceeded to use Idefics2 due to its superior HWR performance.",
+                "We must also mention that Idefics2 has been trained on PDF documents to improve its OCR performance [15 ].",
+                "Medicine names and dosages with Idefics2: We fine-tuned Idefics2, which employs the SigLIP vision encoder and Mistral 7B [15 , 16 ].",
+                "Idefics-2 supports image resolutions up to 980x980 compared to LLaVA’s 672x672 and QWEN’s 480x480, making it especially strong at OCR [15 ].",
+                "We used QLoRA and Distributed Data Parallel (DDP) for training, and used the same rank and alpha as in LLaVA.",
+                "We trained on 6 A6000s for a total of 13 days (including below experiments).",
+                "Idefics2 and LLaVA perform well on common medications but struggle with rarer ones (see Figure 9 ).",
+                "For Idefics2, along with no extra information for 1 epoch (Model A), we investigated augmenting the recognition process with: Doctor’s specialty (Model B): This helps the model narrow down likely prescriptions for each specialty.",
+                "We ran a second epoch to see if scores would improve (Model C).",
+                "Patient age, gender, and top 15 most frequently prescribed medications by the doctor for 1 epoch (Model D): This information helps to identify the patient type and provides a clearer understanding of the doctor’s prescribing tendencies."
+            ],
+            "4": [
+                "Extracting all information: QWEN yielded a negligible F1 score of 7% after 5 epochs.",
+                "LLaVA achieved a maximum average F1 score of 40%, and its accuracy on medicine names was limited to 49%.",
+                "Results are in Table 3 .",
+                "Medicine names and dosages with LLaVA: We achieved a final F1 score of 79.8%.",
+                "Training and validation accuracies are illustrated in Figure 7 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 .",
+                "Medicine names and dosages with Idefics2: On our first epoch, we got an F1 score of 82%.",
+                "All our results are in Figure 8 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 ."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "1": [
+                "Handwritten prescriptions dominate medical records in India, despite known high error rates.",
+                "Once written, they are often impossible for untrained individuals to decipher without the help of a pharmacist.",
+                "A study conducted in South Africa concluded that pharmacists read medical records with a median correct percentage of 75% indicating the increased risk of wrongful medication [1 ].",
+                "Addressing the challenge of accurately reading handwritten prescriptions is complex and cannot be solved effectively using unspecialized models (see Table 1 ).",
+                "MLLMs have recently demonstrated state-of-the-art performance in Optical Character Recognition (OCR) [2 ].",
+                "Building on this success, we applied these models to the challenging task of Hand Writing Recognition (HWR).",
+                "Our results are promising and in real world scenarios surpass existing computer vision approaches."
+            ]
+        },
+        "2": {
+            "3": [
+                "Dataset: The novelty of our work lies in the application of MLLMs and the utilization of a novel simulated dataset of 743,118 handwritten medical records, realistically mimicking patient type frequencies, created by 1,133 doctors across 52 specialties with the 6 most frequent shown in Table 2 .",
+                "After filtering for spam, 513,407 records were used for training and 15,000 for testing.",
+                "This dataset includes 1,386,015 individual medicines prescribed from a pool of 21,075 unique medicine brand names.",
+                "Rare prescriptions are notably common (see Figure 4 ).",
+                "In a simulation we conducted, a hypothesized model identifies the top ’N’ most frequently prescribed medications by each doctor, aiming to enhance recognition precision by prioritizing common medicines and ignoring those prescribed less frequently, illustrating the increasing importance of detecting these rarer medications for achieving higher accuracies (see Figure 4 ).",
+                "A subset of 100 prescriptions has been made publicly available [9 ].",
+                "Extracting all information: We initially aimed to extract all information (age, gender, vitals, medication dosages and frequencies, diagnostics, and diagnoses) from the simulated medical records.",
+                "To achieve this, we fine-tuned QWEN VL and LLaVA [10 , 11 ].",
+                "We also evaluated the impact of dataset size and character spacing (e.g., M O N T A I R F X) within the targets to reduce semantic reliance, as suggested in [3 ].",
+                "The training process took 9 days, utilizing 7 A6000 GPUs.",
+                "Medicine names and dosages with LLaVA: Owing to low performance while extracting all details from these simulated medical records, we settled on the less ambitious goal of only extracting medicine names.",
+                "We trained LLaVA 1.6 with the Mistral 7B LLM and the CLIP vision encoder, connected via a trainable projector as in Figure 5 [11 , 13 ].",
+                "We employed LoRA for fine-tuning with a rank of 128 and an alpha of 256 to allow extensive fine-tuning.",
+                "The initial learning rate was set at 2e-5, with a warm-up ratio of 0.03.",
+                "We also used DeepSpeed’s ZeRO Stage 3 to train on 7 A6000s for 3.5 days.",
+                "In our experiments, the learning rate declined sharply during the 3rd epoch.",
+                "While calculating accuracy, we considered getting either medicine name or dosage wrong to be a mistake for the entire medication.",
+                "Things to note: We now noticed the following: Importance of the Vision Encoder: The first LLaVA paper states that the the CLIP vision encoder’s output is aligned with the pre-trained LLM word embeddings via the projector [12 ].",
+                "Consequently, if CLIP’s handwriting performance is inadequate, the LLM has limited capacity to rectify these deficiencies during fine-tuning.",
+                "Challenge with CLIP at HWR: Although zero-shot CLIP generally outperforms fully supervised linear classifiers on ResNet-50, its performance is notably deficient on the MNIST dataset [13 ].",
+                "The best performing model: For our analysis, we evaluated several prominent MLLMs on the IAM Line handwriting dataset against the non-transformer state-of-the-art model that is OrigamiNet [14 ].",
+                "The error rates of each model are plotted in Figure 6 .",
+                "While general MLLMs have demonstrated somewhat comparable performance against non-transformer state-of-the-art methods in OCR tasks, our findings reveal a far more substantial performance gap in HWR [4 , 15 ].",
+                "We must highlight that HWR is generally more challenging than OCR.",
+                "We proceeded to use Idefics2 due to its superior HWR performance.",
+                "We must also mention that Idefics2 has been trained on PDF documents to improve its OCR performance [15 ].",
+                "Medicine names and dosages with Idefics2: We fine-tuned Idefics2, which employs the SigLIP vision encoder and Mistral 7B [15 , 16 ].",
+                "Idefics-2 supports image resolutions up to 980x980 compared to LLaVA’s 672x672 and QWEN’s 480x480, making it especially strong at OCR [15 ].",
+                "We used QLoRA and Distributed Data Parallel (DDP) for training, and used the same rank and alpha as in LLaVA.",
+                "We trained on 6 A6000s for a total of 13 days (including below experiments).",
+                "Idefics2 and LLaVA perform well on common medications but struggle with rarer ones (see Figure 9 ).",
+                "For Idefics2, along with no extra information for 1 epoch (Model A), we investigated augmenting the recognition process with: Doctor’s specialty (Model B): This helps the model narrow down likely prescriptions for each specialty.",
+                "We ran a second epoch to see if scores would improve (Model C).",
+                "Patient age, gender, and top 15 most frequently prescribed medications by the doctor for 1 epoch (Model D): This information helps to identify the patient type and provides a clearer understanding of the doctor’s prescribing tendencies."
+            ]
+        },
+        "3": {
+            "4": [
+                "Extracting all information: QWEN yielded a negligible F1 score of 7% after 5 epochs.",
+                "LLaVA achieved a maximum average F1 score of 40%, and its accuracy on medicine names was limited to 49%.",
+                "Results are in Table 3 .",
+                "Medicine names and dosages with LLaVA: We achieved a final F1 score of 79.8%.",
+                "Training and validation accuracies are illustrated in Figure 7 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 .",
+                "Medicine names and dosages with Idefics2: On our first epoch, we got an F1 score of 82%.",
+                "All our results are in Figure 8 .",
+                "Percentage of occupation of various medicines in prediction data versus target data has been plotted in Figure 9 ."
+            ]
+        }
+    },
+    "image_result": {
+        "4": {
+            "3": {
+                "related_sentences_ids": [
+                    3,
+                    4
+                ]
+            },
+            "5": {
+                "related_sentences_ids": [
+                    2
+                ]
+            }
+        },
+        "6": {
+            "3": {
+                "related_sentences_ids": [
+                    22,
+                    23
+                ]
+            }
+        },
+        "7": {
+            "4": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "8": {
+            "4": {
+                "related_sentences_ids": [
+                    6,
+                    7
+                ]
+            }
+        },
+        "9": {
+            "3": {
+                "related_sentences_ids": [
+                    28
+                ]
+            },
+            "4": {
+                "related_sentences_ids": [
+                    5,
+                    8
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    3
+                ]
+            }
+        },
+        "2": {
+            "3": {
+                "related_sentences_ids": [
+                    0,
+                    5,
+                    29
+                ]
+            }
+        },
+        "3": {
+            "4": {
+                "related_sentences_ids": [
+                    2,
+                    3
+                ]
+            }
+        }
+    }
+}

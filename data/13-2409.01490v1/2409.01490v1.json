@@ -1,0 +1,439 @@
+{
+    "title": "Comparison of control regularization techniques for minimum-fuel low-thrust trajectory design using indirect methods",
+    "abstract": "Minimum-fuel low-thrust trajectories typically consist of a finite, yet unknown number of switches in the thrust magnitude profile. This optimality-driven characteristic of minimum-fuel trajectories poses a challenge to the numerical methods that are typically used for solving the resulting Hamiltonian boundary-value problems (BVPs). In this paper, we compare the impact of the popular hyperbolic-tangent-based smoothing with a novel L2-norm-based smoothing on the convergence performance of quasi-Newton gradient-based methods. Both smoothing methods are applied directly at the level of control, which offer a significant implementation simplicity. We also investigate the application of each method in scenarios where the State Transition Matrix (STM) is used for accurate calculation of the sensitivities of the residual vector of the resulting BVPs with respect to the unknown initial costate values. The effectiveness of each control smoothing method is assessed across several benchmark minimum-fuel low-thrust trajectory optimization problems.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Trajectory optimization of space vehicles [1  ###reference_b1###] is an important task in space mission design and for solving problems in orbital mechanics and astrodynamics [2  ###reference_b2###]. Efficient techniques that are used for solving trajectory optimization problems affect the quality and economic cost of space missions. In the past couple of decades, advances in electric propulsion technology have led to the design and use of spacecraft thrusters. Due to their high specific impulse values (typically one order of magnitude larger than their chemical rocket counterparts), electric thrusters offer significant fuel efficiency [3  ###reference_b3###].\nUpon using electric propulsion systems, the resulting low-thrust trajectories may consist of multiple orbital revolutions around the central body [4  ###reference_b4###, 5  ###reference_b5###]. In fact, for low-thrust planet-centric trajectories, the number of orbital revolutions can exceed beyond a few hundreds [6  ###reference_b6###, 7  ###reference_b7###]. In addition, depending on the considered performance index (i.e., when optimality is sought with respect to either fuel consumption or time of flight), the spacecraft thruster(s) may not operate at all times and the optimal solution may consist of a finite, but unknown number of thrusting and coasting arcs. The sequence of thrusting and coasting arcs is referred to as the structure of the optimal control profile, where the duration of each one of the arcs is unknown and has to be determined.\nNumerical methods that are used for solving practical optimal control and trajectory optimization problems are broadly classified under direct and indirect optimization methods [8  ###reference_b8###, 9  ###reference_b9###]. Both numerical methods have been used extensively for solving spacecraft trajectory optimization problems. Indirect/variational approaches to optimal control, rooted in the calculus of variations, construct a boundary-value problem (BVP) by using Lagrangian multipliers (also called co-states) associated with every state to incorporate the system’s dynamics as nonlinear equality constraints, resulting in Hamiltonian BVPs. The simplest form of BVPs, i.e., when no control or state-path constraints are considered, reduce to two-point boundary value problems (TPBVPs). To solve the resulting TPBVPs, one can leverage quasi-Newton gradient-based root-solving methods that iterate (for most problems) on the unknown co-state values at boundaries to generate solutions (consisting of states, costates, and control time histories) that satisfy necessary conditions of optimality. In this paper, we focus on indirect optimization methods, for three reasons:\n1) In astrodynamics and orbital mechanics problems, the motion of spacecraft is predominantly governed by the Keplerian motion (for the most part of the trajectory within the sphere of influence of the central body). Thus, the acceleration produced by low-thrust propulsion systems is small compared to the dominant central-body gravitational acceleration and third-body perturbations. Even if the control produced by the propulsion system is considered, the changes of the orbital elements remain relatively small (depending on the magnitude of the thrust). This makes low-thrust trajectories trajectory optimization problems to become “easier” to solve, compared to the trajectory optimization of atmospheric flight vehicles that are subject to significant forces that can no longer be considered as perturbations. Thus, indirect methods remain an alternative choice for formulating and solving low-thrust trajectory optimization problems.\n2) Indirect approaches, in principle, produce high-resolution solutions that represent the most accurate achievable solutions for the same local/global extremal/optimal solutions. In the context of trajectory optimization, high-resolution solutions correspond to ones that present changes in the states and controls with a high temporal resolution, and more importantly, capture all events (such as entry to and exit from eclipses) with a high accuracy. This accuracy is important since one can use the solutions obtained using indirect methods as baseline solutions to determine the gap (or sacrifice) in optimality (however small or large) associated with the solutions obtained using direct optimization methods [10  ###reference_b10###]. An example comparison between indirect and convex-optimization based methods is conducted in [11  ###reference_b11###] when minimum-fuel trajectories are considered. Perhaps, another equally important distinction is that historically, indirect optimization methods have been combined with homotopy and numerical continuation methods. This combination has been a necessity to alleviate the numerical challenges associated with solving practical optimal control problems, but homotopy techniques have revealed a more “global” and insightful mapping of the space of solutions (a.k.a. extremal field maps) [12  ###reference_b12###]. Examples include the class of minimum-time orbit transfer maneuvers with many local extremals [13  ###reference_b13###, 14  ###reference_b14###, 15  ###reference_b15###, 16  ###reference_b16###]. For the class of fixed-time rendezvous-type minimum-fuel trajectory optimization problems, a systematic study can be performed to the number of orbital revolutions to determine the global minimum-fuel solution [12  ###reference_b12###].\n3) The idea of control regularization, which falls under the general principle of “invariant embedding” is a key enabler for solving TPBVPs. In particular, consideration of state, control and mixed state-control inequality constraints is more relevant and of interest, when we use indirect formalism of optimal control theory. Direct optimization methods, have been historically favored since they can deal with different types of constraints due to the fact that constraints are enforced at a finite number of (mesh) points and have a larger domain of convergence compared to indirect methods [17  ###reference_b17###]. For indirect methods, numerical solutions of practical optimal control problems have been faced with various challenges associated with not only discontinuous changes in controls, but also due to derivation of the necessary (most of the time) conditions of optimality, in particular, for problems that have to deal with different types of inequality constraints. However, significant progresses have been made in recent years that have allowed indirect methods to solve quite challenging optimal control problems including the unified trigonometrizaton method, UTM [18  ###reference_b18###, 19  ###reference_b19###, 20  ###reference_b20###, 21  ###reference_b21###, 22  ###reference_b22###], vectorized trigonometric regularization (VTR) [23  ###reference_b23###], and generalized vectorized trigonometric regularization (GVTR) [24  ###reference_b24###].\nIn minimum-fuel trajectory optimization problems, the presence of thrusting and coasting arcs is a consequence of applying Pontryagin’s minimum principle [25  ###reference_b25###]. For minimum-time maneuvers, the optimality principle requires the thruster to operate at its maximum thrusting capability during the entire maneuver time [26  ###reference_b26###]; however, it is still possible to have coasting arcs if the optimization problem has to take into account eclipses mostly during the planet-centric phases of flights [27  ###reference_b27###, 28  ###reference_b28###] and for cislunar trajectory optimization problems [29  ###reference_b29###]. For minimum-fuel trajectory optimization problems, the optimal bang-off-bang thrust profile causes the Jacobian (used in gradient-based solvers for determining the search direction) to become singular [30  ###reference_b30###, 25  ###reference_b25###], which in turn deteriorates the selection of the descent direction and renders the numerical solution impossible. The existence of multiple throttle switches exacerbates the issue, and reduces the basin of attraction of the numerical methods [25  ###reference_b25###, 31  ###reference_b31###, 32  ###reference_b32###].\nTo overcome the singularity in the Jacobian, the TPBVPs associated with minimum-fuel trajectory optimization problems are typically solved through various regularization methods, such as those that regularize the non-smooth thrust/throttle profiles. Control regularization methods such as logarithmic smoothing [30  ###reference_b30###], extended logarithmic smoothing [33  ###reference_b33###], hyperbolic tangent smoothing (HTS) [34  ###reference_b34###] are among the popular and efficient methods for attenuating the issues with non-smooth control profiles. Through regularization methods, the non-smooth optimal control problem is embedded into a one- or multiple-parameter family of smooth neighboring optimal control problems. Then, standard (or advanced) numerical continuation and/or homotopy methods are used to solve the resulting family of smooth TPBVPs until a solution to the original optimal control problem is obtained [9  ###reference_b9###].\nIn terms of applications, the HTS method is already used to solve interplanetary minimum-fuel trajectory optimization and minimum-time rest-to-rest satellite reorientation problems [34  ###reference_b34###]. One of the main advantages of the HTS method is its ease of implementation. One can proceed with the standard approach to the optimal control problem and determine the so-called thrust/throttle switching function. Then, the HTS method is applied as a filter to the thrust switching function to form a smooth approximation of the theoretically-optimal bang-bang thrust profile. Thus, the HTS method is directly applied at the control level, which is an important feature because the standard procedure for formulating the necessary conditions (using indirect methods) remains unaffected. The HTS method is also a key component of a novel framework – Composite Smooth Control (CSC) – proposed for solving optimal control problems with discrete and multiple modes of operations [35  ###reference_b35###, 36  ###reference_b36###]. The CSC framework and the HTS method are also used for co-optimization of spacecraft propulsion system and its trajectory [37  ###reference_b37###], optimal mode-selection and net payload mass optimization using indirect optimization methods [38  ###reference_b38###], multimode trajectory optimization with low-thrust gravity-assist maneuvers [39  ###reference_b39###], eclipse-conscious cislunar low-thrust trajectory design [40  ###reference_b40###], and for minimum-fuel asteroid landing trajectory optimization problems [41  ###reference_b41###].\nIn this paper, we compare two state-of-the-art regularization methods, i.e., the HTS method and a recent L2-norm-based regularization, proposed by Taheri and Li [42  ###reference_b42###]. In [42  ###reference_b42###], the utility of the L2-norm-based regularization is demonstrated for solving three optimal control problems: 1) minimum-fuel low-thrust trajectories, 2) the standard Goddard rocket problem with its characteristic bang-singular-bang thrust profile and 3) a minimum-time spacecraft reorientation problem with both bang-bang\nand a second-order singular arc. The L2-norm-based regularization is already used for co-optimization of spacecraft propulsion system and its trajectory using a direct optimization method [43  ###reference_b43###]. The HTS method is already compared against the logarithmic smoothing in [34  ###reference_b34###] and against the standard quadratic smoothing in [44  ###reference_b44###] revealing its advantages by broadening the basin of attraction of the resulting TPBVPs. Application of the HTS combined with the State Transition Matrix (STM) is also studied in [45  ###reference_b45###]. Similar to [45  ###reference_b45###], we consider the impact of accurate calculation of sensitivities for the HTS and L2-norm-based regularization/smoothing methods, when finite-difference and the STM methods, are used. We compare the results of the two methods on two benchmark minimum-fuel trajectory optimization problems."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Problem Formulation",
+            "text": "To assess the impact of control regularization on the convergence performance of numerical methods, we consider two different parameterizations of the motion dynamics using Cartesian coordinates and the set of modified equinoctial elements [33  ###reference_b33###, 46  ###reference_b46###]. In addition, we consider optimizing the trajectory of spacecraft during heliocentric phases of flight with zero hyperbolic excess velocity relative to the departing and arrival bodies. We consider two-body dynamics assumptions and ignore third-body and other types of perturbations (e.g., solar-radiation pressure). The only perturbing acceleration (and at the same time control input) is due to the operation of the propulsion system during the thrusting arcs. These assumptions are consistent with the dynamical models and boundary conditions of the chosen benchmark problems [33  ###reference_b33###]."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Equations of motion",
+            "text": "Following [46  ###reference_b46###], we adopt a unified control-affine representation of the dynamics. Let  denote part of the state vector (e.g., Cartesian coordinates consisting of components of the position and velocity vectors or the six modified equinoctial elements). Let  denote the instantaneous mass of the spacecraft. We adopt a magnitude-vector parameterization of the control-acceleration vector. Let  denote engine throttle input and let  denote the thrust steering unit vector (i.e., ), the acceleration vector produced by the propulsion system can be written as,\nwhere  denotes the maximum thrust magnitude and  denotes the effective exhaust velocity. Here,  is the thruster specific impulse value and  is the Earth’s sea-level gravitational constant. To simplify the problem formulation, it is assumed that the values of  and  remain constant throughout the trajectory. In reality, and for solar-powered low-thrust propulsion systems, these parameters depend on the power that is sent to the engine [37  ###reference_b37###]. Altogether, the control vector can be written as . The time rate of change of  and  can be written as,\nwhere the entries of the  vector and the  matrix depend on the choice of coordinates and/or elements [33  ###reference_b33###, 46  ###reference_b46###]. The main task, in spacecraft trajectory optimization problems, is to determine the time history of the optimal/extremal (denoted by superscript ‘*’) control vector, , such that a performance index is minimized/maximized while equations of motions, given in Eq. (2  ###reference_###), are satisfied along with additional boundary conditions and along-the-path state and control equality/inequality constraints. We proceed by defining the cost functional (a.k.a. the performance index or objective) of the minimum-fuel trajectory optimization problems."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Cost functional of minimum-fuel trajectory optimization problems",
+            "text": "In this paper, we focus on minimum-fuel trajectory optimization problems. In optimal control terminology, the cost functional, , can be stated in various equivalent forms [47  ###reference_b47###]. However, in this paper, we consider the Lagrange form in which the cost functional is expressed in the form of an integral. For spacecraft with a fixed initial mass, minimum-fuel trajectories correspond to minimizing the propellant consumption, which can be stated mathematically as,\nwhere  with . The admissible set of throttle control is listed under the minimization operator.\nPlease note that while optimization appears to be performed only over the control vector, , the optimization is actually performed over all admissible sets of states and controls. However, the time derivative of states (consisting of  and ) is governed by the right-hand side of the differential equations that is given in Eq. (2  ###reference_###). Please also note that one could have formulated the cost functional in Mayer form, as  that considers the negative of the final mass of the spacecraft, minimization of which is equivalent to maximizing the final mass. We proceed by writing the optimal control problem formulation associated with the minimum-fuel trajectory optimization problems, when Cartesian coordinates and MEEs are used."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "Formulation of the minimum-fuel problem using Cartesian coordinates",
+            "text": "Let  and  denote the position and velocity vectors of the center of mass of the spacecraft relative to the origin of the heliocentric frame of reference. Thus, we have . The time rate of change of states can be written as, [46  ###reference_b46###]\nwhere  is the gravitational parameter for the central body (Sun in our problems) and . The time rate of change of position and velocity vectors, given in Eq. (2.3  ###reference_###), can be written as . The minimum-fuel optimal control problem can be written as,\nwhere  and  denote the complete states of the spacecraft at the time of departure from the departing planet (Earth) and  and  denote the fixed position and velocity vectors of the target/arrival body.\nWe can use the indirect formalism of optimal control theory, which treats the state differential equation as constraints [47  ###reference_b47###]. Let  denote the vector of Cartesian coordinates and let  denote the mass costate. We have dropped the argument  from the terms to make the relations more concise. We can proceed by forming the variational Hamiltonian as,\nThe differential equations for the costates are determined using the Euler-Lagrange equation [47  ###reference_b47###] as,\nFollowing the primer vector theory of Lawden [31  ###reference_b31###] and Pontryagin’s minimum principle, the extremal control expressions [44  ###reference_b44###, 45  ###reference_b45###] can be derived and stated compactly as,\nwhere  is the so-called throttle switching function. The primer vector is .\nAccording to Lawden, and for problems in which the direction of the thrust vector is not constrained, the time history of  is continuous, which results in a continuous profile of . However, the value of  depends on the sign of the throttle switching function, which results in discontinuities in . Note that the number and time instants of the zero-crossings of  are not known a priori. The presence of instantaneous changes in the value of  poses significant challenges to numerical solvers and integrators. To overcome this issue, smoothing functions are used, which employ squeezing continuous functions such as the hyperbolic tangent function to map the switching function between 0 and 1. In this paper, we compare the following smoothing functions:\nHyperbolic-Tangent-Based Smoothing [34  ###reference_b34###]:\nL2-norm-Based Smoothing [42  ###reference_b42###]:\nwhere  denotes a smoothing parameter that allows us to control the sharpness of change in throttle. This parameter will be used within a standard numerical continuation method. The main idea, in control regularization, is to embed the non-smooth, piece-wise continuous optimal throttle logic, given in Eq. (8  ###reference_###), into a one-parameter family of smooth curves. In the limit and as the value of  is decreased (from a relatively large value, e.g., ) to small values (e.g., ), the smooth throttle approaches the piece-wise continuous throttle, given in Eq. (8  ###reference_###).\nThe resulting one-parameter family of smooth TPBVPs is summarized as follows: the state differential equations, given in Eq. (2.3  ###reference_###), the costate differential equations, obtained from Eq. (7  ###reference_###), the extremal thrust steering unit vector,  and the throttle switching function, given in Eq. (8  ###reference_###), and the smooth throttle function (either HTS or L2-norm based), given in Eq. (9  ###reference_###) or (10  ###reference_###), and the transversality condition on the costate associated with mass at the final time, .\nThe resulting TPBVP is written as a nonlinear shooting problem as,\nwhere  denotes the vector of unknown initial costates. Typically, the resulting shooting problems are solved using single- or multiple-shooting solution schemes [29  ###reference_b29###]. Note that the initial states at  are known and these conditions are not added to the boundary conditions of the shooting problem. Numerical continuation methods are typically used for solving the problems by setting  and solving the shooting problem. Once a solution to  is obtained, the value of  is decreased, say by a factor of 0.1 or 0.5 (i.e., ). The previous value of  is used as an initial guess for the slightly-modified shooting problem. These steps are repeated until the value of  is smaller than some prescribed user-defined value or subsequent changes in the value of cost, , becomes smaller than a threshold."
+        },
+        {
+            "section_id": "2.4",
+            "parent_section_id": "2",
+            "section_name": "Formulation of the minimum-fuel problem using modified equinoctial elements",
+            "text": "Let the state vector associated with the MEEs be denoted as  (with an abuse of notation). The mappings between MEEs and the Keplerian classical orbital elements (COEs) are as follows [48  ###reference_b48###]: ,\n,\n,\n,\n, , where , , , ,  and , denote the semi-major axis, eccentricity, inclination, right-ascension of the ascending note, argument of periapses, and true anomaly, respectively. The MEEs present an ideal parameterization of the evolution of low-thrust trajectories, avoiding the singularities (associated with zero inclination and eccentricity values) present in the classical orbital elements [46  ###reference_b46###]. The time rate of change of MEEs and mass can be written as,\nwith  and  defined (under the canonical unit scaling with ) as,\nwith  and .\nThe minimum-fuel optimal control problem can be written as,\nwhere  denotes the MEEs of the spacecraft at the time of departure from the departing planet (Earth) and  denote the fixed vector of target MEE values at the end of the trajectory.\nLet  denote (with an abuse of notation) the costate vector associated with the MEEs and let  denote the costate associated with mass. We can proceed and form the Hamiltonian as,\nThe differential equations for the costates associated with MEEs are determined using the Euler-Lagrange equation [47  ###reference_b47###] as,\nFollowing the steps that we followed, when we used the Cartesian coordinates, and upon using the primer vector theory of Lawden and the PMP, the extremal control expressions can be derived and written as\nwhere  is the so-called throttle switching function. It is important to notice that the primer vector, is obtained by modulating the costate vector associated with MEEs by the control influence matrix, i.e., . Please also note that the primer vector, when Cartesian coordiates are used, can be expressed in a similar form, i.e.,  except that the control influence matrix for the set of Cartesian coordinates is  and the costate vector is . Thus, we have , which is identical to the primer vector relation given below Eq. (8  ###reference_###).\nThe resulting smooth TPBVP is summarized as follows: the state differential equations, given in Eq. (12  ###reference_###), the costate differential equations, obtained from Eq. (17  ###reference_###), the extremal thrust steering unit vector,  and the throttle switching function, given in Eq. (18  ###reference_###), and the smooth throttle function (either HTS or L2-norm based), follow the same relations given in Eq. (9  ###reference_###) or (10  ###reference_###) except that the switching function is calculated using the relation given in Eq. (18  ###reference_###), and the transversality condition on the costate associated with mass at the final time, .\nThe resulting TPBVP is written as a shooting problem as\nwhere  denotes the vector of unknown initial costates. Numerical continuation methods are typically used for solving the problems by setting  and solving the shooting problem. Once a solution to  is obtained. The value of  is decreased, say by a factor of 0.1 or 0.5 (i.e., ). The previous value of  is used as an initial guess for this slightly-modified shooting problem. These steps are repeated until the value of  is smaller than some prescribed user-defined value or subsequent changes in the value of cost, , becomes smaller than a user-defined threshold."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Calculation of Sensitivities Using State Transition Matrix",
+            "text": "The TPBVPs associated with minimum-fuel trajectory optimization problems, resulting in nonlinear shooting problems that can be written as,\nIn these problems, the initial states, including the initial mass value, are known. Our objective is to determine the initial costate vector, denoted as . While numerous off-the-shelf root-finding solvers are available, we utilize Powell’s dog-leg method, a well-regarded choice for this category of problems. Powell’s method is a gradient-based numerical solver that leverages the Jacobian to solve a nonlinear system of equations. If the Jacobian function is not provided, it approximates the Jacobian using a Finite Difference (FD) method. Although FD is often effective, it can introduce instability and inefficiency into the solver. Therefore, it is often advantageous to provide Powell’s method with accurate values for the Jacobian of the residual error vector with respect to the unknown decision values.\nIn our trajectory optimization problems, given the TPBVP, and for a fixed value of , we intend to find the Jacobian of the final boundary condition w.r.t. the initial costates, which can be written as,\nTo find the Jacobian, we utilize the State Transition Matrix (STM) [49  ###reference_b49###]. Let  denote the states of a continuous set of differential equations denoted as,\nWe intend to find the Jacobian of  w.r.t. , which can be written as,\nThe solution to the differential equation that is given in Eq. (22  ###reference_###) can be written as,\nWe can take the derivative of both sides of Eq. (24  ###reference_###), and using the definition given in Eq. (23  ###reference_###), we can write\nWe proceed by taking the time derivative of both sides to obtain the differential equation that describes the time derivative of the sensitivity matrix as,\nIn the context of the minimum-fuel trajectory optimization problems,  corresponds to the vector consisting of states , , costates associated with , denoted as , and the costate associated with mass, . Let . From Eq. (21  ###reference_###) and using the chain rule, we have\nThe elements of the  are given in Appendix A. One of the key implementation steps in this derivation is that, the state transition matrix is obtained after substituting the smooth optimal throttle into the right-hand side of the differential equations to respect the continuous state assumption in the STM derivation. The idea of substituting the smooth control is first introduced in [33  ###reference_b33###] to avoid developing an event-detection logic as part of the solution of the resulting TPBVPs.\nPlease note that if the smooth control is not substituted in the right-hand side of the differential equations, an event-detection logic is required to determine the precise zero-crossings of the throttle switching function to update not only the control value, but also to determine a transition matrix that is required to updating the value of the STM matrix after the control switch has occurred. The details involved in deriving the relations are given in [31  ###reference_b31###].\nFinally, after forming the equations for both  and , the system of differential equations consists of 210 differential equations (7 for states and mass, 7 for costates, and  for the Jacobian matrix ). For a randomly initialized costates, we obtain the Jacobian and boundary conditions and reiterate over initial costates using Powell’s method to search for the solution that satisfies the boundary conditions. The solution procedure is similar to [45  ###reference_b45###]."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Results",
+            "text": "We investigate two benchmark fixed-time minimum-fuel trajectory optimization problems: the Earth-to-Mars and Earth-to-Dionysus problems [33  ###reference_b33###]. Given the bang-off-bang nature of optimal control in these scenarios, numerical solvers and integrators face significant challenges. To address this, we compare two smoothing functions, HTS and L2 (short for L2-norm-based) methods, solving both using Cartesian and MEEs as outlined in earlier sections. Additionally, we examine the impact of calculating the sensitivities using the STM for both regularization methods and for both problems. The time and distance units used to solve the problems, respectively, are  s ,  km. The costates for the Cartesian coordinate are randomly generated in the range , and for the MEEs, they are randomly generated in the range  except for , which was randomly generated in the range . Moreover, the relative and absolute tolerances for the numerical integrator are both set to .\nThe code was developed using Python. The Sympy library [50  ###reference_b50###] is employed for modeling the problem, while SciPy [51  ###reference_b51###] is used for numerical integration and root finding. It is noteworthy that the default nonlinear root finder in SciPy utilizes the original Minpack [52  ###reference_b52###] hybrid process, which is an implementation of a modified version of Powell’s dog leg method [53  ###reference_b53###]. In this study, we initially set the value of  to 1 to find an initial solution. The obtained solution is then fed back into the problem with a reduced value of  and solved again. This iterative process continues until  reaches ."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Minimum-Fuel Earth-to-Mars Problem",
+            "text": "In this problem, the spacecraft should leave the Earth and rendezvous with Mars over a fixed time of flight of  days. Only the heliocentric phase of flight is considered, and the hyperbolic excess velocity with respect to Earth (position and velocity with subscript ’’) and Mars (position and velocity with subscript ’’) are assumed to be zero. The parameters and boundary conditions that are used for this problem are summarized in Table 1  ###reference_###. Note that MEEs can be obtained from the Cartesian boundary conditions [46  ###reference_b46###].\n###figure_1### The result of the numerical simulations, for 100 randomly generated set of costates, are summarized in Table 2  ###reference_###. The last column refers to the average time it took for the solution to be found. Note that this average time includes the time for all values of  from 1.0 to . From the results, it is observed that L2 Smoothing has a slight advantage over the HTS method. Moreover, confirming the results of previous studies [33  ###reference_b33###, 45  ###reference_b45###], using the STM method greatly improves the convergence rate of the nonlinear root-finding algorithms. In Table 2  ###reference_###, The optimal obtained mass for this problem is  kg, which is consistent with the globally optimal solution for this benchmark problem [33  ###reference_b33###]. The minimum-fuel trajectory is shown in Fig. 1  ###reference_###. Figure 2  ###reference_### shows the throttle and switching function values for L2 and HTS methods. Figure 3  ###reference_### shows the throttle profile for five different values of the smoothing parameter, which is part of the numerical continuation procedure.\n###figure_2### ###figure_3### ###figure_4### ###figure_5###"
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Minimum-Fuel Earth-to-Dionysus Problem",
+            "text": "###figure_6### In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3  ###reference_### with subscript “” denoting the states for asteroid Dionysus. This problem features multiple extremal points [12  ###reference_b12###] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates. The most optimal solution involves five orbital revolutions, as shown in Fig. 5  ###reference_###. Figure 6  ###reference_### shows the projection of the trajectory onto the  inertial coordinate system. Figure 7  ###reference_### shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods. Figure 8  ###reference_### shows the throttle profile vs. time for 5 different values of the smoothing parameter. Figure 9  ###reference_### shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.\nThe results of the simulations are presented in Table 4  ###reference_###. In total, 100 randomly generated initial costates are considered. In this scenario, the L2 smoothing has a slight advantage over the HTS. The only exception is when the STM is not used while using MEEs. The optimal final mass for this problem is obtained as  kg, which is consistent with the global optimal solution reported in the literature [33  ###reference_b33###].\n###figure_7### ###figure_8### ###figure_9###"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "This study compared the recently introduced L2-norm-based smoothing with the hyperbolic tangent smoothing method for solving minimum-fuel low-thrust trajectories using indirect optimization methods.\nThe resulting two-point boundary-value problems (TPBVPs) are formulated. To enhance the convergence performance of the non-linear root-finding problems associated with the resulting TPBVPs, the State Transition Matrix (STM) method is used for accurate calculation of the sensitivities. The problems were solved using Cartesian coordinates and Modified Equinoctial Orbital Elements (MEE). Two benchmark trajectory optimization problems were solved: 1) a fixed-time minimum-fuel Earth to Mars rendezvous maneuver and 2) a fixed-time minimum-fuel Earth to asteroid Dionysus rendezvous maneuver.\nThe results indicate that for the considered range of costates, the L2-norm-based smoothing function showed a slight advantage over the hyperbolic tangent smoothing method in terms of the percent of convergence, except in the scenario where the problem was solved using MEE without incorporating the STM method. Overall, the results demonstrated that both L2-norm-based and hyperbolic tangent smoothing methods are capable of obtaining optimal trajectories and broaden the basin of convergence of the TPBVPs associated with minimum-fuel trajectory optimization problems."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T1.16.1.1\" style=\"font-size:90%;\">Table 1</span>: </span><span class=\"ltx_text\" id=\"S4.T1.17.2\" style=\"font-size:90%;\">Earth-to-Mars problem: spacecraft mission parameters and initial/final conditions.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.14\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.14.15.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.14.15.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.14.15.1.1.1\">Symbol</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.14.15.1.2\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.14.15.1.2.1\">Value</span> (unit)</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.2.2.2\">\n)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.3.3.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.4.4.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.6.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.5.5.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.6.6.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.8.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.7.7.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.8.8.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.10.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.9.9.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.10.10.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.12.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.11.11.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.12.12.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.14.14\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.13.13.1\"><span class=\"ltx_text ltx_markedasmath\" id=\"S4.T1.13.13.1.1\">TOF</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T1.14.14.2\">\n (days)</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: Earth-to-Mars problem: spacecraft mission parameters and initial/final conditions."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T2.2.1.1\" style=\"font-size:90%;\">Table 2</span>: </span><span class=\"ltx_text\" id=\"S4.T2.3.2\" style=\"font-size:90%;\">Earth-to-Mars problem: comparison of convergence rate for HTS and L2 smoothing and for Cartesian and MEEs with and without the STM.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.4.1.1.1\">Smoothing Function</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.4.1.1.2\">Coordinates</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.4.1.1.3\">STM</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.4.1.1.4\">Convergence %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.4.1.1.5\">Time (s)</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.4.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.4.2.1.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.4.2.1.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.2.1.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.2.1.4\">85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.2.1.5\">1.60</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.3.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T2.4.3.2.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.4.3.2.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.3.2.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.3.2.4\">76</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.3.2.5\">1.62</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.3.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.3.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.3.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.3.4\">89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.3.5\">1.60</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.5.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T2.4.5.4.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.4.5.4.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.5.4.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.5.4.4\">78</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.5.4.5\">1.47</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.6.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.4.6.5.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.4.6.5.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.6.5.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.6.5.4\">76</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.6.5.5\">1.25</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.7.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T2.4.7.6.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.4.7.6.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.7.6.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.7.6.4\">75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.7.6.5\">0.98</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.8.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.4.8.7.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.4.8.7.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.8.7.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.8.7.4\">77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.8.7.5\">1.37</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.9.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_l ltx_border_r\" id=\"S4.T2.4.9.8.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S4.T2.4.9.8.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.4.9.8.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.4.9.8.4\">66</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.4.9.8.5\">1.29</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Earth-to-Mars problem: comparison of convergence rate for HTS and L2 smoothing and for Cartesian and MEEs with and without the STM."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T3.16.1.1\" style=\"font-size:90%;\">Table 3</span>: </span><span class=\"ltx_text\" id=\"S4.T3.17.2\" style=\"font-size:90%;\">Earth-to-Dionysus problem: spacecraft mission parameters and initial/final conditions.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.14\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.14.15.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.14.15.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.14.15.1.1.1\">Symbol</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.14.15.1.2\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.14.15.1.2.1\">Value</span> (unit)</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.2\">\n)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.3.3.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.4.4.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.6.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.5.5.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.6.6.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.8.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.7.7.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.8.8.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.10.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.9.9.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.10.10.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.12.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.11.11.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.12.12.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.14\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.13.13.1\"><span class=\"ltx_text ltx_markedasmath\" id=\"S4.T3.13.13.1.1\">TOF</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T3.14.14.2\">\n days</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Earth-to-Dionysus problem: spacecraft mission parameters and initial/final conditions."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T4.2.1.1\" style=\"font-size:90%;\">Table 4</span>: </span><span class=\"ltx_text\" id=\"S4.T4.3.2\" style=\"font-size:90%;\">Earth-to-Dionysus problem: comparison of results using Cartesian and MEEs for L2 and HTS methods and with and without the STM.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T4.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T4.4.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.4.1.1.1\">Smoothing Function</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.4.1.1.2\">Coordinates</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.4.1.1.3\">STM</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.4.1.1.4\">Convergence %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.4.1.1.5\">Time (s)</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T4.4.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.4.2.1.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.4.2.1.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.2.1.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.2.1.4\">34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.2.1.5\">20.48</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.3.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T4.4.3.2.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.4.3.2.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.3.2.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.3.2.4\">3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.3.2.5\">9.33</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.4.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.4.4.3.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.4.4.3.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.4.3.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.4.3.4\">40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.4.3.5\">22.34</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.5.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T4.4.5.4.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.4.5.4.2\">Cartesian</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.5.4.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.5.4.4\">3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.5.4.5\">19.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.6.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.4.6.5.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.4.6.5.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.6.5.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.6.5.4\">70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.6.5.5\">5.05</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.7.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T4.4.7.6.1\">Hyperbolic Tangent</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.4.7.6.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.7.6.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.7.6.4\">36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T4.4.7.6.5\">4.23</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.8.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.4.8.7.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.4.8.7.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.8.7.3\">True</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.8.7.4\">72</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.4.8.7.5\">5.35</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.9.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_l ltx_border_r\" id=\"S4.T4.4.9.8.1\">L2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S4.T4.4.9.8.2\">MEE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T4.4.9.8.3\">False</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T4.4.9.8.4\">34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T4.4.9.8.5\">4.01</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 4: Earth-to-Dionysus problem: comparison of results using Cartesian and MEEs for L2 and HTS methods and with and without the STM."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.01490v1_figure_1.png",
+            "caption": "Figure 1: Earth-to-Mars problem: x−y𝑥𝑦x-yitalic_x - italic_y view of the optimal trajectory for ρ=1.0×10−5𝜌1.0superscript105\\rho=1.0\\times 10^{-5}italic_ρ = 1.0 × 10 start_POSTSUPERSCRIPT - 5 end_POSTSUPERSCRIPT. The red arrows show the thrust direction.",
+            "url": "http://arxiv.org/html/2409.01490v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.01490v1_figure_2.png",
+            "caption": "Figure 2: Earth-to-Mars problem: throttle and switching function vs. time for ρ=1.0×10−5𝜌1.0superscript105\\rho=1.0\\times 10^{-5}italic_ρ = 1.0 × 10 start_POSTSUPERSCRIPT - 5 end_POSTSUPERSCRIPT.",
+            "url": "http://arxiv.org/html/2409.01490v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.01490v1_figure_3.png",
+            "caption": "Figure 3: Earth-to-Mars problem: throttle profile vs. time for different values of ρ𝜌\\rhoitalic_ρ.",
+            "url": "http://arxiv.org/html/2409.01490v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2409.01490v1_figure_4.png",
+            "caption": "Figure 4: Earth-to-Mars problem: final mass vs. ρ𝜌\\rhoitalic_ρ.",
+            "url": "http://arxiv.org/html/2409.01490v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2409.01490v1_figure_5.png",
+            "caption": "Figure 5: Earth-to-Dionysus problem: optimal trajectory for ρ=1.0×10−5𝜌1.0superscript105\\rho=1.0\\times 10^{-5}italic_ρ = 1.0 × 10 start_POSTSUPERSCRIPT - 5 end_POSTSUPERSCRIPT. The red arrows show the thrust direction.",
+            "url": "http://arxiv.org/html/2409.01490v1/x5.png"
+        },
+        "6": {
+            "figure_path": "2409.01490v1_figure_6.png",
+            "caption": "Figure 6: Earth-to-Dionysus problem: x−y𝑥𝑦x-yitalic_x - italic_y view of the optimal trajectory for ρ=1.0×10−5𝜌1.0superscript105\\rho=1.0\\times 10^{-5}italic_ρ = 1.0 × 10 start_POSTSUPERSCRIPT - 5 end_POSTSUPERSCRIPT.",
+            "url": "http://arxiv.org/html/2409.01490v1/x6.png"
+        },
+        "7": {
+            "figure_path": "2409.01490v1_figure_7.png",
+            "caption": "Figure 7: Earth-to-Dionysus problem: throttle and switching function vs. time for ρ=1.0×10−5𝜌1.0superscript105\\rho=1.0\\times 10^{-5}italic_ρ = 1.0 × 10 start_POSTSUPERSCRIPT - 5 end_POSTSUPERSCRIPT.",
+            "url": "http://arxiv.org/html/2409.01490v1/x7.png"
+        },
+        "8": {
+            "figure_path": "2409.01490v1_figure_8.png",
+            "caption": "Figure 8: Earth-to-Dionysus problem: throttle vs. time for different values of ρ𝜌\\rhoitalic_ρ.",
+            "url": "http://arxiv.org/html/2409.01490v1/x8.png"
+        },
+        "9": {
+            "figure_path": "2409.01490v1_figure_9.png",
+            "caption": "Figure 9: Earth-to-Dionysus problem: final mass vs. ρ𝜌\\rhoitalic_ρ.",
+            "url": "http://arxiv.org/html/2409.01490v1/x9.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Routledge, 2018.",
+                "author": "A. E. Bryson, Applied optimal control: optimization, estimation and control.",
+                "venue": null,
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.01490v1",
+    "Chart": [
+        "2",
+        "3",
+        "4",
+        "7",
+        "8",
+        "9"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "4.1": [
+                "In this problem, the spacecraft should leave the Earth and rendezvous with Mars over a fixed time of flight of days.",
+                "Only the heliocentric phase of flight is considered, and the hyperbolic excess velocity with respect to Earth (position and velocity with subscript ’’) and Mars (position and velocity with subscript ’’) are assumed to be zero.",
+                "The parameters and boundary conditions that are used for this problem are summarized in Table 1 .",
+                "Note that MEEs can be obtained from the Cartesian boundary conditions [46 ].",
+                "The result of the numerical simulations, for 100 randomly generated set of costates, are summarized in Table 2 .",
+                "The last column refers to the average time it took for the solution to be found.",
+                "Note that this average time includes the time for all values of from 1.0 to .",
+                "From the results, it is observed that L2 Smoothing has a slight advantage over the HTS method.",
+                "Moreover, confirming the results of previous studies [33 , 45 ], using the STM method greatly improves the convergence rate of the nonlinear root-finding algorithms.",
+                "In Table 2 , The optimal obtained mass for this problem is kg, which is consistent with the globally optimal solution for this benchmark problem [33 ].",
+                "The minimum-fuel trajectory is shown in Figure 1 .",
+                "Figure 2 shows the throttle and switching function values for L2 and HTS methods.",
+                "Figure 3 shows the throttle profile for five different values of the smoothing parameter, which is part of the numerical continuation procedure."
+            ]
+        },
+        "2": {
+            "4.1": [
+                "In this problem, the spacecraft should leave the Earth and rendezvous with Mars over a fixed time of flight of days.",
+                "Only the heliocentric phase of flight is considered, and the hyperbolic excess velocity with respect to Earth (position and velocity with subscript ’’) and Mars (position and velocity with subscript ’’) are assumed to be zero.",
+                "The parameters and boundary conditions that are used for this problem are summarized in Table 1 .",
+                "Note that MEEs can be obtained from the Cartesian boundary conditions [46 ].",
+                "The result of the numerical simulations, for 100 randomly generated set of costates, are summarized in Table 2 .",
+                "The last column refers to the average time it took for the solution to be found.",
+                "Note that this average time includes the time for all values of from 1.0 to .",
+                "From the results, it is observed that L2 Smoothing has a slight advantage over the HTS method.",
+                "Moreover, confirming the results of previous studies [33 , 45 ], using the STM method greatly improves the convergence rate of the nonlinear root-finding algorithms.",
+                "In Table 2 , The optimal obtained mass for this problem is kg, which is consistent with the globally optimal solution for this benchmark problem [33 ].",
+                "The minimum-fuel trajectory is shown in Figure 1 .",
+                "Figure 2 shows the throttle and switching function values for L2 and HTS methods.",
+                "Figure 3 shows the throttle profile for five different values of the smoothing parameter, which is part of the numerical continuation procedure."
+            ]
+        },
+        "3": {
+            "4.1": [
+                "In this problem, the spacecraft should leave the Earth and rendezvous with Mars over a fixed time of flight of days.",
+                "Only the heliocentric phase of flight is considered, and the hyperbolic excess velocity with respect to Earth (position and velocity with subscript ’’) and Mars (position and velocity with subscript ’’) are assumed to be zero.",
+                "The parameters and boundary conditions that are used for this problem are summarized in Table 1 .",
+                "Note that MEEs can be obtained from the Cartesian boundary conditions [46 ].",
+                "The result of the numerical simulations, for 100 randomly generated set of costates, are summarized in Table 2 .",
+                "The last column refers to the average time it took for the solution to be found.",
+                "Note that this average time includes the time for all values of from 1.0 to .",
+                "From the results, it is observed that L2 Smoothing has a slight advantage over the HTS method.",
+                "Moreover, confirming the results of previous studies [33 , 45 ], using the STM method greatly improves the convergence rate of the nonlinear root-finding algorithms.",
+                "In Table 2 , The optimal obtained mass for this problem is kg, which is consistent with the globally optimal solution for this benchmark problem [33 ].",
+                "The minimum-fuel trajectory is shown in Figure 1 .",
+                "Figure 2 shows the throttle and switching function values for L2 and HTS methods.",
+                "Figure 3 shows the throttle profile for five different values of the smoothing parameter, which is part of the numerical continuation procedure."
+            ]
+        },
+        "4": {},
+        "5": {
+            "4.2": [
+                "In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3 with subscript “” denoting the states for asteroid Dionysus.",
+                "This problem features multiple extremal points [12 ] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates.",
+                "The most optimal solution involves five orbital revolutions, as shown in Figure 5 .",
+                "Figure 6 shows the projection of the trajectory onto the inertial coordinate system.",
+                "Figure 7 shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods.",
+                "Figure 8 shows the throttle profile vs. time for 5 different values of the smoothing parameter.",
+                "Figure 9 shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.",
+                "The results of the simulations are presented in Table 4 .",
+                "In total, 100 randomly generated initial costates are considered.",
+                "In this scenario, the L2 smoothing has a slight advantage over the HTS.",
+                "The only exception is when the STM is not used while using MEEs.",
+                "The optimal final mass for this problem is obtained as kg, which is consistent with the global optimal solution reported in the literature [33 ]."
+            ]
+        },
+        "6": {
+            "4.2": [
+                "In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3 with subscript “” denoting the states for asteroid Dionysus.",
+                "This problem features multiple extremal points [12 ] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates.",
+                "The most optimal solution involves five orbital revolutions, as shown in Figure 5 .",
+                "Figure 6 shows the projection of the trajectory onto the inertial coordinate system.",
+                "Figure 7 shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods.",
+                "Figure 8 shows the throttle profile vs. time for 5 different values of the smoothing parameter.",
+                "Figure 9 shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.",
+                "The results of the simulations are presented in Table 4 .",
+                "In total, 100 randomly generated initial costates are considered.",
+                "In this scenario, the L2 smoothing has a slight advantage over the HTS.",
+                "The only exception is when the STM is not used while using MEEs.",
+                "The optimal final mass for this problem is obtained as kg, which is consistent with the global optimal solution reported in the literature [33 ]."
+            ]
+        },
+        "7": {
+            "4.2": [
+                "In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3 with subscript “” denoting the states for asteroid Dionysus.",
+                "This problem features multiple extremal points [12 ] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates.",
+                "The most optimal solution involves five orbital revolutions, as shown in Figure 5 .",
+                "Figure 6 shows the projection of the trajectory onto the inertial coordinate system.",
+                "Figure 7 shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods.",
+                "Figure 8 shows the throttle profile vs. time for 5 different values of the smoothing parameter.",
+                "Figure 9 shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.",
+                "The results of the simulations are presented in Table 4 .",
+                "In total, 100 randomly generated initial costates are considered.",
+                "In this scenario, the L2 smoothing has a slight advantage over the HTS.",
+                "The only exception is when the STM is not used while using MEEs.",
+                "The optimal final mass for this problem is obtained as kg, which is consistent with the global optimal solution reported in the literature [33 ]."
+            ]
+        },
+        "8": {
+            "4.2": [
+                "In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3 with subscript “” denoting the states for asteroid Dionysus.",
+                "This problem features multiple extremal points [12 ] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates.",
+                "The most optimal solution involves five orbital revolutions, as shown in Figure 5 .",
+                "Figure 6 shows the projection of the trajectory onto the inertial coordinate system.",
+                "Figure 7 shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods.",
+                "Figure 8 shows the throttle profile vs. time for 5 different values of the smoothing parameter.",
+                "Figure 9 shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.",
+                "The results of the simulations are presented in Table 4 .",
+                "In total, 100 randomly generated initial costates are considered.",
+                "In this scenario, the L2 smoothing has a slight advantage over the HTS.",
+                "The only exception is when the STM is not used while using MEEs.",
+                "The optimal final mass for this problem is obtained as kg, which is consistent with the global optimal solution reported in the literature [33 ]."
+            ]
+        },
+        "9": {
+            "4.2": [
+                "In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3 with subscript “” denoting the states for asteroid Dionysus.",
+                "This problem features multiple extremal points [12 ] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates.",
+                "The most optimal solution involves five orbital revolutions, as shown in Figure 5 .",
+                "Figure 6 shows the projection of the trajectory onto the inertial coordinate system.",
+                "Figure 7 shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods.",
+                "Figure 8 shows the throttle profile vs. time for 5 different values of the smoothing parameter.",
+                "Figure 9 shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.",
+                "The results of the simulations are presented in Table 4 .",
+                "In total, 100 randomly generated initial costates are considered.",
+                "In this scenario, the L2 smoothing has a slight advantage over the HTS.",
+                "The only exception is when the STM is not used while using MEEs.",
+                "The optimal final mass for this problem is obtained as kg, which is consistent with the global optimal solution reported in the literature [33 ]."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1": [
+                "In this problem, the spacecraft should leave the Earth and rendezvous with Mars over a fixed time of flight of days.",
+                "Only the heliocentric phase of flight is considered, and the hyperbolic excess velocity with respect to Earth (position and velocity with subscript ’’) and Mars (position and velocity with subscript ’’) are assumed to be zero.",
+                "The parameters and boundary conditions that are used for this problem are summarized in Table 1 .",
+                "Note that MEEs can be obtained from the Cartesian boundary conditions [46 ].",
+                "The result of the numerical simulations, for 100 randomly generated set of costates, are summarized in Table 2 .",
+                "The last column refers to the average time it took for the solution to be found.",
+                "Note that this average time includes the time for all values of from 1.0 to .",
+                "From the results, it is observed that L2 Smoothing has a slight advantage over the HTS method.",
+                "Moreover, confirming the results of previous studies [33 , 45 ], using the STM method greatly improves the convergence rate of the nonlinear root-finding algorithms.",
+                "In Table 2 , The optimal obtained mass for this problem is kg, which is consistent with the globally optimal solution for this benchmark problem [33 ].",
+                "The minimum-fuel trajectory is shown in Figure 1 .",
+                "Figure 2 shows the throttle and switching function values for L2 and HTS methods.",
+                "Figure 3 shows the throttle profile for five different values of the smoothing parameter, which is part of the numerical continuation procedure."
+            ]
+        },
+        "2": {
+            "4.1": [
+                "In this problem, the spacecraft should leave the Earth and rendezvous with Mars over a fixed time of flight of days.",
+                "Only the heliocentric phase of flight is considered, and the hyperbolic excess velocity with respect to Earth (position and velocity with subscript ’’) and Mars (position and velocity with subscript ’’) are assumed to be zero.",
+                "The parameters and boundary conditions that are used for this problem are summarized in Table 1 .",
+                "Note that MEEs can be obtained from the Cartesian boundary conditions [46 ].",
+                "The result of the numerical simulations, for 100 randomly generated set of costates, are summarized in Table 2 .",
+                "The last column refers to the average time it took for the solution to be found.",
+                "Note that this average time includes the time for all values of from 1.0 to .",
+                "From the results, it is observed that L2 Smoothing has a slight advantage over the HTS method.",
+                "Moreover, confirming the results of previous studies [33 , 45 ], using the STM method greatly improves the convergence rate of the nonlinear root-finding algorithms.",
+                "In Table 2 , The optimal obtained mass for this problem is kg, which is consistent with the globally optimal solution for this benchmark problem [33 ].",
+                "The minimum-fuel trajectory is shown in Figure 1 .",
+                "Figure 2 shows the throttle and switching function values for L2 and HTS methods.",
+                "Figure 3 shows the throttle profile for five different values of the smoothing parameter, which is part of the numerical continuation procedure."
+            ]
+        },
+        "3": {
+            "4.2": [
+                "In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3 with subscript “” denoting the states for asteroid Dionysus.",
+                "This problem features multiple extremal points [12 ] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates.",
+                "The most optimal solution involves five orbital revolutions, as shown in Figure 5 .",
+                "Figure 6 shows the projection of the trajectory onto the inertial coordinate system.",
+                "Figure 7 shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods.",
+                "Figure 8 shows the throttle profile vs. time for 5 different values of the smoothing parameter.",
+                "Figure 9 shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.",
+                "The results of the simulations are presented in Table 4 .",
+                "In total, 100 randomly generated initial costates are considered.",
+                "In this scenario, the L2 smoothing has a slight advantage over the HTS.",
+                "The only exception is when the STM is not used while using MEEs.",
+                "The optimal final mass for this problem is obtained as kg, which is consistent with the global optimal solution reported in the literature [33 ]."
+            ]
+        },
+        "4": {
+            "4.2": [
+                "In the Earth-to-Dionysus problem, the total flight time is 3534 days, and the parameters for this problem are summarized in Table 3 with subscript “” denoting the states for asteroid Dionysus.",
+                "This problem features multiple extremal points [12 ] (corresponding to different number of revolutions around the Sun), which the indirect method can converge to arbitrarily when using Cartesian coordinates.",
+                "The most optimal solution involves five orbital revolutions, as shown in Figure 5 .",
+                "Figure 6 shows the projection of the trajectory onto the inertial coordinate system.",
+                "Figure 7 shows the time histories of the throttle and switching functions for L2 and HTS smoothing methods.",
+                "Figure 8 shows the throttle profile vs. time for 5 different values of the smoothing parameter.",
+                "Figure 9 shows the changes in the final mass for different values of the smoothing parameter for both L2 and HTS methods.",
+                "The results of the simulations are presented in Table 4 .",
+                "In total, 100 randomly generated initial costates are considered.",
+                "In this scenario, the L2 smoothing has a slight advantage over the HTS.",
+                "The only exception is when the STM is not used while using MEEs.",
+                "The optimal final mass for this problem is obtained as kg, which is consistent with the global optimal solution reported in the literature [33 ]."
+            ]
+        }
+    },
+    "image_result": {
+        "2": {
+            "4.1": {
+                "related_sentences_ids": [
+                    11,
+                    12
+                ]
+            }
+        },
+        "3": {
+            "4.1": {
+                "related_sentences_ids": [
+                    12
+                ]
+            }
+        },
+        "7": {
+            "4.2": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "8": {
+            "4.2": {
+                "related_sentences_ids": [
+                    5
+                ]
+            }
+        },
+        "9": {
+            "4.2": {
+                "related_sentences_ids": [
+                    6
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2
+                ]
+            }
+        },
+        "2": {
+            "4.1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "3": {
+            "4.2": {
+                "related_sentences_ids": [
+                    0
+                ]
+            }
+        },
+        "4": {
+            "4.2": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        }
+    }
+}

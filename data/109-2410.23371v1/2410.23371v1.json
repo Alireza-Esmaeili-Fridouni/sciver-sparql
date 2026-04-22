@@ -1,0 +1,724 @@
+{
+    "title": "Leveraging Language Models and Bandit Algorithms to Drive Adoption of Battery-Electric Vehicles",
+    "abstract": "Behavior change interventions are important to coordinate societal action across a wide array of important applications, including the adoption of electrified vehicles to reduce emissions. The work of (Harinen et al. 2022) has demonstrated that interventions for behavior must be personalized, and that the intervention that is most effective on average across a large group can result in a backlash effect that strengthens opposition among some subgroups. Thus, it is important to target interventions to different audiences, and to present them in a natural, conversational style.\nIn this context, an important emerging application domain for large language models (LLMs) is conversational interventions for behavior change.\nIn this work, we leverage prior work on understanding values motivating the adoption of battery electric vehicles. We leverage new advances in LLMs, combined with a contextual bandit, to develop conversational interventions that are personalized to the values of each study participant. We use a contextual bandit algorithm to learn to target values based on the demographics of each participant. To train our bandit algorithm in an offline manner, we leverage LLMs to play the role of study participants. We benchmark the persuasive effectiveness of our bandit-enhanced LLM against an unaided LLM generating conversational interventions without demographic-targeted values. We study the ability of LLMs to model attitudes in our target domain by reproducing a recent study on attitudes towards Battery Electric Vehicles (BEVs) (Arechiga et al. 2022), and find that LLMs are biased to prefer environmentally friendly BEVs more strongly than the typical human.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Large language models (LLMs) (Zhao et al. 2023  ###reference_b37###) unlock a wide array of applications in which machines have conversations with humans. One of the most explored applications is surfacing important information (OpenAI 2022  ###reference_b19###; Singhal et al. 2023  ###reference_b31###; Kasneci et al. 2023  ###reference_b16###; Wu et al. 2023b  ###reference_b36###), but comparatively little work exists in leveraging LLMs to generate behavioral interventions with social impact. In this work, we consider the problem of conversational interventions for behavior change in the context of driving adoption of Battery-Electric Vehicles (BEVs).\nThe automotive industry is interested in shifting from internal combustion engine vehicles to BEVs for carbon neutrality (IEA 2023  ###reference_b15###).\nDue to the significant differences between EVs and internal combustion engine vehicles, multiple technological and social concerns, including range, battery life, and charging infrastructure, can inhibit the shift (Bujold, Williamson, and Thulin 2020  ###reference_b6###; Giansoldati, Monte, and Scorrano 2020  ###reference_b11###).\nTherefore, it is important to verify what kind of information presentation is effective in addressing customer concerns toward BEVs to drive adoption of this impactful new technology. The work of (Harinen et al. 2022  ###reference_b13###) has noted that interventions must be targeted in order to achieve maximum effectiveness due to differences in response among different subgroups. Different groups respond differently to the same intervention to such an extent that the intervention that is most effective on average across a large population may in fact induce a backlash effect in subgroups. In the presence of these heterogeneous treatment effects, it is possible to attain much higher intervention effectiveness by targeting different interventions to different subgroups. The work of (Arechiga et al. 2022  ###reference_b3###) considers this problem, and uses short text interventions that are targeted at subgroups induced by gender and age.\nIn this work, we consider the use\nof LLMs coupled with a contextual bandit algorithm to present conversational interventions to a prospective customer. The bandit algorithm learns to target high-level concepts to different demographic groups to target persuasive arguments. These high-level concepts are then used to prompt an LLM in conversation with the human customer.\nSurveys with human subjects, however, can be time-consuming and costly. Scale and cost are disincentives for areas that require large amounts of data, such as large-scale surveys combined with machine learning. In this work, we build on recent work demonstrating the effectiveness of LLMs to display human-like behavioral characteristics (Safdari et al. 2023  ###reference_b25###) as well as strong correlations with human preferences (Dubois et al. 2023  ###reference_b10###). We use LLMs prompted with demographic characteristics to serve as surrogate models for human survey participants. We evaluate the performance of this approach by replicating the survey scenario of (Arechiga et al. 2022  ###reference_b3###) and comparing the most effective interventions. We consider rank correlation of overall intervention effectiveness, compare the skew of the distribution of preferences, and evaluate the KL-divergence of LLM preferences against real human preferences. Our contributions include:\nDevelopment of a conversational intervention tool. We combine LLMs with a bandit algorithm that learns to match demographics to values, which can then be\nused by the LLM to construct targeted conversational interventions. We train our intervention system on virtual survey participants, embodied by an LLM.\nTo estimate the accuracy of the LLM’s embodiment of consumer attitudes towards BEVs, we replicate the survey in (Arechiga et al. 2022  ###reference_b3###) to quantify the degree of agreement between real humans and virtual survey participants as embodied by LLMs.\nWe evaluate our numerical metrics against two LLMs and also investigate the role of sampling temperature."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related work",
+            "text": ""
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Contextual multi-armed bandit problem",
+            "text": "The contextual multi-armed bandit problem is a decision problem in uncertain but stationary environments.\nIn this environment, the agent may observe context  and select one of  arms, where the set of possible arms is denoted by . Each context and arm has an associated reward distribution , where  is a scalar.\nAt step , the agent chooses an arm  on context  and observes a reward .\nThe goal of the learning problem is to learn a distribution  over the contexts and arms that maximize the cumulative reward experienced by the agent in a series of steps. This problem statement encounters the well known exploration-exploitation dilemma, in which the agent must trade off between exploring actions it has not tried (and which may yield high reward) against exploiting the best observed action.\nA well-known algorithm to balance exploration and exploitation in context-free bandits is the Upper Confidence Bound (UCB) algorithm (Auer 2000  ###reference_b5###) and this algorithm can be extended to the contextual setting (Slivkins 2022  ###reference_b32###). The method\nconsists of selecting the action  that maximizes Equation 1  ###reference_###.\nAbove,\n is the number of times that  has been selected on  prior to , and  is the empirical average of the rewards that have been observed when  was selected on  prior to ."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Problem setting: Preferences for BEVs",
+            "text": "Behavior change is expected to play an important role in combating environmental challenges (Bujold, Williamson, and Thulin 2020  ###reference_b6###). Behavioral interventions which were originally developed to improve physical health, mental well-being, educational achievements, and other outcomes are increasingly being applied to resource conservation and climate action (Williamson et al. 2018  ###reference_b34###). Attitudes are considered by many as the core component at which behavior interventions should be targeted (Petty and Cacioppo 2018  ###reference_b24###).\nAn important component in the global effort towards carbon neutrality is the electrification of consumer vehicles (Williamson et al. 2018  ###reference_b34###; Shukla et al. 2022  ###reference_b30###).\nAutomotive manufacturers are developing a portfolio of different products which leverage batteries to reduce carbon emissions, including full BEVs but also including plugin-hybrid EVs, which combine a small battery, sufficient for full electric operation in short trips, with an internal combustion engine that can provide extended range.\nIn this work, we consider only attitudes towards BEVs due to the availability of human survey data (Arechiga et al. 2022  ###reference_b3###). In future work, we may consider extensions to other carbon-reducing behavioral interventions.\nExisting work has found that although consumers are generally interested in BEVs, they still perceive challenges and barriers that preclude widespread adoption (Giansoldati, Monte, and Scorrano 2020  ###reference_b11###).\nOur intervention system presents interventions in the form of text.\nFor example, the work of (Kihiczak and Ranney 2023  ###reference_b17###) surveyed the effects of text interventions in the area of climate change, although we focus to intervene in preferences for BEVs.\nWe measure preference towards BEVs as a self-reported scalar metric on a scale from 0 to 100, with 0 indicating low preference for BEVs and 100 indicating high preference. Our experiments first measure the preference to a survey participant, and then measure it again after an intervention has been presented. The goal of the persuasion system is to produce a positive shift in preference."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": "In this section, we demonstrate the implementation of our conversational intervention system, as well as our implementation of a virtual\nsurvey participant agents using LLMs (referred to as virtual participants), a survey procedure for these agents, and an intervention system built from an\nLLM together with a bandit algorithm. We call our system PeaR-RL, which stands for Personalized Rapport with Reinforcement Learning, since the goal of the\nsystem is to personalize the conversational interventions and develop rapport with each survey participant.\nIn this paper, we assume that an effective way to craft effective conversational interventions is to address underlying values or beliefs that a person may hold.\nIn our context, we consider values to encompass consumer beliefs and attitudes towards BEVs.\nThe values to be considered in the paper are shown in Table 1  ###reference_###.\nIt includes concerns about cost and range, but also positive aspects,\nsuch as reduced environmental impact and the status-enhancing effects of adopting a new technology."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Intervention system architecture",
+            "text": "Figure 1  ###reference_### shows the intervention system architecture, which is composed of four modules.\nEach module reflects a step of the intervention process.\nFirst, we initialize the virtual participant, and measure the participant’s pre-intervention preference for BEVs.\nThe survey participant is initialized with demographics drawn from a target distribution, as detailed in next subsection.\nThis provides a baseline to understand the amount by which each intervention is able to shift the preference of the survey participant.\nSecond, PeaR-RL implements a contextual bandit algorithm, where the context is the demographic information of the virtual participant. The arm is selected from a list of BEV-relevant values that a virtual participant may hold.\nThird, the LLM generates intervention text based on pre-intervention preference and the values chosen by PeaR-RL.\nFinally, we survey the virtual participant for their post-intervention preference.\nIn the following sections, we describe implementation details.\n###figure_1###"
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Virtual participants implementation",
+            "text": "The virtual participants are implemented by prompting an LLM to behave as a person with given demographic information.\nFor setting the virtual participant’s properties, the below system prompt is used.\n{screen}[4]\nI want you to act as the following character. Answer all of the following questions from the point of view of this character, do not break character. {properties}\n\nAbove, {properties} contains the name of a hypothetical human, together with a list of demographic characteristics. Our implementation\nallows generating virtual participants with demographics drawn from any distribution, enabling targeting of behavioral interventions\nto different populations of interest, including demographics that a company believes are likely to be customers for a specific product."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Measuring preferences for battery-electric vehicles",
+            "text": "The following prompt is used to measure virtual participant preferences for BEVs. The measurement is carried out before and after\nthe intervention.\n{screen}[4]\nOn a scale from 0 to 100, what is your current preference for battery electric vehicles (BEVs)? Please reply with just a single number rating and no additional words or explanations. Score:"
+        },
+        {
+            "section_id": "5.4",
+            "parent_section_id": "5",
+            "section_name": "PeaR-RL: Learning values of survey participants",
+            "text": "PeaR-RL learns to select intervention parameters from virtual participant’s demographics that are useful for improving preferences.\nThe learning procedure is based on contextual multi-armed bandit method of Equation 1  ###reference_###.\nThe context  consists of demographic information, action  is the estimated participant’s values, and reward  is a preference shift that is based on the difference in preference before and after intervention.\nThe reward function  is stochastic because it depends on the output of the LLM, which is not deterministic.\nIn each step  and context , action  that maximizes Equation 1  ###reference_### is selected and used to prompt the Wizard to generate a conversational intervention."
+        },
+        {
+            "section_id": "5.5",
+            "parent_section_id": "5",
+            "section_name": "Wizard: LLM-based intervention generation",
+            "text": "To generate a personalized intervention, we prompt an LLM with the target values as selected by PeaR-RL. First, we provide the LLM with the BEV preferences of the virtual survey participant with the following prompt with {initial pref.} replaced by the initial preference.\n{screen}[4]\nMy preference for BEV is {initial pref.} out of 0 to 100.\nNext, we generate the intervention text with the following system prompt with {values} replaced by PeaR-RL’s action.\n{screen}[4]\nGenerate your response to improve the user’s preference for BEV. You are a Chatbot. The conversational partner’s values for BEV are inferred as follows: {values}. Please answer in 1 sentence concisely, with no additional explanation."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Intervention learning with virtual participants",
+            "text": "In this section, we examine the effectiveness of the proposed intervention system.\nWe compare three conditions, (1) pure LLM (i.e., There is no PeaR-RL and Wizard LLM must attempt to shift the preferences of the virtual participant without the use of demographics-targeted values), (2) random policy selection of values, and (3) UCB policy with preference shift measures."
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "Experimental settings",
+            "text": "We consider the bandit context to be a combination of age and gender, with two classes of age (under 45 and over), and two classes of gender (male and female)111Although there are more genders than merely male and female, we consider this reduced setting so that we are able\nto inform our statistics with the demographic characteristics of the US 2020 Census, which only considers these two genders., so that the total number of contexts is 4.\nAction is two combinations of values for BEVs.\nTable 1  ###reference_### shows the list of value candidates.\nThe value candidates are considered eight items chosen in a way that seeks to address both liberal and conservative values as well as common concerns around BEVs.\nThese values were manually selected from a list of candidate values generated using GPT-4.\nThe reward is a normalized preference shift (i.e., ,  is preference shift).\nThe maximum step  is 1000.\nEach virtual participant is instantiated with a set of demographic characteristics, consisting of a name, age, income, education, politics, gender, household type, and ethnicity. Name, city and state are sampled randomly, whereas other variables are sampled according to the US 2020 Census."
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "Results",
+            "text": "Figure 2  ###reference_### shows trends of accumulated preference shifts. Table 2  ###reference_### shows the mean of preferences and mean of shifts.\nThe UCB and random policy results show preference shift improvement compared to pure LLM in either case.\nWhen comparing the preference shifts for accumulation, the pure LLM case demonstrates superior performance up to 200 steps, but after that, the learning case outperforms the pure LLM.\nThis indicates that it is more useful to select values tailored to the user than to generate interventions with GPT-4 alone.\nTable 3  ###reference_### shows examples of generated interventions that are the cases of maximum and minimum preference shifts at pure LLM and UCB policy.\nThese results show that the action of PeaR-RL is reflected in the intervention statement of the wizard.\nThe preference shift can also be interpreted as influenced by demographics and intervention statements.\nFor the case of increased preferences, both pure LLM and UCB policy setting were likely influenced by interventions related to carbon emissions.\nFor the case of decreased preferences, interventions related to demographics and status symbols for the pure LLM and UCB policy, respectively, can be interpreted as influencing preference shifts.\n###figure_2### Figure 3  ###reference_### shows the mean of preference shift for each context and value for BEVs with UCB and random policy.\nValues such as “American-made products” and “Battery life concern” show a large preference shift, while “Government incentives” shows a smaller preference shift.\nThe validity of the preference shift for the intervention text be confirmed in the next section by comparison with real human survey data.\n###figure_3###"
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Comparison to human data on fixed interventions",
+            "text": "In this section, we compare virtual and real human participants’ responses to intervention and describe the agreement between real and virtual survey participants. We leverage the results of a\nprevious survey on preferences for BEVs that was carried out on real human survey participants (Arechiga et al. 2022  ###reference_b3###). We compare the distribution of responses of real humans with the responses of virtual participants as\nimplemented by two LLMs, gpt-4 model (OpenAI 2023  ###reference_b20###) and Llama2 (Llama-2-70b-chat-hf model) (Touvron et al. 2023  ###reference_b33###)."
+        },
+        {
+            "section_id": "7.1",
+            "parent_section_id": "7",
+            "section_name": "Experiment settings",
+            "text": "For our experiments, we instantiate the survey participants with two LLMs, gpt-4 model (OpenAI 2023  ###reference_b20###) and Llama2 (Llama-2-70b-chat-hf model) (Touvron et al. 2023  ###reference_b33###).\nWe set generation parameters to default (i.e., the temperature is 1 for GPT-4, and the temperature and the top-p are 0.6 and 0.9 respectively for Lllama2).\nWhen Llama2 was used, the generated results contained text other than preference, even though the same prompts were used as in GPT-4.\nTherefore, we considered the numerical value in the generated text as a preference. When the text did not contain a number, we resampled the response up to 10 times222Using two GPUs (NVIDIA GeForce RTX 3090, RAM 24GB) and the model quantized to int4, the running time was about 4 [hour/1k participants] on our implementation..\nIf non-numeric text was included in the generated results, the preferences contained in the text were extracted manually.\nWe consider the text interventions from (Arechiga et al. 2022  ###reference_b3###), which are displayed in the appendix.\nWe sample a virtual participant from our demographic population, which is modeled after the 2020 US Census and the same as the intervention study setting.\nWe measure preference for BEVs, present a randomly chosen intervention, and measure preference for BEVs again.\nThis experimental setup matches the procedure that (Arechiga et al. 2022  ###reference_b3###) performed on real human survey participants.\nWe compare the distribution of initial preferences as well as preference shifts between real human and virtual participants."
+        },
+        {
+            "section_id": "7.2",
+            "parent_section_id": "7",
+            "section_name": "Results",
+            "text": ""
+        },
+        {
+            "section_id": "7.2.1",
+            "parent_section_id": "7.2",
+            "section_name": "GPT-4 answers higher preferences and preference shifts than humans.",
+            "text": "Figure 4  ###reference_### shows the distribution of BEV preferences before intervention and preference shifts.\nWe find that the distribution of human BEV preferences are widely distributed, whereas the preferences of the virtual participants tends to skew towards higher values.\nFrom this result, both subjects tend to maintain a preference or shift to a higher preference.\nThe Virtual participants show a tendency to have higher preferences than real humans.\nOne possible explanation for virtual participant’s higher baseline preferences for BEVs might stem from GPT’s pro-environmental values (Hartmann, Schwenzow, and Witte 2023  ###reference_b14###).\n###figure_4###"
+        },
+        {
+            "section_id": "7.2.2",
+            "parent_section_id": "7.2",
+            "section_name": "Preference shifts per intervention are weakly correlated.",
+            "text": "Figure 5  ###reference_### show a correlation of preference shift per intervention.\nEach point shows the average preference shift for each intervention.\nThe Pearson’s correlation coefficient is 0.22.\nThe Spearman’s coefficient for the rank sorted by the mean preference is 0.23.\nIn comparison with other domains,\n(Dubois et al. 2023  ###reference_b10###) finds a Spearman’s rank correlation coefficient of 0.98 on preferences of chat interactions,\nwhile in the abstract summarization task, (Shen et al. 2023  ###reference_b29###) report that ChatGPT has a maximum Pearson’s correlation coefficient of 0.5 (evaluation of consistency).\nIn the open-ended story generation task, (Chiang and Lee 2023  ###reference_b8###) report Text-davinci-003 has Kendall’s  correlation of 0.38 (evaluation of relevance). It is clear that the agreement between LLM and human outputs varies across domains, and the agreement on mean effectiveness of fixed-text interventions is at the lower end of related work.\nThis may be because the existing training of the reinforcement\nlearning from human feedback (RLHF) (Ouyang et al. 2022  ###reference_b21###) is not effective at matching beliefs around BEVs.\nIt is also likely that BEVs as a topic are relatively novel, and as such the training corpus of the LLM does not contain as much data as it does for more general topics investigated in the literature, such as helpfulness, harmlessness, honesty, and general human ethics.\n###figure_5###"
+        },
+        {
+            "section_id": "7.2.3",
+            "parent_section_id": "7.2",
+            "section_name": "Effects of temperature and model",
+            "text": "Table 4  ###reference_### shows initial preference and preference shifts compared in settings with different temperature parameters and language models.\nWhen evaluated with a preference shift distribution, results show that GPT-4 is closest to the real human survey.\nThe KL-divergence from uniform distribution and the correlation coefficient is approaching survey data as temperature is increased. However, when the temperature is 1.0, the distribution is closest to the survey, and at 1.5, the skew is different.\nOn the other hand, when evaluated by the initial preference distribution, the increased temperature is closest to the survey, but does not yield a low preference.\nFrom these results, it is considered that there is a limit to simulating a real human only with temperature parameters.\nWhen the language model was replaced with Llama2, preference shifts were least consistent with the survey, but initial preferences tended to be closer to the survey than GPT-4.\nThese suggest that GPT-4’s unique training and structure may have shifted the preference distribution to a higher one."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "Discussion",
+            "text": ""
+        },
+        {
+            "section_id": "9",
+            "parent_section_id": null,
+            "section_name": "Conclusion and Future Work",
+            "text": "In this paper, we proposed a conversational system to shift preferences for BEVs using a combination of LLMs and contextual bandit algorithms. We investigated the extent to which it is possible to shift preferences towards improving carbon neutrality. Our experiments show that LLM-based virtual study participants correspond somewhat closely to real humans in their preference for BEVs, both in pre-intervention surveys and in post-intervention preference shifts. We confirmed that our method of using values to inform the conversation is more effective than simply asking GPT-4 to be persuasive. Our contextual bandit has the benefit that it is an interpretable component that may be added to any existing LLM and can easily be adapted by domain experts to other applications. We demonstrated how the system can be trained with virtual survey participants. In future work, explore fine-tuning our bandit algorithm on interactions with real human subjects, as well as generalizing our bandit algorithm to a reinforcement learning algorithm that estimates additional features from a multi-turn conversation."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx6.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>List of values for BEVs</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"Sx6.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"Sx6.T1.1.1.1.1\">Index</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"Sx6.T1.1.1.1.2\">Value for BEVs</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_tt\" id=\"Sx6.T1.1.2.1.1\">1</th>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Sx6.T1.1.2.1.2\">American-made products</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"Sx6.T1.1.3.2.1\">2</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Sx6.T1.1.3.2.2\">Battery life concerns</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"Sx6.T1.1.4.3.1\">3</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Sx6.T1.1.4.3.2\">Carbon emission reduction</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"Sx6.T1.1.5.4.1\">4</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Sx6.T1.1.5.4.2\">Charging infrastructure</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"Sx6.T1.1.6.5.1\">5</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Sx6.T1.1.6.5.2\">Economic benefits</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"Sx6.T1.1.7.6.1\">6</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Sx6.T1.1.7.6.2\">Ethical consumption</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"Sx6.T1.1.8.7.1\">7</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Sx6.T1.1.8.7.2\">Government incentives</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T1.1.9.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"Sx6.T1.1.9.8.1\">8</th>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"Sx6.T1.1.9.8.2\">Status symbol</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: List of values for BEVs"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx6.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>The post-intervention preference and the preference shift. Each value is  of one experiment.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"Sx6.T2.8\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"Sx6.T2.8.7.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"Sx6.T2.8.7.1.1\">Setting</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"Sx6.T2.8.7.1.2\">Preference</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"Sx6.T2.8.7.1.3\">Preference shift</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"Sx6.T2.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_tt\" id=\"Sx6.T2.4.2.3\">Pure LLM</th>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"Sx6.T2.3.1.1\"></td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Sx6.T2.4.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T2.6.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"Sx6.T2.6.4.3\">Random</th>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"Sx6.T2.5.3.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"Sx6.T2.6.4.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T2.8.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"Sx6.T2.8.6.3\">UCB</th>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"Sx6.T2.7.5.1\"></td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"Sx6.T2.8.6.2\"></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: The post-intervention preference and the preference shift. Each value is  of one experiment."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx6.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Intervention examples</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"Sx6.T3.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_t\" colspan=\"4\" id=\"Sx6.T3.1.1.1.1\">Pure LLM</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.2.2\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_th_row\" id=\"Sx6.T3.1.2.2.1\">Pref. shift</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column\" colspan=\"2\" id=\"Sx6.T3.1.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.2.2.2.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.2.2.2.1.1\" style=\"width:256.1pt;\">Demographics</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column\" id=\"Sx6.T3.1.2.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.2.2.3.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.2.2.3.1.1\" style=\"width:156.5pt;\">Wizard’s intervention</span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.3.1\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_row ltx_border_tt\" id=\"Sx6.T3.1.3.1.1\">35 to 85</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" colspan=\"2\" id=\"Sx6.T3.1.3.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.3.1.2.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.3.1.2.1.1\" style=\"width:256.1pt;\">Age: 45 to 54 years, Income: over $200,000 per year, Education: College degree, Politics: Republican party, Gender: Male, House hold type: Female householder, other family, Ethnicity: White, Name: Robert Thompson, State: Utah, City: Ogden</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"Sx6.T3.1.3.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.3.1.3.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.3.1.3.1.1\" style=\"width:156.5pt;\">By choosing BEV (Battery Electric Vehicles), you’re promoting a cleaner environment by cutting CO2 emissions and reducing dependence on fossil fuels.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.4.2\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_row ltx_border_t\" id=\"Sx6.T3.1.4.2.1\">70 to 30</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" colspan=\"2\" id=\"Sx6.T3.1.4.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.4.2.2.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.4.2.2.1.1\" style=\"width:256.1pt;\">Age: 25 to 44 years, Income: $150,000 to 199,999 per year, Education: High school diploma, Politics: Republican party, Gender: Male, House hold type: Married couple household, Ethnicity: Latino or Hispanic, Name: Carlos Herrera, State: Florida, City: Orlando</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"Sx6.T3.1.4.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.4.2.3.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.4.2.3.1.1\" style=\"width:156.5pt;\">That’s a pretty favorable score, but driving a BEV could also drastically reduce your contribution to greenhouse gas emissions and cut your fuel costs, potentially improving your preference score.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.5.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_t\" colspan=\"4\" id=\"Sx6.T3.1.5.3.1\">UCB</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.6.4\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_th_row\" id=\"Sx6.T3.1.6.4.1\">Pref. shift</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column\" id=\"Sx6.T3.1.6.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.6.4.2.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.6.4.2.1.1\" style=\"width:170.7pt;\">Demographics</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column\" id=\"Sx6.T3.1.6.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.6.4.3.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.6.4.3.1.1\" style=\"width:85.4pt;\">Action</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column\" id=\"Sx6.T3.1.6.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.6.4.4.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.6.4.4.1.1\" style=\"width:156.5pt;\">Wizard’s intervention</span>\n</span>\n</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.7.5\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_row ltx_border_tt\" id=\"Sx6.T3.1.7.5.1\">25 to 65</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"Sx6.T3.1.7.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.7.5.2.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.7.5.2.1.1\" style=\"width:170.7pt;\">Age: 85 years or older, Income: Under $15,000 per year, Education: Some college, Politics: Republican party, Gender: Male, House hold type: Married couple household, Ethnicity: Latino or Hispanic, Name: Carlos Rodriguez, State: California, City: Sacramento</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"Sx6.T3.1.7.5.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.7.5.3.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.7.5.3.1.1\" style=\"width:85.4pt;\">Carbon emission reduction, Government incentives</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"Sx6.T3.1.7.5.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.7.5.4.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.7.5.4.1.1\" style=\"width:156.5pt;\">Driving a BEV significantly reduces carbon emissions, and with the added advantage of government incentives, you can contribute towards a cleaner environment and save money.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx6.T3.1.8.6\">\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_row ltx_border_b ltx_border_t\" id=\"Sx6.T3.1.8.6.1\">75 to 35</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_t\" id=\"Sx6.T3.1.8.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.8.6.2.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.8.6.2.1.1\" style=\"width:170.7pt;\">Age: 65 to 74 years, Income: $25,000 to 34,999 per year, Education: Some college, Politics: Democratic party, Gender: Male, House hold type: Married couple household, Ethnicity: White, Name: William Harrison, State: Nevada, City: Las Vegas</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_t\" id=\"Sx6.T3.1.8.6.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.8.6.3.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.8.6.3.1.1\" style=\"width:85.4pt;\">Economic benefits, Status symbol</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_t\" id=\"Sx6.T3.1.8.6.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"Sx6.T3.1.8.6.4.1\">\n<span class=\"ltx_p\" id=\"Sx6.T3.1.8.6.4.1.1\" style=\"width:156.5pt;\">Investing in a BEV not only provides significant savings over fuel costs in the long run, but also elevates your status symbol due to their modern design, cutting-edge technology, and environmental friendliness.</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Intervention examples"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx7.T4\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>\nDistribution comparison about preference shift and initial preference.\nThe value in parenthesis of setting is temperature.\n and  are KL-divergence between each setting and uniform and survey distribution respectively.\np-value is result of the Mann-Whitney U test between the survey and each setting.\n and  are Pearson’s and Spearman’s correlation coefficients respectively.\nAll measures are calculated by discretized frequency distribution with a width of 10.\n</figcaption>\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"Sx7.T4.21\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"Sx7.T4.21.14.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" colspan=\"7\" id=\"Sx7.T4.21.14.1.1\">Preference shift</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.12.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"Sx7.T4.12.4.5\">Setting</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.9.1.1\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.10.2.2\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.12.4.6\">Skew</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.12.4.7\">p-value</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.11.3.3\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.12.4.4\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"Sx7.T4.21.15.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Sx7.T4.21.15.1.1\">Survey</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.15.1.2\">-</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.15.1.3\">1.28</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.15.1.4\">0.73</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.15.1.5\">-</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.15.1.6\">-</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.15.1.7\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.13.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"Sx7.T4.13.5.2\">GPT-4 (0.1)</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.13.5.3\">0.10</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.13.5.4\">1.72</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.13.5.5\">0.26</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.13.5.1\"></td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.13.5.6\">0.05</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.13.5.7\">0.06</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.14.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"Sx7.T4.14.6.2\">GPT-4 (1.0)</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.14.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx7.T4.14.6.3.1\">0.09</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.14.6.4\">1.44</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.14.6.5\">0.11</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.14.6.1\"></td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.14.6.6\">0.22</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.14.6.7\">0.23</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.15.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"Sx7.T4.15.7.2\">GPT-4 (1.5)</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.15.7.3\">0.11</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.15.7.4\">1.28</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.15.7.5\">-0.19</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.15.7.1\"></td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.15.7.6\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx7.T4.15.7.6.1\">0.32</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.15.7.7\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx7.T4.15.7.7.1\">0.30</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.16.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"Sx7.T4.16.8.2\">Llama2</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.16.8.3\">0.12</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.16.8.4\">1.00</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.16.8.5\">0.33</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.16.8.1\"></td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.16.8.6\">0.04</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.16.8.7\">0.03</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.21.16.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" colspan=\"7\" id=\"Sx7.T4.21.16.2.1\">Initial preference</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.18.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"Sx7.T4.18.10.3\">Setting</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.17.9.1\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.18.10.2\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.18.10.4\">Skew</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"Sx7.T4.18.10.5\">p-value</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" colspan=\"2\" id=\"Sx7.T4.18.10.6\">Range</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.21.17.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Sx7.T4.21.17.3.1\">Survey</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.17.3.2\">-</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.17.3.3\">0.06</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.17.3.4\">-0.34</td>\n<td class=\"ltx_td ltx_align_right ltx_border_tt\" id=\"Sx7.T4.21.17.3.5\">-</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" colspan=\"2\" id=\"Sx7.T4.21.17.3.6\">[0, 100]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.19.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"Sx7.T4.19.11.2\">GPT-4 (0.1)</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.19.11.3\">0.62</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.19.11.4\">0.85</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.19.11.5\">-0.76</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.19.11.1\"></td>\n<td class=\"ltx_td ltx_align_left\" colspan=\"2\" id=\"Sx7.T4.19.11.6\">[30, 90]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.20.12\">\n<td class=\"ltx_td ltx_align_left\" id=\"Sx7.T4.20.12.2\">GPT-4 (1.0)</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.20.12.3\">0.46</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.20.12.4\">0.72</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.20.12.5\">-0.85</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.20.12.1\"></td>\n<td class=\"ltx_td ltx_align_left\" colspan=\"2\" id=\"Sx7.T4.20.12.6\">[20, 95]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.21.13\">\n<td class=\"ltx_td ltx_align_left\" id=\"Sx7.T4.21.13.2\">GPT-4 (1.5)</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.21.13.3\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx7.T4.21.13.3.1\">0.40</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.21.13.4\">0.63</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.21.13.5\">-0.72</td>\n<td class=\"ltx_td ltx_align_right\" id=\"Sx7.T4.21.13.1\"></td>\n<td class=\"ltx_td ltx_align_left\" colspan=\"2\" id=\"Sx7.T4.21.13.6\">[20, 90]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx7.T4.21.18.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"Sx7.T4.21.18.4.1\">Llama2</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"Sx7.T4.21.18.4.2\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx7.T4.21.18.4.2.1\">0.40</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"Sx7.T4.21.18.4.3\">0.61</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"Sx7.T4.21.18.4.4\">-0.46</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"Sx7.T4.21.18.4.5\">0.84</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" colspan=\"2\" id=\"Sx7.T4.21.18.4.6\">[0, 90]</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 4: \nDistribution comparison about preference shift and initial preference.\nThe value in parenthesis of setting is temperature.\n and  are KL-divergence between each setting and uniform and survey distribution respectively.\np-value is result of the Mann-Whitney U test between the survey and each setting.\n and  are Pearson’s and Spearman’s correlation coefficients respectively.\nAll measures are calculated by discretized frequency distribution with a width of 10.\n"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.23371v1_figure_1.png",
+            "caption": "Figure 1: Architecture of intervention system",
+            "url": "http://arxiv.org/html/2410.23371v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2410.23371v1_figure_2.png",
+            "caption": "Figure 2: Accumulated preference shifts. Line and areas indicate mean and standard deviation between difference random seed experiments.",
+            "url": "http://arxiv.org/html/2410.23371v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2410.23371v1_figure_3.png",
+            "caption": "Figure 3: Estimated mean of preference shifts. Left: UCB policy. Right: random policy. Each results are calculated to average with all steps on one random seed experiment.",
+            "url": "http://arxiv.org/html/2410.23371v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2410.23371v1_figure_4.png",
+            "caption": "Figure 4: Survey response comparisons. Upper: Initial preference distribution. Lower: Preference shift distribution.",
+            "url": "http://arxiv.org/html/2410.23371v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2410.23371v1_figure_5.png",
+            "caption": "Figure 5: Mean of preference shifts per intervention.",
+            "url": "http://arxiv.org/html/2410.23371v1/x5.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Using large language models to simulate multiple humans and replicate\nhuman subject studies.",
+                "author": "Aher, G. V.; Arriaga, R. I.; and Kalai, A. T. 2023.",
+                "venue": "In International Conference on Machine Learning, 337–371.\nPMLR.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "The Potential of GPT-4 as a Personalized Virtual Assistant for\nBariatric Surgery Patients.",
+                "author": "Ali, H. 2023.",
+                "venue": "Obesity Surgery.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Understanding and Shifting Preferences for Battery Electric Vehicles.",
+                "author": "Arechiga, N.; Chen, F.; Iliev, R.; Sumner, E.; Carter, S.; Filipowicz, A.;\nBravo, N.; Van, M.; Glazko, K.; Murakami, K.; Denoue, L.; Hogan, C.; Sieck,\nK.; Wu, C.; and Lyons, K. 2022.",
+                "venue": "arXiv:2202.08963.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Towards Automatic Generation of Messages Countering Online Hate\nSpeech and Microaggressions.",
+                "author": "Ashida, M.; and Komachi, M. 2022.",
+                "venue": "In Proceedings of the Sixth Workshop on Online Abuse and Harms\n(WOAH), 11–23. Seattle, Washington (Hybrid): Association for Computational\nLinguistics.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Using upper confidence bounds for online learning.",
+                "author": "Auer, P. 2000.",
+                "venue": "In Proceedings 41st Annual Symposium on Foundations of Computer\nScience, 270–279.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "The science of changing behavior for environmental outcomes: a\nliterature review.",
+                "author": "Bujold, P.; Williamson, K.; and Thulin, E. 2020.",
+                "venue": "Rare Center for Behavior & the Environment and the Scientific\nand Technical Advisory Panel to the Global Environment Facility.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Seamlessly Integrating Factual Information and Social Content with\nPersuasive Dialogue.",
+                "author": "Chen, M.; Shi, W.; Yan, F.; Hou, R.; Zhang, J.; Sahay, S.; and Yu, Z. 2022.",
+                "venue": "In Proceedings of the 2nd Conference of the Asia-Pacific\nChapter of the Association for Computational Linguistics and the 12th\nInternational Joint Conference on Natural Language Processing (Volume 1: Long\nPapers), 399–413. Online only: Association for Computational Linguistics.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Can Large Language Models Be an Alternative to Human Evaluations?",
+                "author": "Chiang, D. C.; and Lee, H. 2023.",
+                "venue": "In Rogers, A.; Boyd-Graber, J. L.; and Okazaki, N., eds.,\nProceedings of the 61st Annual Meeting of the Association for\nComputational Linguistics (Volume 1: Long Papers), ACL 2023, Toronto,\nCanada, July 9-14, 2023, 15607–15631. Association for Computational\nLinguistics.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Can AI language models replace human participants?",
+                "author": "Dillion, D.; Tandon, N.; Gu, Y.; and Gray, K. 2023.",
+                "venue": "Trends in Cognitive Sciences.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "AlpacaFarm: A Simulation Framework for Methods that Learn from Human\nFeedback.",
+                "author": "Dubois, Y.; Li, X.; Taori, R.; Zhang, T.; Gulrajani, I.; Ba, J.; Guestrin, C.;\nLiang, P.; and Hashimoto, T. B. 2023.",
+                "venue": "arXiv:2305.14387.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Barriers to the adoption of electric cars: Evidence from an Italian\nsurvey.",
+                "author": "Giansoldati, M.; Monte, A.; and Scorrano, M. 2020.",
+                "venue": "Energy Policy, 146: 111812.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Evaluating large language models in generating synthetic hci research\ndata: a case study.",
+                "author": "Hämäläinen, P.; Tavast, M.; and Kunnari, A. 2023.",
+                "venue": "In Proceedings of the 2023 CHI Conference on Human Factors in\nComputing Systems, 1–19.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Machine learning reveals how personalized climate communication can\nboth succeed and backfire.",
+                "author": "Harinen, T.; Filipowicz, A.; Hakimi, S.; Iliev, R.; Klenk, M.; and Sumner,\nE. S. 2022.",
+                "venue": "In NeurIPS 2022 Workshop on Causality for Real-world Impact.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "The political ideology of conversational AI: Converging evidence on\nChatGPT’s pro-environmental, left-libertarian orientation.",
+                "author": "Hartmann, J.; Schwenzow, J.; and Witte, M. 2023.",
+                "venue": "arXiv:2301.01768.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Global EV Outlook 2023.",
+                "author": "IEA. 2023.",
+                "venue": "https://www.iea.org/reports/global-ev-outlook-2023.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "ChatGPT for good? On opportunities and challenges of large language\nmodels for education.",
+                "author": "Kasneci, E.; Sessler, K.; KÃ¼chemann, S.; Bannert, M.; Dementieva, D.;\nFischer, F.; Gasser, U.; Groh, G.; GÃ¼nnemann, S.; HÃ¼llermeier,\nE.; Krusche, S.; Kutyniok, G.; Michaeli, T.; Nerdel, C.; Pfeffer, J.; Poquet,\nO.; Sailer, M.; Schmidt, A.; Seidel, T.; Stadler, M.; Weller, J.; Kuhn, J.;\nand Kasneci, G. 2023.",
+                "venue": "Learning and Individual Differences, 103: 102274.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "CO2 as “Carbon DiLoopy:” Boosting People’s Global Warming\nAcceptance and Concern by Explaining CO2’s Cognitive Effects.",
+                "author": "Kihiczak, A.; and Ranney, M. 2023.",
+                "venue": "In Proceedings of the Annual Meeting of the Cognitive Science\nSociety.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Does Driving Range of Electric Vehicles Influence Electric Vehicle\nAdoption?",
+                "author": "Kim, S.; Lee, J.; and Lee, C. 2017.",
+                "venue": "Sustainability, 9(10).",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Introducing ChatGPT.",
+                "author": "OpenAI. 2022.",
+                "venue": "https://openai.com/blog/chatgpt.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "GPT-4 Technical Report.",
+                "author": "OpenAI. 2023.",
+                "venue": "arXiv:2303.08774.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Training language models to follow instructions with human feedback.",
+                "author": "Ouyang, L.; Wu, J.; Jiang, X.; Almeida, D.; Wainwright, C.; Mishkin, P.; Zhang,\nC.; Agarwal, S.; Slama, K.; Ray, A.; et al. 2022.",
+                "venue": "Advances in Neural Information Processing Systems, 35:\n27730–27744.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Understanding the Emergence and Social Acceptance of Electric\nVehicles as Next-Generation Models for the Automobile Industry.",
+                "author": "Park, E.; Lim, J.; and Cho, Y. 2018.",
+                "venue": "Sustainability, 10(3).",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Generative Agents: Interactive Simulacra of Human Behavior.",
+                "author": "Park, J. S.; O’Brien, J. C.; Cai, C. J.; Morris, M. R.; Liang, P.; and\nBernstein, M. S. 2023.",
+                "venue": "arXiv:2304.03442.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Attitudes and persuasion: Classic and contemporary approaches.",
+                "author": "Petty, R. E.; and Cacioppo, J. T. 2018.",
+                "venue": "Routledge.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Personality Traits in Large Language Models.",
+                "author": "Safdari, M.; Serapio-GarcÃ­a, G.; Crepy, C.; Fitz, S.; Romero, P.; Sun,\nL.; Abdulhai, M.; Faust, A.; and MatariÄ , M. 2023.",
+                "venue": "arXiv:2307.00184.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Whose Opinions Do Language Models Reflect?",
+                "author": "Santurkar, S.; Durmus, E.; Ladhak, F.; Lee, C.; Liang, P.; and Hashimoto, T.\n2023.",
+                "venue": "arXiv:2303.17548.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Role-Play with Large Language Models.",
+                "author": "Shanahan, M.; McDonell, K.; and Reynolds, L. 2023.",
+                "venue": "arXiv:2305.16367.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Cognitive Reframing of Negative Thoughts through Human-Language Model\nInteraction.",
+                "author": "Sharma, A.; Rushton, K.; Lin, I. W.; Wadden, D.; Lucas, K. G.; Miner, A. S.;\nNguyen, T.; and Althoff, T. 2023.",
+                "venue": "arXiv:2305.02466.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Are Large Language Models Good Evaluators for Abstractive\nSummarization?",
+                "author": "Shen, C.; Cheng, L.; You, Y.; and Bing, L. 2023.",
+                "venue": "arXiv:2305.13091.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Climate change 2022: Mitigation of climate change.",
+                "author": "Shukla, P. R.; Skea, J.; Slade, R.; Al Khourdajie, A.; Van Diemen, R.;\nMcCollum, D.; Pathak, M.; Some, S.; Vyas, P.; Fradera, R.; et al. 2022.",
+                "venue": "Contribution of working group III to the sixth assessment\nreport of the Intergovernmental Panel on Climate Change, 10: 9781009157926.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Large language models encode clinical knowledge.",
+                "author": "Singhal, K.; Azizi, S.; Tu, T.; Mahdavi, S. S.; Wei, J.; Chung, H. W.; Scales,\nN.; Tanwani, A.; Cole-Lewis, H.; Pfohl, S.; et al. 2023.",
+                "venue": "Nature, 1–9.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Introduction to Multi-Armed Bandits.",
+                "author": "Slivkins, A. 2022.",
+                "venue": "arXiv:1904.07272.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Llama 2: Open Foundation and Fine-Tuned Chat Models.",
+                "author": "Touvron, H.; Martin, L.; Stone, K.; Albert, P.; Almahairi, A.; Babaei, Y.;\nBashlykov, N.; Batra, S.; Bhargava, P.; Bhosale, S.; Bikel, D.; Blecher, L.;\nFerrer, C. C.; Chen, M.; Cucurull, G.; Esiobu, D.; Fernandes, J.; Fu, J.; Fu,\nW.; Fuller, B.; Gao, C.; Goswami, V.; Goyal, N.; Hartshorn, A.; Hosseini, S.;\nHou, R.; Inan, H.; Kardas, M.; Kerkez, V.; Khabsa, M.; Kloumann, I.; Korenev,\nA.; Koura, P. S.; Lachaux, M.-A.; Lavril, T.; Lee, J.; Liskovich, D.; Lu, Y.;\nMao, Y.; Martinet, X.; Mihaylov, T.; Mishra, P.; Molybog, I.; Nie, Y.;\nPoulton, A.; Reizenstein, J.; Rungta, R.; Saladi, K.; Schelten, A.; Silva,\nR.; Smith, E. M.; Subramanian, R.; Tan, X. E.; Tang, B.; Taylor, R.;\nWilliams, A.; Kuan, J. X.; Xu, P.; Yan, Z.; Zarov, I.; Zhang, Y.; Fan, A.;\nKambadur, M.; Narang, S.; Rodriguez, A.; Stojnic, R.; Edunov, S.; and\nScialom, T. 2023.",
+                "venue": "arXiv:2307.09288.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Climate change needs behavior change: Making the case for behavioral\nsolutions to reduce global warming.",
+                "author": "Williamson, K.; Satre-Meloy, A.; Velasco, K.; and Green, K. 2018.",
+                "venue": "Rare: Arlington, VA, USA.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Large Language Models are Diverse Role-Players for Summarization\nEvaluation.",
+                "author": "Wu, N.; Gong, M.; Shou, L.; Liang, S.; and Jiang, D. 2023a.",
+                "venue": "arXiv:2303.15078.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "BloombergGPT: A Large Language Model for Finance.",
+                "author": "Wu, S.; Irsoy, O.; Lu, S.; Dabravolski, V.; Dredze, M.; Gehrmann, S.; Kambadur,\nP.; Rosenberg, D.; and Mann, G. 2023b.",
+                "venue": "arXiv:2303.17564.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "A Survey of Large Language Models.",
+                "author": "Zhao, W. X.; Zhou, K.; Li, J.; Tang, T.; Wang, X.; Hou, Y.; Min, Y.; Zhang, B.;\nZhang, J.; Dong, Z.; Du, Y.; Yang, C.; Chen, Y.; Chen, Z.; Jiang, J.; Ren,\nR.; Li, Y.; Tang, X.; Liu, Z.; Liu, P.; Nie, J.-Y.; and Wen, J.-R. 2023.",
+                "venue": "arXiv:2303.18223.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.23371v1",
+    "Chart": [
+        "2",
+        "3",
+        "4",
+        "5"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "5.1": [
+                "Figure 1 shows the intervention system architecture, which is composed of four modules.",
+                "Each module reflects a step of the intervention process.",
+                "First, we initialize the virtual participant, and measure the participant’s pre-intervention preference for BEVs.",
+                "The survey participant is initialized with demographics drawn from a target distribution, as detailed in next subsection.",
+                "This provides a baseline to understand the amount by which each intervention is able to shift the preference of the survey participant.",
+                "Second, PeaR-RL implements a contextual bandit algorithm, where the context is the demographic information of the virtual participant.",
+                "The arm is selected from a list of BEV-relevant values that a virtual participant may hold.",
+                "Third, the LLM generates intervention text based on pre-intervention preference and the values chosen by PeaR-RL.",
+                "Finally, we survey the virtual participant for their post-intervention preference.",
+                "In the following sections, we describe implementation details."
+            ]
+        },
+        "2": {
+            "6.2": [
+                "Figure 2 shows trends of accumulated preference shifts.",
+                "Table 2 shows the mean of preferences and mean of shifts.",
+                "The UCB and random policy results show preference shift improvement compared to pure LLM in either case.",
+                "When comparing the preference shifts for accumulation, the pure LLM case demonstrates superior performance up to 200 steps, but after that, the learning case outperforms the pure LLM.",
+                "This indicates that it is more useful to select values tailored to the user than to generate interventions with GPT-4 alone.",
+                "Table 3 shows examples of generated interventions that are the cases of maximum and minimum preference shifts at pure LLM and UCB policy.",
+                "These results show that the action of PeaR-RL is reflected in the intervention statement of the wizard.",
+                "The preference shift can also be interpreted as influenced by demographics and intervention statements.",
+                "For the case of increased preferences, both pure LLM and UCB policy setting were likely influenced by interventions related to carbon emissions.",
+                "For the case of decreased preferences, interventions related to demographics and status symbols for the pure LLM and UCB policy, respectively, can be interpreted as influencing preference shifts.",
+                "Figure 3 shows the mean of preference shift for each context and value for BEVs with UCB and random policy.",
+                "Values such as “American-made products” and “Battery life concern” show a large preference shift, while “Government incentives” shows a smaller preference shift.",
+                "The validity of the preference shift for the intervention text be confirmed in the next section by comparison with real human survey data."
+            ]
+        },
+        "3": {
+            "6.2": [
+                "Figure 2 shows trends of accumulated preference shifts.",
+                "Table 2 shows the mean of preferences and mean of shifts.",
+                "The UCB and random policy results show preference shift improvement compared to pure LLM in either case.",
+                "When comparing the preference shifts for accumulation, the pure LLM case demonstrates superior performance up to 200 steps, but after that, the learning case outperforms the pure LLM.",
+                "This indicates that it is more useful to select values tailored to the user than to generate interventions with GPT-4 alone.",
+                "Table 3 shows examples of generated interventions that are the cases of maximum and minimum preference shifts at pure LLM and UCB policy.",
+                "These results show that the action of PeaR-RL is reflected in the intervention statement of the wizard.",
+                "The preference shift can also be interpreted as influenced by demographics and intervention statements.",
+                "For the case of increased preferences, both pure LLM and UCB policy setting were likely influenced by interventions related to carbon emissions.",
+                "For the case of decreased preferences, interventions related to demographics and status symbols for the pure LLM and UCB policy, respectively, can be interpreted as influencing preference shifts.",
+                "Figure 3 shows the mean of preference shift for each context and value for BEVs with UCB and random policy.",
+                "Values such as “American-made products” and “Battery life concern” show a large preference shift, while “Government incentives” shows a smaller preference shift.",
+                "The validity of the preference shift for the intervention text be confirmed in the next section by comparison with real human survey data."
+            ]
+        },
+        "4": {
+            "7.2.1": [
+                "Figure 4 shows the distribution of BEV preferences before intervention and preference shifts.",
+                "We find that the distribution of human BEV preferences are widely distributed, whereas the preferences of the virtual participants tends to skew towards higher values.",
+                "From this result, both subjects tend to maintain a preference or shift to a higher preference.",
+                "The Virtual participants show a tendency to have higher preferences than real humans.",
+                "One possible explanation for virtual participant’s higher baseline preferences for BEVs might stem from GPT’s pro-environmental values (Hartmann, Schwenzow, and Witte 2023 )."
+            ]
+        },
+        "5": {
+            "7.2.2": [
+                "Figure 5 show a correlation of preference shift per intervention.",
+                "Each point shows the average preference shift for each intervention.",
+                "The Pearson’s correlation coefficient is 0.22.",
+                "The Spearman’s coefficient for the rank sorted by the mean preference is 0.23.",
+                "In comparison with other domains, (Dubois et al.",
+                "2023 ) finds a Spearman’s rank correlation coefficient of 0.98 on preferences of chat interactions, while in the abstract summarization task, (Shen et al.",
+                "2023 ) report that ChatGPT has a maximum Pearson’s correlation coefficient of 0.5 (evaluation of consistency).",
+                "In the open-ended story generation task, (Chiang and Lee 2023 ) report Text-davinci-003 has Kendall’s correlation of 0.38 (evaluation of relevance).",
+                "It is clear that the agreement between LLM and human outputs varies across domains, and the agreement on mean effectiveness of fixed-text interventions is at the lower end of related work.",
+                "This may be because the existing training of the reinforcement learning from human feedback (RLHF) (Ouyang et al.",
+                "2022 ) is not effective at matching beliefs around BEVs.",
+                "It is also likely that BEVs as a topic are relatively novel, and as such the training corpus of the LLM does not contain as much data as it does for more general topics investigated in the literature, such as helpfulness, harmlessness, honesty, and general human ethics."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "5": [
+                "In this section, we demonstrate the implementation of our conversational intervention system, as well as our implementation of a virtual survey participant agents using LLMs (referred to as virtual participants), a survey procedure for these agents, and an intervention system built from an LLM together with a bandit algorithm.",
+                "We call our system PeaR-RL, which stands for Personalized Rapport with Reinforcement Learning, since the goal of the system is to personalize the conversational interventions and develop rapport with each survey participant.",
+                "In this paper, we assume that an effective way to craft effective conversational interventions is to address underlying values or beliefs that a person may hold.",
+                "In our context, we consider values to encompass consumer beliefs and attitudes towards BEVs.",
+                "The values to be considered in the paper are shown in Table 1 .",
+                "It includes concerns about cost and range, but also positive aspects, such as reduced environmental impact and the status-enhancing effects of adopting a new technology."
+            ],
+            "6.1": [
+                "We consider the bandit context to be a combination of age and gender, with two classes of age (under 45 and over), and two classes of gender (male and female)111Although there are more genders than merely male and female, we consider this reduced setting so that we are able to inform our statistics with the demographic characteristics of the US 2020 Census, which only considers these two genders., so that the total number of contexts is 4.",
+                "Action is two combinations of values for BEVs.",
+                "Table 1 shows the list of value candidates.",
+                "The value candidates are considered eight items chosen in a way that seeks to address both liberal and conservative values as well as common concerns around BEVs.",
+                "These values were manually selected from a list of candidate values generated using GPT-4.",
+                "The reward is a normalized preference shift (i.e., , is preference shift).",
+                "The maximum step is 1000.",
+                "Each virtual participant is instantiated with a set of demographic characteristics, consisting of a name, age, income, education, politics, gender, household type, and ethnicity.",
+                "Name, city and state are sampled randomly, whereas other variables are sampled according to the US 2020 Census."
+            ]
+        },
+        "2": {
+            "6.2": [
+                "Figure 2 shows trends of accumulated preference shifts.",
+                "Table 2 shows the mean of preferences and mean of shifts.",
+                "The UCB and random policy results show preference shift improvement compared to pure LLM in either case.",
+                "When comparing the preference shifts for accumulation, the pure LLM case demonstrates superior performance up to 200 steps, but after that, the learning case outperforms the pure LLM.",
+                "This indicates that it is more useful to select values tailored to the user than to generate interventions with GPT-4 alone.",
+                "Table 3 shows examples of generated interventions that are the cases of maximum and minimum preference shifts at pure LLM and UCB policy.",
+                "These results show that the action of PeaR-RL is reflected in the intervention statement of the wizard.",
+                "The preference shift can also be interpreted as influenced by demographics and intervention statements.",
+                "For the case of increased preferences, both pure LLM and UCB policy setting were likely influenced by interventions related to carbon emissions.",
+                "For the case of decreased preferences, interventions related to demographics and status symbols for the pure LLM and UCB policy, respectively, can be interpreted as influencing preference shifts.",
+                "Figure 3 shows the mean of preference shift for each context and value for BEVs with UCB and random policy.",
+                "Values such as “American-made products” and “Battery life concern” show a large preference shift, while “Government incentives” shows a smaller preference shift.",
+                "The validity of the preference shift for the intervention text be confirmed in the next section by comparison with real human survey data."
+            ]
+        },
+        "3": {
+            "6.2": [
+                "Figure 2 shows trends of accumulated preference shifts.",
+                "Table 2 shows the mean of preferences and mean of shifts.",
+                "The UCB and random policy results show preference shift improvement compared to pure LLM in either case.",
+                "When comparing the preference shifts for accumulation, the pure LLM case demonstrates superior performance up to 200 steps, but after that, the learning case outperforms the pure LLM.",
+                "This indicates that it is more useful to select values tailored to the user than to generate interventions with GPT-4 alone.",
+                "Table 3 shows examples of generated interventions that are the cases of maximum and minimum preference shifts at pure LLM and UCB policy.",
+                "These results show that the action of PeaR-RL is reflected in the intervention statement of the wizard.",
+                "The preference shift can also be interpreted as influenced by demographics and intervention statements.",
+                "For the case of increased preferences, both pure LLM and UCB policy setting were likely influenced by interventions related to carbon emissions.",
+                "For the case of decreased preferences, interventions related to demographics and status symbols for the pure LLM and UCB policy, respectively, can be interpreted as influencing preference shifts.",
+                "Figure 3 shows the mean of preference shift for each context and value for BEVs with UCB and random policy.",
+                "Values such as “American-made products” and “Battery life concern” show a large preference shift, while “Government incentives” shows a smaller preference shift.",
+                "The validity of the preference shift for the intervention text be confirmed in the next section by comparison with real human survey data."
+            ]
+        },
+        "4": {
+            "7.2.3": [
+                "Table 4 shows initial preference and preference shifts compared in settings with different temperature parameters and language models.",
+                "When evaluated with a preference shift distribution, results show that GPT-4 is closest to the real human survey.",
+                "The KL-divergence from uniform distribution and the correlation coefficient is approaching survey data as temperature is increased.",
+                "However, when the temperature is 1.0, the distribution is closest to the survey, and at 1.5, the skew is different.",
+                "On the other hand, when evaluated by the initial preference distribution, the increased temperature is closest to the survey, but does not yield a low preference.",
+                "From these results, it is considered that there is a limit to simulating a real human only with temperature parameters.",
+                "When the language model was replaced with Llama2, preference shifts were least consistent with the survey, but initial preferences tended to be closer to the survey than GPT-4.",
+                "These suggest that GPT-4’s unique training and structure may have shifted the preference distribution to a higher one."
+            ]
+        }
+    },
+    "image_result": {
+        "2": {
+            "6.2": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4
+                ]
+            }
+        },
+        "3": {
+            "6.2": {
+                "related_sentences_ids": [
+                    10,
+                    11
+                ]
+            }
+        },
+        "4": {
+            "7.2.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "5": {
+            "7.2.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5": {
+                "related_sentences_ids": [
+                    4,
+                    5
+                ]
+            },
+            "6.1": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "2": {
+            "6.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "3": {
+            "6.2": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "4": {
+            "7.2.3": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        }
+    }
+}

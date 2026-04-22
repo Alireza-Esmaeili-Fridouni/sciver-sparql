@@ -1,0 +1,1044 @@
+{
+    "title": "Learning Gaussian Data Augmentation in Feature Space for One-shot Object Detection in Manga",
+    "abstract": "We tackle one-shot object detection in Japanese Manga. The rising global popularity of Japanese manga has made the object detection of character faces increasingly important, with potential applications such as automatic colorization. However, obtaining sufficient data for training conventional object detectors is challenging due to copyright restrictions. Additionally, new characters appear every time a new volume of manga is released, making it impractical to re-train object detectors each time to detect these new characters. Therefore, one-shot object detection, where only a single query (reference) image is required to detect a new character, is an essential task in the manga industry.\nOne challenge with one-shot object detection in manga is the large variation in the poses and facial expressions of characters in target images, despite having only one query image as a reference. Another challenge is that the frequency of character appearances follows a long-tail distribution. To overcome these challenges, we propose a data augmentation method in feature space to increase the variation of the query. The proposed method augments the feature from the query by adding Gaussian noise, with the noise variance at each channel learned during training. The experimental results show that the proposed method improves the performance for both seen and unseen classes, surpassing data augmentation methods in image space.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Manga (Japanese comics) are sold and read worldwide, making automatic content recognition essential for the future of the manga market.\nObject detection in manga is one of the most important tasks because of its wide variety of applications.\nFor example, object detection approaches have been applied to text detection and segmentation in manga (Chu and Yu, 2018  ###reference_b10###; Aramaki et al., 2016  ###reference_b3###; Del Gobbo and Matuk Herrera, 2020  ###reference_b11###; Piriyothinkul et al., 2019  ###reference_b37###) for the purposes of automatic translation.\nAnother example is face detection(Qin et al., 2017  ###reference_b38###; Aukkapinyo et al., 2023  ###reference_b4###), which can be applied to automatic colorization or speaker estimation in manga.\nDespite the wide range of practical applications, obtaining sufficient data to train conventional object detectors is difficult due to copyright issues with manga.\nIn addition, when the detection target is a character’s face or body, this problem becomes more serious because new characters appear every time a new volume is released.\nIn this case, it is not practical to re-train conventional object detectors each time to detect these new characters because the target classes must be fixed between training and testing.\nOpen vocabulary object detection has been actively researched in recent years (Zareian et al., 2021  ###reference_b45###; Minderer et al., 2022  ###reference_b31###; Li et al., 2023  ###reference_b26###), but methods in this vein can only handle general object class names and cannot address newly introduced character names.\n###figure_1### In this paper, we tackle the task of one-shot object detection in manga, where not only seen but also unseen classes during training (e.g., new characters) can be detected using a single query (reference) image.\nA major challenge of one-shot object detection in manga is the large variation in the poses and facial expressions of characters in the target images, despite having only one query image as a reference, as shown in Fig. 1  ###reference_###.\nAnother challenge is that the frequency of character appearances follows a long-tail distribution.\nFor example, main characters tend to appear frequently while supporting characters may appear only once or twice.\nIn addition, it is difficult to collect large amounts of training data due to copyright issues, as mentioned above.\nTo overcome these challenges, we propose a data augmentation method in feature space to increase the variation of the query.\nThe key idea of our method is the assumption that feature vectors from the same class are normally distributed in the feature space, even though they exhibit large variations in the image space.\nOn the basis of this assumption, we augment the feature from the query by adding Gaussian noise.\nSince different channels in feature maps can capture different patterns, the noise variance in each channel is learned during the training.\nOur experimental results show that incorporating the proposed method into a state-of-the-art one-shot object detector improves the performance for both seen and unseen classes.\nAlso, we demonstrate that the proposed method outperforms commonly utilized data augmentation methods in image space.\nOur contributions are summarized as follows:\nWe tackle one-shot object detection in Japanese manga for the first time.\nWe propose a data augmentation method in feature space based on Gaussian noise with learnable variances to address the challenges of large variation and long-tailed distributions of manga characters.\nWe demonstrate that the proposed method improves the performance of a state-of-the-art method for one-shot detection on the Manga109 dataset."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Related Works",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Object detection in manga",
+            "text": "Existing studies on object detection in manga have mainly focused on conventional object detection, not one-shot detection.\nWhile one-shot object detection can detect classes that only appear in the testing phase as well as classes used for training by utilizing a query image, conventional object detection methods are limited to detecting classes that are included in their training data.\nWithin the context of object detection in manga, classes such as face (Qin et al., 2017  ###reference_b38###; Aukkapinyo et al., 2023  ###reference_b4###), text (Chu and Yu, 2018  ###reference_b10###; Aramaki et al., 2016  ###reference_b3###; Del Gobbo and Matuk Herrera, 2020  ###reference_b11###; Piriyothinkul et al., 2019  ###reference_b37###), frame(Zhou et al., 2020  ###reference_b47###), and body (Yanagisawa et al., 2018  ###reference_b41###) have been studied.\nAukkapinyo et al. (Aukkapinyo et al., 2023  ###reference_b4###) particularly focused on the drawing styles of characters’ faces in manga, while Zhou et al. (Zhou et al., 2020  ###reference_b47###) tackled the frame detection task by using heuristics and a CNN-based model.\nYanagisawa et al. (Yanagisawa et al., 2018  ###reference_b41###) investigated object detection tasks for four classes appearing in the Manga109(Aizawa et al., 2020  ###reference_b2###) dataset.\nOgawa et al. (Ogawa et al., 2018  ###reference_b34###) tackled the problem attributed to anchor-based detectors in Japanese Manga.\nHowever, all of these studies are limited to conventional object detection tasks where target classes are fixed between training and testing.\nIn contrast, our work tackles one-shot object detection in manga for the first time."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. One-shot object detection",
+            "text": "One-shot object detection (Hsieh et al., 2019  ###reference_b19###; Michaelis et al., 2018a  ###reference_b29###; Chen et al., 2021  ###reference_b6###; Yang et al., 2021  ###reference_b43###; Li et al., 2020  ###reference_b24###; Fu et al., 2021  ###reference_b15###; Osokin et al., 2020  ###reference_b35###) is a specialized form of object detection, where the objective is to detect objects of the specified class in the target image based on a single query image. This technique is capable of detecting both seen classes, i.e., classes that were utilized during the training phase, and unseen classes, i.e., those that were not included in the training set.\nMichaelis et al. (Michaelis et al., 2018a  ###reference_b29###) addressed feature matching for the one-shot object detection task.\nHsieh et al. (Hsieh et al., 2019  ###reference_b19###) explored the use of a non-local proposal, co-excitation, and proposal ranking scheme.\nYang et al. (Yang et al., 2021  ###reference_b43###) reduced the number of false positive samples commonly observed in one-shot object detection tasks by concentrating on the classification task.\nChen et al. (Chen et al., 2021  ###reference_b6###) implemented an attention-based encoder-decoder architecture for one-shot object detection.\nOur work differs from these in that we address one-shot object detection tasks specifically for Japanese manga images."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "2.3. Data augmentation",
+            "text": "There are numerous data augmentation methods that can be directly applied to images(DeVries and Taylor, 2017  ###reference_b12###; Moreno-Barea et al., 2018  ###reference_b32###; Nanni et al., 2022  ###reference_b33###; Chatfield et al., 2014  ###reference_b5###; Inoue, 2018  ###reference_b20###; Zhong et al., 2020  ###reference_b46###).\nFor example, Nanni et al. (Nanni et al., 2022  ###reference_b33###) introduced the Radon transform and Fourier transform to augment data.\nMoreno-Barea et al. (Moreno-Barea et al., 2018  ###reference_b32###) introduced noise to achieve a variety of representations.\nConversely, there are data augmentation methods applied to the feature space(Lee et al., 2017  ###reference_b23###; Chen et al., 2019a  ###reference_b9###; Li and Liu, 2016  ###reference_b25###; Jia and Zhang, 2020  ###reference_b21###; Liu et al., 2020  ###reference_b28###; Gastaldi, 2017  ###reference_b16###; Shen et al., 2016  ###reference_b39###).\nFor example, Shen et al. (Shen et al., 2016  ###reference_b39###) applied affine transformations such as rotation and scale to feature maps.\nIn addition, there are GAN-based (Goodfellow et al., 2014  ###reference_b17###) data augmentation approaches(Frid-Adar et al., 2018a  ###reference_b13###, b  ###reference_b14###; Tanaka and Aranha, 2019  ###reference_b40###). Moreover, Yang and Chu (Yang and Chu, 2023  ###reference_b44###) developed an effective data augmentation method using a GAN(Goodfellow et al., 2014  ###reference_b17###) specifically designed for manga images.\nIn contrast, we propose a simple yet effective data augmentation method to address the challenges of large variation and long-tail distribution in one-shot detection in manga. In our method, a query feature is augmented by adding Gaussian noise. The variance of the noise is trained using the detection loss."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Proposed Method",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. Problem definition",
+            "text": "In the task of one-shot object detection, we have a set of seen classes  and a set of unseen classes .\nThey have no intersection (i.e., ).\nTo detect these classes, the one-shot object detector requires a query patch . It is trained to detect all instances corresponding to the query in the target image . In the training process, only the set of seen classes  is used. Once trained, it can detect unseen classes  in the inference process."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. Overall architecture",
+            "text": "###figure_2### Fig. 2  ###reference_### presents an overview of our framework. Similar to other one-shot object detection models, our detector takes a pair of query and target images as input.\nOur detector is based on BHRL (Yang et al., 2022  ###reference_b42###), which is a state-of-the-art method for one-shot object detection.\nWe denote the parameters of the detection network as .\nGiven a pair of a query image  and a target image  as input, we first extract a query feature  and a target feature  through a backbone network.\n, and  are the number of channels, height, and width of the feature maps, respectively.\nTo augment the query feature  during the training, we sample noise  from a Gaussian distribution and add it to the query feature (details explained in Sec. 3.3  ###reference_###).\nAfter that, we follow the same procedure as BHRL (Yang et al., 2022  ###reference_b42###).\nSpecifically, we feed the query and target features into the matching module (Michaelis et al., 2018b  ###reference_b30###) and the Region Proposal Network (RPN) to generate a set of object proposals.\nUsing each proposal, we pool the instance-level target feature  from  with the RoI pooling operation, where  and  are the number of channels and size of the instance-level features.\nFrom , we pool the instance-level query feature  using the input query patch region with the RoI pooling.\nNext, the two instance-level features are fused by the Instance-level Hierarchical Relation (IHR) module proposed in (Yang et al., 2022  ###reference_b42###), which considers three types of relations between  and : contrastive relation, salient relation, and attention relation.\nFinally, the fused feature is fed into the R-CNN head to obtain the detection results (i.e., bounding boxes and class scores).\nAt the training phase, we compute the loss , which consists of the L1 loss and the Ratio-Preserving Loss proposed in (Yang et al., 2022  ###reference_b42###), and update the network parameters as\nwhere  is the learning rate."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "3.3. Learning Gaussian data augmentation",
+            "text": "###figure_3### One major challenge with one-shot object detection in manga is the large variation in poses and facial expressions of characters in target images, despite having only one query image as a reference, as shown in Fig. 1  ###reference_###.\nAnother challenge is that the frequency of character appearances follows a long-tail distribution as shown in Fig. 3  ###reference_###.\nIn addition, it is difficult to collect large amounts of training data due to copyright issues.\nA common approach to overcome these challenges is the implementation of data augmentation to increase the variation of input images.\nHowever, typical data augmentation approaches on image space (e.g., random flipping, cropping, and color jittering) cannot deal with these variations.\nTherefore, we propose a Gaussian noise-based data augmentation in the feature space, assuming that feature vectors from the same class are normally distributed in the feature space even though they exhibit large variations in the image space.\nTo augment the query feature  according to the normal distribution, we sample a Gaussian noise  (where  and  and ) and add it to .\nSince different channels of the feature maps capture different semantics, we utilize different normal distributions (same zero mean, but different standard deviations ) at different channels .\nSpecifically, the proposed data augmentation is performed as follows:\nSince it is difficult to manually tune  for each channel, we optimize  from data during the training.\nTo achieve this, we adopt differentiable sampling using the reparameterization trick (Kingma and Welling, 2014  ###reference_b22###) instead of Eq. (2  ###reference_###), as\nThe standard deviations  are optimized simultaneously with the network parameters  by minimizing the same loss:\nNote that the proposed data augmentation is performed only at the training phase.\nTherefore, there are no extra computational costs at the inference phase."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Experiment",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Settings",
+            "text": ""
+        },
+        {
+            "section_id": "4.1.1",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.1. Datasets",
+            "text": "We conducted the experiments on the Manga109(Aizawa et al., 2020  ###reference_b2###) dataset. This dataset is composed of a variety of 109 Japanese comics and consists of annotations of four classes: frames, texts, faces, and bodies.\nWe used characters’ name tags as class labels and their face bounding boxes as regression targets.\nFor the one-shot setting, we chose the five manga titles that have two volumes in the Manga109 dataset, as shown in Table 1  ###reference_###.\nWe used the earlier volumes of the five titles for training and the rest of the five volumes for testing.\nIn this setting, we can naturally define the seen and unseen classes because some characters appear in both the earlier and later volumes, while other characters appear only in the later volumes.\nThe numbers of seen and unseen classes are 137 and 97 in total, respectively."
+        },
+        {
+            "section_id": "4.1.2",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.2. Implementation details",
+            "text": "We implemented the proposed method based on the publicly available code of BHRL (Yang et al., 2022  ###reference_b42###), which is built on the MMDetection library (Chen et al., 2019b  ###reference_b7###) using the PyTorch framework (Paszke et al., 2019  ###reference_b36###).\nSimilar to BHRL, we used ResNet-50 (He et al., 2016  ###reference_b18###) with FPN (Lin et al., 2017  ###reference_b27###) as the backbone network.\nThe ResNet-50 network was initialized with the ImageNet pre-trained model, and the other parameters were initialized randomly.\nThe standard deviations  were initialized as 0.1.\nWe trained the proposed network for 30 epochs, which took 2 hours on an NVIDIA Tesla A100 GPU.\nAll the hyperparameters were the same as BHRL except for the number of training epochs."
+        },
+        {
+            "section_id": "4.1.3",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.3. Evaluation metrics",
+            "text": "We followed the evaluation metrics in BHRL(Yang et al., 2022  ###reference_b42###) and used  for evaluation.\nHowever, in contrast to general one-shot object detection datasets such as PASCAL VOC and MSCOCO, Manga109 (Aizawa et al., 2020  ###reference_b2###) contains a large number of characters who rarely appear, as shown in Fig. 3  ###reference_###.\nIf we simply average  on all character classes, the detection performance on those rare classes would have a significant impact on the score.\nTo evaluate methods based on the number of characters’ appearances, we set thresholds for the number of appearances of the characters included in the inference process.\nSpecifically,  means that we ignore the character classes that appear less than  times in the test set.\nIn other words, when  is set to a high value (e.g., 320), only the characters that appeared many times (e.g., 320 or more times) were included in the evaluation.\n means all that the character classes were used for the evaluation."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Comparisons with other augmentation methods",
+            "text": ""
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1. Baselines",
+            "text": "As there are no existing data augmentation methods in feature space that can be directly applied to one-shot object detection, we compare the proposed method with other data augmentation methods in image space that are utilized in object detection (Chen et al., 2022  ###reference_b8###): Gaussian blur (Gblur), solarize, and random crop (Rcrop).\nNote that four simple data augmentations (resize, flip, normalize, and pad) are performed by default in BHRL.\nWe performed the proposed and baseline augmentation methods in addition to those four default augmentations.\nAll the augmentation is applied to query images for fair comparisons.\nFor the random crop, the crop size is set to (64,64).\nIn Gaussian blur, the kernel size is set to 3, with its variance chosen uniformly at random between 0.1 to 2.0 at each time.\nIn the solarize operation, it is randomly applied with a probability of 0.5, and its inverting threshold is set to 100."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2. Results",
+            "text": "In Table 2  ###reference_###, we compare the proposed method with other augmentation methods on seen and unseen classes.\nOverall, our method shows an improvement over the default augmentation on both seen and unseen classes.\nThis improvement is observed consistently with all the thresholds.\nIn contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.\nRcrop degraded the performance on both seen and unseen classes with all the thresholds.\nThese results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.\nThey also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.\n###figure_4### ###figure_5### ###figure_6### ###figure_7### ###figure_8### ###figure_9### ###figure_10### ###figure_11### ###figure_12### ###figure_13### ###figure_14### ###figure_15### ###figure_16### ###figure_17### Fig. 4  ###reference_### shows the qualitative comparison on a seen class.\nIn contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.\nThe qualitative comparison on a unseen class is shown in Fig. 5  ###reference_###.\nHere, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.\nThese results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "4.3. Analysis of learnable variances",
+            "text": "In the proposed method, the variance  is learned at each channel () based on the hypothesis that different channels capture different semantics.\nIn this section, we analyze the effect of the channel-wise learnable variances.\nSpecifically, we compare the following different types of learnable variances.\nFixed: The variance is fixed to the initial value 0.1 during the training.\nSingle: The single variance (shared between channels and positions) is learned during the training.\nChannel-wise: The variance is learned at each channel as described in Sec. 3.3  ###reference_###.\nPosition-wise: The variance is learned at each coordinate (position) in the feature maps.\nPosition-Channel The variance is learned at each coordinate and channel.\nIn the Fixed method, the noise sampling is performed as follows:\nwhere the std  is fixed to 0.1 during the training.\nIn the Single method, the noise is sampled via the differential sampling instead of , as follows:\nwhere the  is shared between different channels (and positions) and optimized during the training by Eq.(5  ###reference_###).\nIn the Position-wise method, we have different variances  at different positions ( and ), but they are shared between different channels.\nThe noise is sampled via the differential sampling instead of , as follows:\nwhere the  is optimized during the training by Eq. (5  ###reference_###).\nIn the Position-Channel method, we have different variances  at different positions and channels.\nThe noise is sampled via the differential sampling instead of  as follows:\nwhere the  is optimized during the training by Eq. (5  ###reference_###)."
+        },
+        {
+            "section_id": "4.3.1",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.1. Results",
+            "text": "Table 3  ###reference_### shows the quantitative comparisons between different learnable variances.\nWe observe that the Fixed and Single methods degraded the performance on seen classes at all thresholds, although they slightly improved the performance on unseen classes at some thresholds.\nIn contrast, the Channel-wise method consistently improved the performance on both seen and unseen classes at all the thresholds.\nThese results indicate that optimizing the variance at each channel is important to diversify the query features for dealing with the large variation of the poses and facial expressions.\nThe Position-wise and Position-Channel methods significantly improved the performance on unseen classes, but the performance was decreased on seen classes.\nWe believe this is because having one variance at each position is over-parameterized, making it difficult to optimize with a small amount of training data."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Conclusion",
+            "text": "In this paper, we tackled the new task of one-shot object detection in manga.\nTo deal with the challenges of this task, namely, the large variations of poses and facial expressions of the characters, the long-tailed distributions of the character classes, and the small amount of training data, we proposed a data augmentation method in feature space based on Gaussian noise.\nThe experimental results demonstrated that the proposed method improved the performance on both seen and unseen classes by optimizing the variance of the Gaussian noise at each channel.\nWe also found that the proposed method is compatible with the commonly utilized data augmentation methods in image space.\nThe limitation is that it is not clear whether the proposed method would still work well when we have a large amount of training data.\nIn future work, we will investigate the relationship between the performance of the proposed method and the amount of training data.\nAlso, we will extend the proposed method for test-time data augmentation as well, since augmenting the query image at test time would be beneficial for dealing with the large variation of poses and facial expressions in one-shot detection in manga."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1. </span>Manga volumes used in our experiments.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S4.T1.1.1.1.1\">Split</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S4.T1.1.1.1.2\">Title</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.3\">Volume</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.4\">#Pages</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.1.1.1.5\">#Images</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.2.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S4.T1.1.2.1.1\" rowspan=\"5\"><span class=\"ltx_text\" id=\"S4.T1.1.2.1.1.1\">Train</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T1.1.2.1.2\">HighschoolKimengumi</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.2.1.3\">1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.2.1.4\">197</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.2.1.5\">99</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.1.3.2.1\">LoveHina</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.2.2\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.2.3\">192</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.2.4\">97</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.1.4.3.1\">Moeruonisan</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.3.2\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.3.3\">183</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.3.4\">92</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.1.5.4.1\">Saladdays</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.5.4.2\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.5.4.3\">182</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.5.4.4\">91</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.1.6.5.1\">ShimatteIkouze</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.6.5.2\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.6.5.3\">215</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.6.5.4\">108</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.7.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S4.T1.1.7.6.1\" rowspan=\"5\"><span class=\"ltx_text\" id=\"S4.T1.1.7.6.1.1\">Test</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T1.1.7.6.2\">HighschoolKimengumi</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.7.6.3\">20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.7.6.4\">187</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.7.6.5\">94</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.1.8.7.1\">LoveHina</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.8.7.2\">14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.8.7.3\">194</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.8.7.4\">97</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.9.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.1.9.8.1\">Moeruonisan</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.9.8.2\">19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.9.8.3\">197</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.9.8.4\">99</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.10.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.1.10.9.1\">Saladdays</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.10.9.2\">18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.10.9.3\">190</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.10.9.4\">95</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.11.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T1.1.11.10.1\">ShimatteIkouze</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.11.10.2\">26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.11.10.3\">223</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.1.11.10.4\">112</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1. Manga volumes used in our experiments."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2. </span>Comparisons of  between the proposed and other data augmentation methods based on the number of characters’ appearances in the test dataset.\n</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T2.3.1.1.1\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"4\" id=\"S4.T2.3.1.1.2\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">seen</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"5\" id=\"S4.T2.3.1.1.3\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">unseen</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row\" id=\"S4.T2.3.2.2.1\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">thr</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.2\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.3\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">80</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.4\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">160</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.5\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">320</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.6\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.7\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">20</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.8\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">40</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.9\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">80</th>\n<th class=\"ltx_td ltx_nopad_r ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.2.2.10\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">100</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.3.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S4.T2.3.3.1.1\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">Default</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.2\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.183</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.3\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.201</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.4\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.259</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.5\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.319</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.6\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.240</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.7\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.241</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.8\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.230</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.9\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.309</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_right ltx_border_t\" id=\"S4.T2.3.3.1.10\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.316</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.4.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T2.3.4.2.1\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">+Ours</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.2\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.2.1\">0.206</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.3\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.3.1\">0.219</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.4\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.4.1\">0.275</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.5\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.5.1\">0.322</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.6\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.6.1\">0.260</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.7\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.251</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.8\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.8.1\">0.241</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.4.2.9\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.9.1\">0.322</span></td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_right\" id=\"S4.T2.3.4.2.10\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.4.2.10.1\">0.347</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.5.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T2.3.5.3.1\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">+Gblur</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.2\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.175</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.3\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.192</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.4\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.236</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.5\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.286</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.6\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.241</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.7\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.256</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.8\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.233</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.5.3.9\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.318</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_right\" id=\"S4.T2.3.5.3.10\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.336</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.6.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T2.3.6.4.1\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">+Solarize</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.2\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.148</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.3\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.157</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.4\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.181</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.5\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.262</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.6\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.238</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.7\" style=\"padding-left:15.0pt;padding-right:15.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.6.4.7.1\">0.261</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.8\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.238</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.3.6.4.9\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.317</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_right\" id=\"S4.T2.3.6.4.10\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.327</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.7.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T2.3.7.5.1\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">+Rcrop</th>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.2\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.125</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.3\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.142</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.4\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.192</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.5\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.289</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.6\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.183</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.7\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.200</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.8\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.181</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.9\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.256</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_right ltx_border_bb\" id=\"S4.T2.3.7.5.10\" style=\"padding-left:15.0pt;padding-right:15.0pt;\">0.269</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2. Comparisons of  between the proposed and other data augmentation methods based on the number of characters’ appearances in the test dataset.\n"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3. </span>Comparisons of  between different types of learnable variances.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.3.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T3.3.1.1.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"4\" id=\"S4.T3.3.1.1.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">seen</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"5\" id=\"S4.T3.3.1.1.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">unseen</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row\" id=\"S4.T3.3.2.2.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">thr</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">80</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.4\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">160</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.5\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">320</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.6\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.7\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">20</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.8\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">40</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.9\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">80</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.3.2.2.10\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">100</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.3.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S4.T3.3.3.1.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">Default</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.183</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.201</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.4\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.259</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.5\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.319</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.6\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.240</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.7\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.241</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.8\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.23</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.9\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.309</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.3.3.1.10\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.316</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.4.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T3.3.4.2.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">+Fixed</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.151</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.180</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.4\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.211</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.5\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.299</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.6\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.229</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.7\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.261</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.8\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.233</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.9\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.319</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.4.2.10\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.335</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.5.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T3.3.5.3.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">+Single</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.130</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.137</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.4\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.165</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.5\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.240</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.6\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.213</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.7\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.258</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.8\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.229</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.9\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.304</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.5.3.10\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.315</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.6.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T3.3.6.4.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">+Channel-wise</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.6.4.2.1\">0.206</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.6.4.3.1\">0.219</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.4\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.6.4.4.1\">0.275</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.5\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.6.4.5.1\">0.322</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.6\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.6.4.6.1\">0.260</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.7\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.251</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.8\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.241</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.9\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.322</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.6.4.10\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.347</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.7.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T3.3.7.5.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">+Position-wise</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.184</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.193</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.4\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.235</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.5\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.274</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.6\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.253</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.7\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.261</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.8\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.257</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.9\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.336</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.3.7.5.10\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.7.5.10.1\">0.354</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.8.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T3.3.8.6.1\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">+Position-Channel</th>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.2\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.173</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.3\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.178</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.4\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.210</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.5\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.244</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.6\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.257</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.7\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.8.6.7.1\">0.271</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.8\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.8.6.8.1\">0.258</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.9\" style=\"padding-left:13.0pt;padding-right:13.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.8.6.9.1\">0.337</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S4.T3.3.8.6.10\" style=\"padding-left:13.0pt;padding-right:13.0pt;\">0.345</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3. Comparisons of  between different types of learnable variances."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.05935v1_figure_1.png",
+            "caption": "Figure 1. Key idea of our method. In one-shot object detection in manga, there is a large variation in the poses and facial expressions of characters in target images, despite having only one query image as a reference. We propose a Gaussian noise-based data augmentation in the feature space, assuming that feature vectors from the same class are normally distributed in the feature space even though they exhibit large variations in the image space.",
+            "url": "http://arxiv.org/html/2410.05935v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2410.05935v1_figure_2.png",
+            "caption": "Figure 2. Overview of the proposed method. After extracting feature maps from the query and target images, Gaussian noise is added to the query feature to augment it according to the Gaussian distribution. Then, the target feature and the augmented query feature are fed into the RPN, IHR module, and RCNN head to obtain detection results, similar to BHRL (Yang et al., 2022). The variance of the Gaussian noise is optimized at each channel during the training.",
+            "url": "http://arxiv.org/html/2410.05935v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2410.05935v1_figure_3.png",
+            "caption": "Figure 3. Distribution of the number of appearances for each character.",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/distribution_character.png"
+        },
+        "4(a)": {
+            "figure_path": "2410.05935v1_figure_4(a).png",
+            "caption": "Figure 4. Qualitative comparisons between the proposed and other augmentation methods for seen classes (thr = 320).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/seen_compare_true/58.jpg"
+        },
+        "4(b)": {
+            "figure_path": "2410.05935v1_figure_4(b).png",
+            "caption": "Figure 4. Qualitative comparisons between the proposed and other augmentation methods for seen classes (thr = 320).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/seen_compare_true/GT_lovehina.png"
+        },
+        "4(c)": {
+            "figure_path": "2410.05935v1_figure_4(c).png",
+            "caption": "Figure 4. Qualitative comparisons between the proposed and other augmentation methods for seen classes (thr = 320).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/seen_compare_true/CH.jpg"
+        },
+        "4(d)": {
+            "figure_path": "2410.05935v1_figure_4(d).png",
+            "caption": "Figure 4. Qualitative comparisons between the proposed and other augmentation methods for seen classes (thr = 320).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/seen_compare_true/gaussianblur.jpg"
+        },
+        "4(e)": {
+            "figure_path": "2410.05935v1_figure_4(e).png",
+            "caption": "Figure 4. Qualitative comparisons between the proposed and other augmentation methods for seen classes (thr = 320).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/seen_compare_true/solarize.jpg"
+        },
+        "4(f)": {
+            "figure_path": "2410.05935v1_figure_4(f).png",
+            "caption": "Figure 4. Qualitative comparisons between the proposed and other augmentation methods for seen classes (thr = 320).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/seen_compare_true/randomcrop.jpg"
+        },
+        "4(g)": {
+            "figure_path": "2410.05935v1_figure_4(g).png",
+            "caption": "Figure 4. Qualitative comparisons between the proposed and other augmentation methods for seen classes (thr = 320).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/seen_compare_true/normal.jpg"
+        },
+        "5(a)": {
+            "figure_path": "2410.05935v1_figure_5(a).png",
+            "caption": "Figure 5. Qualitative comparisons between the proposed and other augmentation methods for unseen classes (thr =100).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/unseen_compare/206.jpg"
+        },
+        "5(b)": {
+            "figure_path": "2410.05935v1_figure_5(b).png",
+            "caption": "Figure 5. Qualitative comparisons between the proposed and other augmentation methods for unseen classes (thr =100).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/unseen_compare/GT_salad.png"
+        },
+        "5(c)": {
+            "figure_path": "2410.05935v1_figure_5(c).png",
+            "caption": "Figure 5. Qualitative comparisons between the proposed and other augmentation methods for unseen classes (thr =100).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/unseen_compare/CH.jpg"
+        },
+        "5(d)": {
+            "figure_path": "2410.05935v1_figure_5(d).png",
+            "caption": "Figure 5. Qualitative comparisons between the proposed and other augmentation methods for unseen classes (thr =100).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/unseen_compare/gaussianblur.jpg"
+        },
+        "5(e)": {
+            "figure_path": "2410.05935v1_figure_5(e).png",
+            "caption": "Figure 5. Qualitative comparisons between the proposed and other augmentation methods for unseen classes (thr =100).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/unseen_compare/solarize.jpg"
+        },
+        "5(f)": {
+            "figure_path": "2410.05935v1_figure_5(f).png",
+            "caption": "Figure 5. Qualitative comparisons between the proposed and other augmentation methods for unseen classes (thr =100).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/unseen_compare/randomcrop.jpg"
+        },
+        "5(g)": {
+            "figure_path": "2410.05935v1_figure_5(g).png",
+            "caption": "Figure 5. Qualitative comparisons between the proposed and other augmentation methods for unseen classes (thr =100).",
+            "url": "http://arxiv.org/html/2410.05935v1/extracted/5906891/unseen_compare/normal.jpg"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Building a manga dataset “manga109” with annotations for multimedia applications.",
+                "author": "Kiyoharu Aizawa, Azuma Fujimoto, Atsushi Otsubo, Toru Ogawa, Yusuke Matsui, Koki Tsubota, and Hikaru Ikuta. 2020.",
+                "venue": "IEEE MultiMedia 27, 2 (2020), 8–18.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Text detection in manga by combining connected-component-based and region-based classifications. In 2016 IEEE International Conference on Image Processing (ICIP). IEEE, 2901–2905.",
+                "author": "Yuji Aramaki, Yusuke Matsui, Toshihiko Yamasaki, and Kiyoharu Aizawa. 2016.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Manga Face Detection on Various Drawing Styles Using Region Proposals-Based CNN.",
+                "author": "Kittinun Aukkapinyo, Seiji Hotta, and Worapan Kusakunniran. 2023.",
+                "venue": "Science & Technology Asia (2023), 120–135.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Return of the devil in the details: Delving deep into convolutional nets.",
+                "author": "Ken Chatfield, Karen Simonyan, Andrea Vedaldi, and Andrew Zisserman. 2014.",
+                "venue": "arXiv preprint arXiv:1405.3531 (2014).",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Adaptive image transformer for one-shot object detection. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 12247–12256.",
+                "author": "Ding-Jie Chen, He-Yen Hsieh, and Tyng-Luh Liu. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "MMDetection: Open MMLab Detection Toolbox and Benchmark.",
+                "author": "Kai Chen, Jiaqi Wang, Jiangmiao Pang, Yuhang Cao, Yu Xiong, Xiaoxiao Li, Shuyang Sun, Wansen Feng, Ziwei Liu, Jiarui Xu, Zheng Zhang, Dazhi Cheng, Chenchen Zhu, Tianheng Cheng, Qijie Zhao, Buyu Li, Xin Lu, Rui Zhu, Yue Wu, Jifeng Dai, Jingdong Wang, Jianping Shi, Wanli Ouyang, Chen Change Loy, and Dahua Lin. 2019b.",
+                "venue": "arXiv preprint arXiv:1906.07155 (2019).",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Learning Domain Adaptive Object Detection with Probabilistic Teacher. In International Conference on Machine Learning. PMLR, 3040–3055.",
+                "author": "Meilin Chen, Weijie Chen, Shicai Yang, Jie Song, Xinchao Wang, Lei Zhang, Yunfeng Yan, Donglian Qi, Yueting Zhuang, Di Xie, et al. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Multi-Level Semantic Feature Augmentation for One-Shot Learning.",
+                "author": "Zitian Chen, Yanwei Fu, Yinda Zhang, Yu-Gang Jiang, Xiangyang Xue, and Leonid Sigal. 2019a.",
+                "venue": "IEEE Transactions on Image Processing 28, 9 (2019), 4594–4605.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Text detection in manga by deep region proposal, classification, and regression. In 2018 IEEE Visual Communications and Image Processing (VCIP). IEEE, 1–4.",
+                "author": "Wei-Ta Chu and Chih-Chi Yu. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Unconstrained Text Detection in Manga: A New Dataset and Baseline. In Computer Vision – ECCV 2020 Workshops, Adrien Bartoli and Andrea Fusiello (Eds.). Springer International Publishing, Cham, 629–646.",
+                "author": "Julián Del Gobbo and Rosana Matuk Herrera. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Improved regularization of convolutional neural networks with cutout.",
+                "author": "Terrance DeVries and Graham W Taylor. 2017.",
+                "venue": "arXiv preprint arXiv:1708.04552 (2017).",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Synthetic data augmentation using GAN for improved liver lesion classification. In 2018 IEEE 15th international symposium on biomedical imaging (ISBI 2018). IEEE, 289–293.",
+                "author": "Maayan Frid-Adar, Eyal Klang, Michal Amitai, Jacob Goldberger, and Hayit Greenspan. 2018a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Synthetic data augmentation using GAN for improved liver lesion classification. In 2018 IEEE 15th International Symposium on Biomedical Imaging (ISBI 2018). 289–293.",
+                "author": "Maayan Frid-Adar, Eyal Klang, Michal Amitai, Jacob Goldberger, and Hayit Greenspan. 2018b.",
+                "venue": "https://doi.org/10.1109/ISBI.2018.8363576",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "OSCD: A one-shot conditional object detection framework.",
+                "author": "Kun Fu, Tengfei Zhang, Yue Zhang, and Xian Sun. 2021.",
+                "venue": "Neurocomputing 425 (2021), 243–255.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Shake-shake regularization.",
+                "author": "Xavier Gastaldi. 2017.",
+                "venue": "arXiv preprint arXiv:1705.07485 (2017).",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Generative adversarial nets.",
+                "author": "Ian Goodfellow, Jean Pouget-Abadie, Mehdi Mirza, Bing Xu, David Warde-Farley, Sherjil Ozair, Aaron Courville, and Yoshua Bengio. 2014.",
+                "venue": "Advances in neural information processing systems 27 (2014).",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Deep Residual Learning for Image Recognition. In 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR). 770–778.",
+                "author": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. 2016.",
+                "venue": "https://doi.org/10.1109/CVPR.2016.90",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "One-shot object detection with co-attention and co-excitation.",
+                "author": "Ting-I Hsieh, Yi-Chen Lo, Hwann-Tzong Chen, and Tyng-Luh Liu. 2019.",
+                "venue": "Advances in neural information processing systems 32 (2019).",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Data augmentation by pairing samples for images classification.",
+                "author": "Hiroshi Inoue. 2018.",
+                "venue": "arXiv preprint arXiv:1801.02929 (2018).",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Multi-dimensional classification via kNN feature augmentation.",
+                "author": "Bin-Bin Jia and Min-Ling Zhang. 2020.",
+                "venue": "Pattern Recognition 106 (2020), 107423.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Auto-encoding variational Bayes. In Int. Conf. on Learning Representations.",
+                "author": "Diederik P Kingma and Max Welling. 2014.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Making Stochastic Neural Networks from Deterministic Ones.",
+                "author": "Kimin Lee, Jaehyung Kim, Song Chong, and Jinwoo Shin. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "One-Shot Object Detection without Fine-Tuning.",
+                "author": "Xiang Li, Lin Zhang, Yau Pun Chen, Yu-Wing Tai, and Chi-Keung Tang. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Whiteout: Gaussian adaptive noise regularization in deep neural networks.",
+                "author": "Yinan Li and Fang Liu. 2016.",
+                "venue": "arXiv preprint arXiv:1612.01490 (2016).",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Gligen: Open-set grounded text-to-image generation. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 22511–22521.",
+                "author": "Yuheng Li, Haotian Liu, Qingyang Wu, Fangzhou Mu, Jianwei Yang, Jianfeng Gao, Chunyuan Li, and Yong Jae Lee. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Feature pyramid networks for object detection. In Proceedings of the IEEE conference on computer vision and pattern recognition. 2117–2125.",
+                "author": "Tsung-Yi Lin, Piotr Dollár, Ross Girshick, Kaiming He, Bharath Hariharan, and Serge Belongie. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Deep representation learning on long-tailed data: A learnable embedding augmentation perspective. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition. 2970–2979.",
+                "author": "Jialun Liu, Yifan Sun, Chuchu Han, Zhaopeng Dou, and Wenhui Li. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "One-shot instance segmentation.",
+                "author": "Claudio Michaelis, Ivan Ustyuzhaninov, Matthias Bethge, and Alexander S Ecker. 2018a.",
+                "venue": "arXiv preprint arXiv:1811.11507 (2018).",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "One-shot instance segmentation.",
+                "author": "Claudio Michaelis, Ivan Ustyuzhaninov, Matthias Bethge, and Alexander S Ecker. 2018b.",
+                "venue": "arXiv preprint arXiv:1811.11507 (2018).",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Simple open-vocabulary object detection. In European Conference on Computer Vision. Springer, 728–755.",
+                "author": "Matthias Minderer, Alexey Gritsenko, Austin Stone, Maxim Neumann, Dirk Weissenborn, Alexey Dosovitskiy, Aravindh Mahendran, Anurag Arnab, Mostafa Dehghani, Zhuoran Shen, et al. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Forward noise adjustment scheme for data augmentation. In 2018 IEEE symposium series on computational intelligence (SSCI). IEEE, 728–734.",
+                "author": "Francisco J Moreno-Barea, Fiammetta Strazzera, José M Jerez, Daniel Urda, and Leonardo Franco. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Feature transforms for image data augmentation.",
+                "author": "Loris Nanni, Michelangelo Paci, Sheryl Brahnam, and Alessandra Lumini. 2022.",
+                "venue": "Neural Comput. Appl. 34, 24 (dec 2022), 22345–22356.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Object detection for comics using manga109 annotations.",
+                "author": "Toru Ogawa, Atsushi Otsubo, Rei Narita, Yusuke Matsui, Toshihiko Yamasaki, and Kiyoharu Aizawa. 2018.",
+                "venue": "arXiv preprint arXiv:1803.08670 (2018).",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "OS2D: One-Stage One-Shot Object Detection by Matching Anchor Features. In Computer Vision – ECCV 2020: 16th European Conference, Glasgow, UK, August 23–28, 2020, Proceedings, Part XV (Glasgow, United Kingdom). Springer-Verlag, Berlin, Heidelberg, 635–652.",
+                "author": "Anton Osokin, Denis Sumin, and Vasily Lomakin. 2020.",
+                "venue": "https://doi.org/10.1007/978-3-030-58555-6_38",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Pytorch: An imperative style, high-performance deep learning library.",
+                "author": "Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory Chanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, et al. 2019.",
+                "venue": "Advances in neural information processing systems 32 (2019).",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Detecting Text in Manga Using Stroke Width Transform. In 2019 11th International Conference on Knowledge and Smart Technology (KST). 142–147.",
+                "author": "Boonyarith Piriyothinkul, Kitsuchart Pasupa, and Masanori Sugimoto. 2019.",
+                "venue": "https://doi.org/10.1109/KST.2019.8687404",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "A Faster R-CNN Based Method for Comic Characters Face Detection. In 2017 14th IAPR International Conference on Document Analysis and Recognition (ICDAR), Vol. 01. 1074–1080.",
+                "author": "Xiaoran Qin, Yafeng Zhou, Zheqi He, Yongtao Wang, and Zhi Tang. 2017.",
+                "venue": "https://doi.org/10.1109/ICDAR.2017.178",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Transform-Invariant Convolutional Neural Networks for Image Classification and Search. In Proceedings of the 24th ACM International Conference on Multimedia (Amsterdam, The Netherlands) (MM ’16). Association for Computing Machinery, New York, NY, USA, 1345–1354.",
+                "author": "Xu Shen, Xinmei Tian, Anfeng He, Shaoyan Sun, and Dacheng Tao. 2016.",
+                "venue": "https://doi.org/10.1145/2964284.2964316",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Data augmentation using GANs.",
+                "author": "Fabio Henrique Kiyoiti Dos Santos Tanaka and Claus Aranha. 2019.",
+                "venue": "arXiv preprint arXiv:1904.09135 (2019).",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "A study on object detection method from manga images using CNN. In 2018 International Workshop on Advanced Image Technology (IWAIT). IEEE, 1–4.",
+                "author": "Hideaki Yanagisawa, Takuro Yamashita, and Hiroshi Watanabe. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Balanced and Hierarchical Relation Learning for One-shot Object Detection. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR).",
+                "author": "Hanqing Yang, Sijia Cai, Hualian Sheng, Bing Deng, Jianqiang Huang, Xiansheng Hua, Yong Tang, and Yu Zhang. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Towards improving classification power for one-shot object detection.",
+                "author": "Hanqing Yang, Yongliang Lin, Hong Zhang, Yu Zhang, and Bin Xu. 2021.",
+                "venue": "Neurocomputing 455 (2021), 390–400.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Manga Text Detection with Manga-Specific Data Augmentation and Its Applications on Emotion Analysis. In MultiMedia Modeling, Duc-Tien Dang-Nguyen, Cathal Gurrin, Martha Larson, Alan F. Smeaton, Stevan Rudinac, Minh-Son Dao, Christoph Trattner, and Phoebe Chen (Eds.). Springer Nature Switzerland, Cham, 29–40.",
+                "author": "Yi-Ting Yang and Wei-Ta Chu. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Open-vocabulary object detection using captions. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 14393–14402.",
+                "author": "Alireza Zareian, Kevin Dela Rosa, Derek Hao Hu, and Shih-Fu Chang. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Random erasing data augmentation. In Proceedings of the AAAI conference on artificial intelligence, Vol. 34. 13001–13008.",
+                "author": "Zhun Zhong, Liang Zheng, Guoliang Kang, Shaozi Li, and Yi Yang. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Towards Accurate Panel Detection in Manga: A Combined Effort of CNN and Heuristics. In MultiMedia Modeling, Yong Man Ro, Wen-Huang Cheng, Junmo Kim, Wei-Ta Chu, Peng Cui, Jung-Woo Choi, Min-Chun Hu, and Wesley De Neve (Eds.). Springer International Publishing, Cham, 215–226.",
+                "author": "Yafeng Zhou, Yongtao Wang, Zheqi He, Zhi Tang, and Ching Y. Suen. 2020.",
+                "venue": "",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.05935v1",
+    "Chart": [
+        "3",
+        "4(c)",
+        "4(d)",
+        "4(f)",
+        "5(a)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Manga (Japanese comics) are sold and read worldwide, making automatic content recognition essential for the future of the manga market.",
+                "Object detection in manga is one of the most important tasks because of its wide variety of applications.",
+                "For example, object detection approaches have been applied to text detection and segmentation in manga (Chu and Yu, 2018 ; Aramaki et al., 2016 ; Del Gobbo and Matuk Herrera, 2020 ; Piriyothinkul et al., 2019 ) for the purposes of automatic translation.",
+                "Another example is face detection(Qin et al., 2017 ; Aukkapinyo et al., 2023 ), which can be applied to automatic colorization or speaker estimation in manga.",
+                "Despite the wide range of practical applications, obtaining sufficient data to train conventional object detectors is difficult due to copyright issues with manga.",
+                "In addition, when the detection target is a character’s face or body, this problem becomes more serious because new characters appear every time a new volume is released.",
+                "In this case, it is not practical to re-train conventional object detectors each time to detect these new characters because the target classes must be fixed between training and testing.",
+                "Open vocabulary object detection has been actively researched in recent years (Zareian et al., 2021 ; Minderer et al., 2022 ; Li et al., 2023 ), but methods in this vein can only handle general object class names and cannot address newly introduced character names.",
+                "In this paper, we tackle the task of one-shot object detection in manga, where not only seen but also unseen classes during training (e.g., new characters) can be detected using a single query (reference) image.",
+                "A major challenge of one-shot object detection in manga is the large variation in the poses and facial expressions of characters in the target images, despite having only one query image as a reference, as shown in Figure 1 .",
+                "Another challenge is that the frequency of character appearances follows a long-tail distribution.",
+                "For example, main characters tend to appear frequently while supporting characters may appear only once or twice.",
+                "In addition, it is difficult to collect large amounts of training data due to copyright issues, as mentioned above.",
+                "To overcome these challenges, we propose a data augmentation method in feature space to increase the variation of the query.",
+                "The key idea of our method is the assumption that feature vectors from the same class are normally distributed in the feature space, even though they exhibit large variations in the image space.",
+                "On the basis of this assumption, we augment the feature from the query by adding Gaussian noise.",
+                "Since different channels in feature maps can capture different patterns, the noise variance in each channel is learned during the training.",
+                "Our experimental results show that incorporating the proposed method into a state-of-the-art one-shot object detector improves the performance for both seen and unseen classes.",
+                "Also, we demonstrate that the proposed method outperforms commonly utilized data augmentation methods in image space.",
+                "Our contributions are summarized as follows: We tackle one-shot object detection in Japanese manga for the first time.",
+                "We propose a data augmentation method in feature space based on Gaussian noise with learnable variances to address the challenges of large variation and long-tailed distributions of manga characters.",
+                "We demonstrate that the proposed method improves the performance of a state-of-the-art method for one-shot detection on the Manga109 dataset."
+            ],
+            "3.3": [
+                "One major challenge with one-shot object detection in manga is the large variation in poses and facial expressions of characters in target images, despite having only one query image as a reference, as shown in Figure 1 .",
+                "Another challenge is that the frequency of character appearances follows a long-tail distribution as shown in Figure 3 .",
+                "In addition, it is difficult to collect large amounts of training data due to copyright issues.",
+                "A common approach to overcome these challenges is the implementation of data augmentation to increase the variation of input images.",
+                "However, typical data augmentation approaches on image space (e.g., random flipping, cropping, and color jittering) cannot deal with these variations.",
+                "Therefore, we propose a Gaussian noise-based data augmentation in the feature space, assuming that feature vectors from the same class are normally distributed in the feature space even though they exhibit large variations in the image space.",
+                "To augment the query feature according to the normal distribution, we sample a Gaussian noise (where and and ) and add it to .",
+                "Since different channels of the feature maps capture different semantics, we utilize different normal distributions (same zero mean, but different standard deviations ) at different channels .",
+                "Specifically, the proposed data augmentation is performed as follows: Since it is difficult to manually tune for each channel, we optimize from data during the training.",
+                "To achieve this, we adopt differentiable sampling using the reparameterization trick (Kingma and Welling, 2014 ) instead of Eq.",
+                "(2 ), as The standard deviations are optimized simultaneously with the network parameters by minimizing the same loss: Note that the proposed data augmentation is performed only at the training phase.",
+                "Therefore, there are no extra computational costs at the inference phase."
+            ]
+        },
+        "2": {
+            "3.2": [
+                "Figure 2 presents an overview of our framework.",
+                "Similar to other one-shot object detection models, our detector takes a pair of query and target images as input.",
+                "Our detector is based on BHRL (Yang et al., 2022 ), which is a state-of-the-art method for one-shot object detection.",
+                "We denote the parameters of the detection network as .",
+                "Given a pair of a query image and a target image as input, we first extract a query feature and a target feature through a backbone network.",
+                ", and are the number of channels, height, and width of the feature maps, respectively.",
+                "To augment the query feature during the training, we sample noise from a Gaussian distribution and add it to the query feature (details explained in Sec.",
+                "3.3 ).",
+                "After that, we follow the same procedure as BHRL (Yang et al., 2022 ).",
+                "Specifically, we feed the query and target features into the matching module (Michaelis et al., 2018b ) and the Region Proposal Network (RPN) to generate a set of object proposals.",
+                "Using each proposal, we pool the instance-level target feature from with the RoI pooling operation, where and are the number of channels and size of the instance-level features.",
+                "From , we pool the instance-level query feature using the input query patch region with the RoI pooling.",
+                "Next, the two instance-level features are fused by the Instance-level Hierarchical Relation (IHR) module proposed in (Yang et al., 2022 ), which considers three types of relations between and : contrastive relation, salient relation, and attention relation.",
+                "Finally, the fused feature is fed into the R-CNN head to obtain the detection results (i.e., bounding boxes and class scores).",
+                "At the training phase, we compute the loss , which consists of the L1 loss and the Ratio-Preserving Loss proposed in (Yang et al., 2022 ), and update the network parameters as where is the learning rate."
+            ]
+        },
+        "3": {
+            "3.3": [
+                "One major challenge with one-shot object detection in manga is the large variation in poses and facial expressions of characters in target images, despite having only one query image as a reference, as shown in Figure 1 .",
+                "Another challenge is that the frequency of character appearances follows a long-tail distribution as shown in Figure 3 .",
+                "In addition, it is difficult to collect large amounts of training data due to copyright issues.",
+                "A common approach to overcome these challenges is the implementation of data augmentation to increase the variation of input images.",
+                "However, typical data augmentation approaches on image space (e.g., random flipping, cropping, and color jittering) cannot deal with these variations.",
+                "Therefore, we propose a Gaussian noise-based data augmentation in the feature space, assuming that feature vectors from the same class are normally distributed in the feature space even though they exhibit large variations in the image space.",
+                "To augment the query feature according to the normal distribution, we sample a Gaussian noise (where and and ) and add it to .",
+                "Since different channels of the feature maps capture different semantics, we utilize different normal distributions (same zero mean, but different standard deviations ) at different channels .",
+                "Specifically, the proposed data augmentation is performed as follows: Since it is difficult to manually tune for each channel, we optimize from data during the training.",
+                "To achieve this, we adopt differentiable sampling using the reparameterization trick (Kingma and Welling, 2014 ) instead of Eq.",
+                "(2 ), as The standard deviations are optimized simultaneously with the network parameters by minimizing the same loss: Note that the proposed data augmentation is performed only at the training phase.",
+                "Therefore, there are no extra computational costs at the inference phase."
+            ],
+            "4.1.3": [
+                "We followed the evaluation metrics in BHRL(Yang et al., 2022 ) and used for evaluation.",
+                "However, in contrast to general one-shot object detection datasets such as PASCAL VOC and MSCOCO, Manga109 (Aizawa et al., 2020 ) contains a large number of characters who rarely appear, as shown in Figure 3 .",
+                "If we simply average on all character classes, the detection performance on those rare classes would have a significant impact on the score.",
+                "To evaluate methods based on the number of characters’ appearances, we set thresholds for the number of appearances of the characters included in the inference process.",
+                "Specifically, means that we ignore the character classes that appear less than times in the test set.",
+                "In other words, when is set to a high value (e.g., 320), only the characters that appeared many times (e.g., 320 or more times) were included in the evaluation.",
+                "means all that the character classes were used for the evaluation."
+            ]
+        },
+        "4(a)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "4(b)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "4(c)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "4(d)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "4(e)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "4(f)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "4(g)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "5(a)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "5(b)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "5(c)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "5(d)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "5(e)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "5(f)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "5(g)": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1.1": [
+                "We conducted the experiments on the Manga109(Aizawa et al., 2020 ) dataset.",
+                "This dataset is composed of a variety of 109 Japanese comics and consists of annotations of four classes: frames, texts, faces, and bodies.",
+                "We used characters’ name tags as class labels and their face bounding boxes as regression targets.",
+                "For the one-shot setting, we chose the five manga titles that have two volumes in the Manga109 dataset, as shown in Table 1 .",
+                "We used the earlier volumes of the five titles for training and the rest of the five volumes for testing.",
+                "In this setting, we can naturally define the seen and unseen classes because some characters appear in both the earlier and later volumes, while other characters appear only in the later volumes.",
+                "The numbers of seen and unseen classes are 137 and 97 in total, respectively."
+            ]
+        },
+        "2": {
+            "4.2.2": [
+                "In Table 2 , we compare the proposed method with other augmentation methods on seen and unseen classes.",
+                "Overall, our method shows an improvement over the default augmentation on both seen and unseen classes.",
+                "This improvement is observed consistently with all the thresholds.",
+                "In contrast, GBlur and Solarize decreased the performance on seen classes although they improved on unseen classes with some thresholds.",
+                "Rcrop degraded the performance on both seen and unseen classes with all the thresholds.",
+                "These results demonstrate that the proposed augmentation method is compatible with the default augmentations in image space, while the baseline methods are not.",
+                "They also indicate that the proposed method, which learns Gaussian noise for data augmentation at each channel to deal with diverse facial expressions and feature space augmentation, is beneficial for the one-shot object detection task in manga images.",
+                "Figure 4 shows the qualitative comparison on a seen class.",
+                "In contrast to the proposed method, the baseline methods failed to detect the face on the right because it has a significantly different facial pose from the query.",
+                "The qualitative comparison on a unseen class is shown in Figure 5 .",
+                "Here, the face on the right has a different facial expression from the query, and therefore, the baseline methods could not detect it correctly.",
+                "These results indicate that the proposed method can effectively deal with challenges such as diverse poses and facial expressions by learning the data augmentation in feature space based on Gaussian distributions, while the data augmentation methods in image space cannot."
+            ]
+        },
+        "3": {
+            "4.3.1": [
+                "Table 3 shows the quantitative comparisons between different learnable variances.",
+                "We observe that the Fixed and Single methods degraded the performance on seen classes at all thresholds, although they slightly improved the performance on unseen classes at some thresholds.",
+                "In contrast, the Channel-wise method consistently improved the performance on both seen and unseen classes at all the thresholds.",
+                "These results indicate that optimizing the variance at each channel is important to diversify the query features for dealing with the large variation of the poses and facial expressions.",
+                "The Position-wise and Position-Channel methods significantly improved the performance on unseen classes, but the performance was decreased on seen classes.",
+                "We believe this is because having one variance at each position is over-parameterized, making it difficult to optimize with a small amount of training data."
+            ]
+        }
+    },
+    "image_result": {
+        "3": {
+            "3.3": {
+                "related_sentences_ids": [
+                    1
+                ]
+            },
+            "4.1.3": {
+                "related_sentences_ids": [
+                    1,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "4(c)": {
+            "4.2.2": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9,
+                    11
+                ]
+            }
+        },
+        "4(d)": {
+            "4.2.2": {
+                "related_sentences_ids": [
+                    7,
+                    8
+                ]
+            }
+        },
+        "4(f)": {
+            "4.2.2": {
+                "related_sentences_ids": [
+                    7,
+                    8
+                ]
+            }
+        },
+        "5(a)": {
+            "4.2.2": {
+                "related_sentences_ids": [
+                    10,
+                    11
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1.1": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "2": {
+            "4.2.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "3": {
+            "4.3.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        }
+    }
+}

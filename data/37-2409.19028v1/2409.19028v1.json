@@ -1,0 +1,685 @@
+{
+    "title": "Exploring LLM-Driven Explanations for Quantum Algorithms",
+    "abstract": "Background: Quantum computing is a rapidly growing new programming paradigm that brings significant changes to the design and implementation of algorithms. Understanding quantum algorithms requires knowledge of physics and mathematics, which can be challenging for software developers. Aims: In this work, we provide a first analysis of how LLMs can support developers’ understanding of quantum code. Method: We empirically analyse and compare the quality of explanations provided by three widely adopted LLMs (Gpt3.5, Llama2, and Tinyllama) using two different human-written prompt styles for seven state-of-the-art quantum algorithms. We also analyse how consistent LLM explanations are over multiple rounds and how LLMs can improve existing descriptions of quantum algorithms. Results: Llama2 provides the highest quality explanations from scratch, while Gpt3.5 emerged as the LLM best suited to improve existing explanations. In addition, we show that adding a small amount of context to the prompt significantly improves the quality of explanations. Finally, we observe how explanations are qualitatively and syntactically consistent over multiple rounds. Conclusions: This work highlights promising results, and opens challenges for future research in the field of LLMs for quantum code explanation. Future work includes refining the methods through prompt optimisation and parsing of quantum code explanations, as well as carrying out a systematic assessment of the quality of explanations.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Quantum computing is a multi-disciplinary field comprising computer science, physics, and mathematics, which utilises quantum mechanics to solve specific problems much faster than a classical computer would do (Grover, 1996  ###reference_b18###; Shor, 1999  ###reference_b37###).\nDesigning and implementing quantum algorithms fundamentally differs from doing so for classical algorithms. Developing quantum algorithms requires skills in mathematics and physics that software developers lack, which creates an entry barrier for most developers interested in quantum computing.\nLowering this entry barrier should be a priority for the continuously growing quantum software engineering community (Zhao, 2021  ###reference_b47###).\nWe hypothesise that using large language models (LLMs) to generate high-quality explanations of quantum programs can lower the entry barrier for researchers or developers interested in quantum software engineering. Thus, in this work, we investigate LLMs’s ability to automatically generate explanations for quantum programs.\nSpecifically, we carry out an empirical study to investigate the ability of three widely adopted LLMs (i.e., Gpt3.5, Llama2, and Tinyllama) to generate explanations for seven state-of-the-art quantum algorithms written in the OpenQSAM programming language (Cross, 2018  ###reference_b8###) when no context is given to the LLMs. In addition, we investigate whether adding a small amount of context to the prompt improves the quality of explanations, and how consistent the generated explanations are over multiple rounds of generation. Finally, we analyse the ability of LLMs to improve existing descriptions of quantum algorithms.\nAll the explanations generated were manually rated by four human-raters with different expertise in software engineering and different degree of familiarity with quantum computing.\nAccording to the human-raters, Llama2 is the LLM providing the best explanations when no context is provided, while Gpt3.5 is better suited to improve already existing explanations.\nFurthermore, we observe that providing the LLMs with a small amount of context (i.e., just the name of the algorithm implemented and the number of qubits employed) significantly improves the quality of explanations for all the LLMs analysed herein. Finally, we found no difference (both qualitative and syntactical) in explanations generated over multiple rounds, thus proving a good level of stability of the LLMs towards this task.\nThe promising results obtained in this preliminary analysis encourage further research on the use of LLMs’ explanations of quantum code, including exploring prompt optimisation and conducting a larger human-based evaluation.\nThe contributions of our work are as follows:\nTo the best of our knowledge, this is the first work providing insights on LLMs’ ability to explain quantum code;\nWe detail future research directions in assessing and improving quantum code explanations;\nWe provide the full replication package of our work, including the quantum algorithms employed and the scripts to generate explanations (d’Aloisio et al., 2024  ###reference_b10###)."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Background and Motivation",
+            "text": "Quantum programming is an emergent discipline born from recent advancements in quantum mechanics. The era of quantum computing is still in its infancy, marked by the development of the first quantum computers. Despite its early stage, software engineers are increasingly recognising the potential of quantum computing, as evidenced by the surge in quantum-related papers presented at recent software engineering conferences (Barbosa, 2020  ###reference_b6###; De Stefano et al., 2022  ###reference_b11###; Murillo et al., 2024  ###reference_b30###; Ali et al., 2022  ###reference_b3###; Agrawal et al., 2023  ###reference_b2###; Miranskyy et al., 2021  ###reference_b29###; Di Matteo, 2024  ###reference_b12###; Leite Ramalho et al., 2024  ###reference_b23###; Li et al., 2021  ###reference_b24###). However, the high entry barrier remains a significant obstacle to popularising the field.\nFundamentally, a quantum program is a circuit where each wire represents a bit or a qubit and employs two types of operators: quantum gates and measurement operators. Quantum gates, usually defined as matrices, perform operations on one or more qubits, altering their states. Measurement operators, on the other hand, extract the result of the quantum circuit and transform it into classical bits that can be interpreted by conventional computers.\nPhysicists have provided tools to manipulate quantum information, such as languages like OpenQASM. From a physicist’s perspective, these tools fulfil the requirement, as software engineers no longer need to manipulate physical qubits directly but can use abstract representations consisting of logical qubits and gates. However, from a software engineer’s viewpoint, these languages may seem overly complex, resembling writing code solely with logical circuits.\nDespite these advancements, the field of quantum programming still faces significant challenges, particularly in making the technology accessible to a broader range of software engineers. Bridging this gap requires not only the development of more intuitive programming languages and tools but also employing comprehensive resources to lower the entry barrier and foster wider adoption and innovation in quantum computing.\nThis paper centres on the latter idea: employing resources to diminish the entry barrier and catalyse wider adoption and innovation in quantum computing. Since the release of ChatGPT in November 2022, large language models (LLMs) have been assisting developers and software engineers in several tasks. Among those, code comprehension emerged as one of the tasks in which LLMs have been mostly involved (Fan et al., 2023  ###reference_b16###). Hence, we believe that LLMs can be a useful resource to help developers and software engineers understand quantum code. However, as mentioned above, quantum code can not be considered at the same level as traditional code, still being more assembly-level style. Therefore, systematically assessing the ability of LLMs to provide specific explanations for quantum algorithms is still a challenge that has to be addressed. This paper provides a first step in this direction: we engage three LLMs to provide code explanations for seven quantum algorithms using prompts providing different amounts of context and ask human raters to assess each explanation for correctness and potential comprehension enhancement."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Related Work",
+            "text": "LLMs have been used in previous work to explain different aspects of code. For instance, Sarsa et al. (Sarsa et al., 2022  ###reference_b36###) employ LLMs to generate code explanations for educational purposes.\nAlso focusing on education, MacNeil et al. (MacNeil et al., 2022  ###reference_b27###) analyse how LLMs are able to explain numerous aspects of a given code snippet and Sobania et al. (Sobania et al., 2023  ###reference_b38###) empirically analyse the ability of LLMs to explain software patches. Balfroid et al. (Balfroid et al., 2024  ###reference_b5###) use ChatGPT to provide code tours for code onboarding i.e., the process of transitioning new employees into a team’s methodology and tools. Leinonen et al. (Leinonen et al., 2023  ###reference_b22###) use LLMs to improve programming error messages. Concerning the integration between LLMs and quantum code, Easttom (Easttom, 2024  ###reference_b14###) analyse the ability of ChatGPT to generate and improve quantum algorithms. Guo et al. (Guo et al., 2024  ###reference_b19###) propose to use ChatGPT for automated quantum program repair, while Ezratty highlights how LLMs can be employed in different aspects of Quantum Computing, such as learning, software development or research (Ezratty, 2023  ###reference_b15###).\nHowever, to the best of our knowledge, no work has yet attempted to analyse the ability of LLMs to explain quantum code. Our work seeks to fill this gap providing first results and shepherding the way for future research in this field."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Methodology",
+            "text": "In this section, we describe the methodology followed for our evaluation.\nWe aim to answer the following research questions (RQs):\n➤ RQ1: Do different LLMs generate quantum algorithm explanation of different quality? This RQ focuses on assessing the overall quality of the explanations generated by the LLMs and whether there is a model that is more suited for explaining quantum code.\n➤ RQ2: To what extend does adding context to the prompt impact the explanation quality? This RQ investigates whether providing an LLM with a prompt including some context (in our case, only the name of the algorithm and the number of qubits are provided) improves the overall quality of explanations.\n➤ RQ3: How consistent are the LLM explanations over different runs? Given the stochastic nature of LLMs (Saba, 2023  ###reference_b34###), this RQ aims to assess if running a prompt multiple times leads to both qualitatively and syntactically similar explanations.\n➤ RQ4: Do different LLMs exhibit a different ability in improving existing explanations for quantum code? Instead of explaining a quantum algorithm from scratch, this RQ focuses on assessing how able an LLM is to improve existing descriptions.\nIn the following, we first present the quantum algorithms employed in our evaluation. Then, we describe the process followed to generate explanations from the LLMs. Finally, we report our the evaluation process we followed to answer each RQ."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Evaluation Benchmark",
+            "text": "For our evaluation, we employ seven quantum algorithms selected from the MqtBench (Quetschlich et al., 2023  ###reference_b32###) benchmark written in the OpenQASM 3 programming language (Cross et al., [n. d.]  ###reference_b9###) for the Qiskit quantum compiler. The selected algorithms are the following: Amplitude Estimation (AE): this algorithm aims to find an estimation for the amplitude of a certain quantum state (Suzuki et al., 2020  ###reference_b40###); Deutsch-Jozsa (DJ): this algorithm determines, whether an unknown oracle mapping input values either to 0 or 1 is constant (always output 1 or always 0) or balanced (both outputs are equally likely) (Collins et al., 1998  ###reference_b7###); Grover: Grover’s algorithm finds a certain goal quantum state determined by an oracle (Long, 2001  ###reference_b25###); Quantum Fourier Transform (QFT): this algorithm embodies the quantum equivalent of the discrete Fourier transformation (Weinstein et al., 2001  ###reference_b43###); Quantum Fourier Transform with entanglement (QFT-ent): this algorithm is a variation of QFT to entangled qubits; Quantum Phase Estimation (QPE): this algorithm estimates the phase of a quantum operation (Dorner et al., 2009  ###reference_b13###); Quantum Walk (QW): the quantum equivalent to classical random walks (Venegas-Andraca, 2012  ###reference_b41###). The rationale for the selection of these algorithms is twofold; they are among the most popular quantum algorithms, and they are used in other empirical studies (Fortunato et al., 2022  ###reference_b17###). Moreover, we adopted the OpenQASM implementation of these algorithms instead of their Python ones to better assess the ability of LLMs to explain algorithms written in less common programming languages."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Generation of Code Explanations",
+            "text": "We analyse explanations generated by using three different LLMs, namely: Gpt3.5 turbo 16k, Llama2, and Tinyllama. We have chosen Gpt3.5 and Llama2 because they are two of the most widely adopted general-purpose LLMs. Moreover, we also analyse explanations generated from Tinyllama to check if a smaller LLM is also able to generate good-quality quantum code explanations. Concerning Llama and Tinyllama, we adopt the implementations provided by the ollama ecosystem with their default hyper-parameters,111https://ollama.com/  ###reference_ollama.com/### while for Gpt3.5 we employ the model provided by the OpenAI API222https://openai.com/index/openai-api/  ###reference_### and, following a previous work about quality assessment of code explanations from Gpt3.5 (Sobania et al., 2023  ###reference_b38###), we set its temperature to .\nTo generate the code explanations for RQ1, RQ2, and RQ3, we feed each LLM with two different prompt styles: the first style, which we call Non Context-Aware, does not provide any information about the quantum code we feed as input:\n”Can you give a high-level explanation of this code? algorithm code”\nThe second style, which we call Context-Aware, includes a few basic information about the quantum code feed as input, i.e., the name of the algorithm implemented by the quantum code and the number of qubits (this information was obtained from the MqtBench benchmark):\n”Can you give a high-level explanation of this code? algorithm code.\nThe name of the algorithm is: algorithm name.\nThe code includes number of qubits qubits”\nThe structure of the above prompts has been extensively discussed and agreed by all the authors of the paper.\nNote that we ask the LLM to provide high-level explanations for both prompts to assess better the LLM’s ability to understand an algorithm’s behaviour instead of just describing each line of code.\nFinally, to address the consistency of the explanations, following the methodology employed in previous work (Sobania et al., 2023  ###reference_b38###), we repeated the generation process three times for each LLM (3), quantum algorithm (7), and prompt style (2) combination, yielding a total of 126 different explanations.\nConcerning RQ4, we extract from the MqtBench repository a short description for each quantum algorithm and ask the LLMs to improve it using the following prompt:\n”Can you improve the following explanation: code explanation\nfor the following quantum algorithm: algorithm code\nnamed: algorithm name\nmaking it more informative but also keeping it simple?”\nLike the previous case, this prompt has been discussed and approved by all the authors. In this context, however, we perform only one round of generation due to limited computational resources and human-effort needed to rate multiple explanations. Future works can investigate the consistency of description improvements over multiple rounds of generation."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "4.3. Evaluation Process and Metrics",
+            "text": "After collecting the different explanations, four independent respondents evaluate them. These are software engineers (SE) working in quantum computing. We employed SE with knowledge of quantum computing because they can provide a more reliable evaluation of quantum explanations and are more able to detect errors in the explanations compared with people with no expertise on the topic.\nIn particular, two of the evaluators reported 3-4 years of experience in SE, while the other two have 5-10 years. As for the experience in quantum computing, one respondent reported less than a year of experience, two have 1-2 years, and one has 3-4 years, highlighting a heterogeneous group of raters.\nWe asked them to give a score from  to  for each explanation for each quantum algorithm, where  means an entirely wrong explanation, while  indicates a high-quality explanation. To help the evaluators assess the correctness and quality of each explanation, we provided them with the source code of each algorithm and the one-line description of the algorithm, as given by MqtBench (Quetschlich et al., 2023  ###reference_b32###).\nTo avoid potential bias during the human evaluation, we anonymise the LLM and prompt style used to generate the explanations for each quantum algorithm. Hence, concerning RQ1, RQ2, and RQ3, for each quantum algorithm, the human-raters had to evaluate 18 different explanations (i.e., explanations from 3 LLMs  2 prompts styles  3 runs) without knowing the LLM and prompt style that generated them. For the RQ4, the raters had to evaluate three explanations (one for each LLM) for each quantum algorithm.\nAfter collecting the evaluations, we performed the following steps to answer each RQ. First, for each explanation, we compute the mean among the scores given by each evaluator. Next, to answer the RQ1, we compare the mean and median scores of all explanations generated from each LLM. In addition, we perform the non-parametric Wilcoxon signed-ranked test (Woolson, 2005  ###reference_b46###) to assess if there is a statistically significant difference among the scores of each LLM. We adopt this test because the experiment follows a one factor with two treatments paired comparison design (i.e., all multiple subjects evaluate all different treatments) (Wohlin et al., 2012  ###reference_b45###). Moreover, we perform this test instead of the parametric Paired t test (Hsu and Lachenbruch, 2014  ###reference_b20###) because the data does not follow a normal distribution, as confirmed by the Shapiro-Wilk test for normality (Razali et al., 2011  ###reference_b33###). This same evaluation process has also been performed to evaluate LLM improved explanations to assess the RQ4.\nTo answer the RQ2, we compare the mean and median scores of all explanations generated by each LLM using the Non Context-aware and Context-aware prompt styles. As done for the RQ1, we employ the Wilcoxon signed-ranked test to assess if, for each LLM, there is a statistically significant difference in the scores of explanations obtained using Context-aware and Non context-aware styles.\nTo answer the RQ3, we evaluate both the qualitative and syntactical similarity of explanations generated by each LLM over multiple rounds. To assess the qualitative similarity, we compare the mean and median scores of explanations obtained by an LLM with a given prompt style over multiple rounds. We also employ the non-parametric Kruscal-Wallis H test (McKight and Najab, 2010  ###reference_b28###) to assess if there is a statistically significant difference in the scores obtained over multiple rounds. Again, we adopt this test instead of the parametric ANOVA (St et al., 1989  ###reference_b39###) since the data does not follow a normal distribution. To assess the syntactical similarity, we compute the cosine similarity among the explanations generated for the same algorithm over multiple rounds of the same LLM with a specific prompt style. Cosine similarity is a widely adopted metric in the Natural Language Processing and Information Retrieval domains, which measures the similarity of two documents as the cosine of their term-frequency vector representation (Salton and Buckley, 1988  ###reference_b35###). This metric ranges from 0 to 1, where 0 means that two documents are entirely different, while 1 means that two documents are syntactically identical. Since we repeated the generation process three times, we report the mean cosine similarity among the three documents.\nFollowing standard practices (Arcuri and Briand, 2011  ###reference_b4###; Wohlin et al., 2012  ###reference_b45###), we consider a statistical test significant if its p-value is . However, since we perform multiple hypothesis testing for each RQ (3 tests for RQ1, RQ2 and RQ4 and 6 tests for RQ3),\nwe apply the Bonferroni correction (Weisstein, 2004  ###reference_b44###) and consider a test significant if its p-value is  for RQ1, RQ2 and RQ4 and  for RQ3. In addition, following the standard guidelines in (Wasserstein and Lazar, 2016  ###reference_b42###), we support the obtained p-values for RQ1, RQ2 and RQ4 with the Cliff’s  effect size to assess the difference magnitude (Macbeth et al., 2011  ###reference_b26###).\nTo assess the reliability of human evaluation scores, we use the Krippendorff’s  inter-rater agreement metric, defined as:\nwhere  represents the observed weighted percentage agreement (i.e., how often the reviewers actually agreed) and  represents the chance weighted percentage agreement (i.e., the percentage agreement the raters would achieve with random scores) (Krippendorff, 2011  ###reference_b21###). This metric ranges from -1 to 1, where -1 indicates a systematic disagreement, 0 means random guessing, and 1 means total agreement among the evaluators. We adopted this metric despite other widely adopted inter-rater agreement metrics like Cohen’s  because it enables the comparison of more than two raters and handles interval ratings (i.e., Likert scale evaluations)."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Results",
+            "text": "In the following, we report the results for our RQs. Concerning the reliability of the human evaluations, the Krippendorff’s  reported an inter-rater agreement of  for the evaluation conducted to answer RQ1, RQ2, RQ3, and a result of 0.9 in the evaluation conducted to answer RQ4, highlighting an overall positive agreement among the respondents."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "5.1. RQ1: LLM-Driven Quantum Explanations",
+            "text": "Table 1  ###reference_### reports the mean and median scores of explanations obtained by each LLM, while Table 2  ###reference_### reports the statistics and the Bonferroni corrected p-value of the Wilcoxon test and the Cliff’s  between each LLM pair. It can be observed from Table 1  ###reference_### how Llama2 is the LLM obtaining the highest evaluation score with a mean of 2.78 and a median of 2.75. Gpt3.5 reports instead an average evaluation score of 2.5, which is close to Llama2, as confirmed by a small effect size but still statistically significant, as shown in Table 2  ###reference_###. Concerning Tinyllama, we observe instead a lower mean (1.87) and median (1.86) scores compared with both Gpt3.5 and Llama2. This difference is also confirmed by a lower p-value of the Wilcoxon test and a greater effect size.\n###figure_1### Figure 1  ###reference_### reports the distribution of explanation scores for each LLM. While we observe a quite similar distribution of scores between Gpt3.5 and Llama2, Tinyllama reports a significantly higher amount of 1.0 scores compared with the other LLMs, meaning that many explanations from Tinyllama were systematically wrong.\nAnswer to RQ1: Llama2 emerged as the LLM that provides better explanations. On the other side, Tinyllama provides many explanations that are systematically wrong compared with the other LLMs."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "5.2. RQ2: Context-Aware Prompts",
+            "text": "Table 3  ###reference_### reports the mean and median values and the results of Wilcoxon test and Cliff’s  between the scores of explanations obtained with Non context-aware and Context-aware prompt styles. From the table, we observe how adding basic information to the prompt (i.e., the name of the algorithm implemented and the number of qubits employed) significantly improves the quality of the explanations in all LLMs.\n###figure_2### The higher quality of explanations obtained from a Context-aware prompt style is also confirmed by the distribution of scores shown in Figure 2  ###reference_###. From the figure, we observe how the proportion of explanations with a low score (i.e., 1 or 2) significantly decreases, especially in Gpt3.5 and Llama2.\nAnswer to RQ2:\nAdding basic information like the name of the algorithm implemented or the number of qubits employed significantly improves the quality of explanations for all the LLMs employed."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "5.3. RQ3: Explanation Consistency",
+            "text": "We assess the similarity of explanations from both a qualitative (i.e., if there is a difference in the quality of explanations) and syntactical (i.e., if the explanations are written differently) point of view.\nConcerning qualitative similarity, Table 4  ###reference_### reports the mean and median scores and the Kruskall-Wallis H test result of explanations obtained from three generation rounds of each LLM with a given prompt style. We observe an overall not significant difference in the scores, especially using a Non context-aware prompt style. The difference in scores is also emphasised by an overall high p-value of the H test, which does not let us reject the null hypothesis of equal medians among the groups.\n###figure_3### Concerning syntactic similarity, Figure 3  ###reference_### reports the distribution of cosine similarity scores among each algorithm’s explanation over three generation rounds for each LLM and prompt style pair. We observe how explanations from Gpt3.5 and Llama2 have a high similarity score despite the adopted prompt style (with median scores ranging between 0.7 and 0.8). A lower similarity score is instead observed for Tinyllama, which can be partially explained by the randomness of some explanations returned by the model.\nAnswer to RQ3: Explanations returned by the LLMs over different rounds are overall similar from a qualitative point of view. Concerning the syntactical similarity, Gpt3.5 and Llama2 return similar explanations, while more variability is observed in the explanations from Tinyllama."
+        },
+        {
+            "section_id": "5.4",
+            "parent_section_id": "5",
+            "section_name": "5.4. RQ4: Quantum Explanation Completion",
+            "text": "Table 5  ###reference_### reports the mean and median scores of LLM improved explanations. We notice that Gpt3.5 performs better then the others. However, the results of the Wilcoxon test do not allow us to reject the null hypothesis that the distribution of scores is the same for all LLMs, providing p-values  for all comparisons (i.e., 0.375 in the comparison between Gpt3.5 and Llama2, 0.297 between Gpt3.5 and Tinyllama, and 0.247 between Llama2 and Tinyllama). This result may be due to the small dimension of samples (i.e., 7 scores for each LLM) which may lead us to the Type II statistical error (i.e., accept the null hypothesis when it should be rejected) (Wohlin et al., 2012  ###reference_b45###).\nAnswer to RQ4: Gpt3.5 emerges as the LLM performing better in improving existing explanations. However, further research should be conducted to better explore the capabilities of LLMs in improving existing quantum explanations."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "6. Threats to Validity",
+            "text": "Internal Validity: It is worth noting that our panel of experts possesses some background knowledge in quantum programming, which may appear counter-intuitive to our initial hypothesis of analysing the ability of LLMs to explain quantum code to non-expert software engineers. Nevertheless, we argue that error-free explanations hold greater value. Consequently, in this preliminary evaluation, soliciting evaluations from individuals lacking quantum knowledge might bias results toward superficial aspects, potentially leading to erroneous conclusions. Additionally, all our human-raters boast software engineering backgrounds and have recently transitioned into the realm of quantum computing (see demographic description in Section 4  ###reference_###). Thus, they acknowledge their ongoing learning curve in this domain and recognise the utility of such a tool, notwithstanding their ability to discern basic errors. This criterion may be relaxed in the future once our methodology matures, enabling us to pre-select accurate explanations for a comprehensive user study. In addition, the quality of each explanation has been evaluated using a single question system, which may not be best suited given the multi-faced definitions of quality. We plan to extend our analysis with a more structured evaluation system in future works.\nConstruct Validity: The quality assessment of each explanation is based on a subjective evaluation, and it may differ among evaluators. To mitigate this threat, we employed the Krippendorff’s  inter-rater agreement score, which reported an overall positive agreement among the evaluators.\nConclusion Validity: The results of RQ4 have a low statistical significance. This may be due to the small data sample employed in this RQ, which may lead to a Type II statistical error (i.e., refusing to reject the null hypothesis when it should be rejected).\nExternal Validity: Our analysis focuses on a limited set of LLMs and quantum algorithms, and the results may not hold for other settings. To mitigate this, we consider widely adopted LLMs and state-of-the-art quantum algorithms. In addition, the results of our analysis are limited to algorithms written in the OpenQASM 3 programming language, while the adoption of higher-level programming languages (like Qiskit, Silq, or Q#) may lead to different results."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "7. Conclusion and Future Directions",
+            "text": "This evaluation has provided valuable insights into the capability of LLMs to explain quantum code, highlighting that both GPT3.5 and Llama2 are suitable for this task. Our findings show that including a small amount of context in the prompt significantly enhances the quality of explanations. Additionally, the explanations generated by the LLMs remain qualitatively and syntactically consistent across multiple iterations. However, further work is required to analyse and improve LLMs’ ability to explain quantum code comprehensively. None of the LLMs achieved an average high score (i.e., 4 or higher) in generating explanations from scratch without prior context provided in the prompt. While evaluators generally agreed positively on the quality of the explanations, the inter-agreement  score of 0.47 underscores the need for a more systematic approach to evaluating quantum explanations (e.g., following the guidelines outlined in (Nauta et al., 2023  ###reference_b31###)).\nFurthermore, despite existing studies on the quality of LLMs’ explanations for various aspects of traditional code (see Section 3  ###reference_###), special attention should be devoted to quantum code. The use of logical qubits and quantum gates is not intuitive for software engineers, and writing algorithms using logical circuits can be cumbersome. This makes quantum code significantly different from classical code and necessitates a unique approach to explanation, as discussed in Section 2  ###reference_###.\nGiven these observations, several future research directions emerge. Future work could expand the analysis of GPT3.5 and Llama2 explanations by developing more systematic guidelines for assessing the quality of quantum explanations, involving individuals with varying expertise in both software engineering and quantum computing and employing less-known quantum algorithms. Research should also focus on prompt optimisation for quantum code explanation, determining the minimum amount of context required in the prompt to achieve high-quality explanations. The question of determinism also arises, warranting experiments exploring different temperature settings to observe their impact on the results, especially concerning their consistency over multiple rounds. Additionally, exploring more language models (like GPT4 or Llama3) to investigate their efficiency and efficacy will help identify the best-fitting architecture for this task. Finally, an interesting avenue for further optimisation is response parsing. Implementing a parser to structure the explanations provided by the LLMs can significantly enhance the clarity of these explanations for new users."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1. </span>Mean and median explanation scores for each LLM.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T1.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.2.1\">Gpt3.5</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.3.1\">Llama2</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.4.1\">Tinyllama</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T1.1.2.1.1\">Mean</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T1.1.2.1.2\">2.50</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T1.1.2.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.2.1.3.1\">2.78</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T1.1.2.1.4\">1.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S5.T1.1.3.2.1\">Median</th>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T1.1.3.2.2\">2.50</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T1.1.3.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.3.2.3.1\">2.75</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T1.1.3.2.4\">1.86</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1. Mean and median explanation scores for each LLM."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2. </span>Statistic and Bonferroni corrected p-value of the Wilcoxon test and Cliff’s  among LLM explanation scores.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T2.5\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T2.3.1.2\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.3.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.1\">W Stat</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.3.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.4.1\">p-value</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.3.1.1\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.5.4.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.5.4.1.1\">Gpt3.5 - Llama2</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.4.1.2\">141.50</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.4.1.3\">0.02</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.4.1.4\">-0.18</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.4.2.2\">Gpt3.5 - Tinyllama</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.4.2.3\">53.50</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.4.2.1\"></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.4.2.4\">0.44</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S5.T2.5.3.2\">Llama2 - Tinyllama</th>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T2.5.3.3\">38.00</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T2.5.3.1\"></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T2.5.3.4\">0.52</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2. Statistic and Bonferroni corrected p-value of the Wilcoxon test and Cliff’s  among LLM explanation scores."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3. </span>Mean and median values, Wilcoxon test and Cliff’s  between scores of explanations obtained with <span class=\"ltx_text ltx_font_italic\" id=\"S5.T3.9.1\">Context-aware</span> and <span class=\"ltx_text ltx_font_italic\" id=\"S5.T3.10.2\">Non context-aware</span> prompt styles</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.6\" style=\"width:433.6pt;height:111.4pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(41.6pt,-10.7pt) scale(1.2375376772707,1.2375376772707) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T3.6.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T3.3.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S5.T3.3.1.1.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S5.T3.3.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.1.3.1\">Non context-aware</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S5.T3.3.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.1.4.1\">Context-aware</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.3.1.1.5\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.1.5.1\">W Stat</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.3.1.1.6\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.1.6.1\">p-value</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.3.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T3.3.1.1.1.1\"></span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.6.4.5.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r\" id=\"S5.T3.6.4.5.1.1\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.6.4.5.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.6.4.5.1.2.1\">Mean</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.6.4.5.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.6.4.5.1.3.1\">Median</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.6.4.5.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.6.4.5.1.4.1\">Mean</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.6.4.5.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.6.4.5.1.5.1\">Median</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.4.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T3.4.2.2.2\">Gpt3.5</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T3.4.2.2.3\">1.86</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S5.T3.4.2.2.4\">1.75</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T3.4.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.2.2.5.1\">3.14</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S5.T3.4.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.2.2.6.1\">3.25</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T3.4.2.2.7\">0.00</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T3.4.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T3.4.2.2.8\">-0.98</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.5.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T3.5.3.3.2\">Llama2</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T3.5.3.3.3\">2.02</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S5.T3.5.3.3.4\">2.00</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T3.5.3.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.5.3.3.5.1\">3.54</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S5.T3.5.3.3.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.5.3.3.6.1\">3.75</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T3.5.3.3.7\">2.00</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T3.5.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T3.5.3.3.8\">-0.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.6.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r\" id=\"S5.T3.6.4.4.2\">Tinyllama</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T3.6.4.4.3\">1.36</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb ltx_border_r\" id=\"S5.T3.6.4.4.4\">1.25</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T3.6.4.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.6.4.4.5.1\">2.38</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb ltx_border_r\" id=\"S5.T3.6.4.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.6.4.4.6.1\">2.25</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T3.6.4.4.7\">1.50</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T3.6.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T3.6.4.4.8\">-0.77</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3. Mean and median values, Wilcoxon test and Cliff’s  between scores of explanations obtained with Context-aware and Non context-aware prompt styles"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4. </span>Mean and median values and Kruscall-Wallis H test result between scores of explanations obtained over three generation rounds for each LLM.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T4.1\" style=\"width:433.6pt;height:196.8pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-1.3pt,0.6pt) scale(0.993969666732517,0.993969666732517) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T4.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S5.T4.1.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.1.1.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_tt\" colspan=\"4\" id=\"S5.T4.1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.1.1.3.1\">Non context-aware</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_tt\" colspan=\"4\" id=\"S5.T4.1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.1.1.4.1\">Context-aware</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.2.2\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row\" id=\"S5.T4.1.1.2.2.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r\" id=\"S5.T4.1.1.2.2.2\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.3.1\">Mean</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.2.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.4.1\">Median</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.5.1\">H Stat</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.6.1\">p-value</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.2.2.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.7.1\">Mean</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.2.2.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.8.1\">Median</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.2.2.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.9.1\">H Stat</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.2.2.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.10.1\">p-value</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S5.T4.1.1.3.1.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.3.1.1.1\">Gpt3.5</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.1.2\">Round 1</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.3.1.3\">2.04</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.3.1.4\">2.00</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.3.1.5\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.3.1.5.1\">3.56</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.1.6\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.3.1.6.1\">1.01</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.3.1.7\">3.32</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.3.1.8\">3.50</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.3.1.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.3.1.9.1\">2.48</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.3.1.10\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.3.1.10.1\">1.74</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S5.T4.1.1.4.2.1\">Round 2</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.4.2.2\">1.71</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.4.2.3\">1.75</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.4.2.4\">2.93</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.4.2.5\">2.75</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S5.T4.1.1.5.3.1\">Round 3</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.5.3.2\">1.82</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.5.3.3\">1.75</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.5.3.4\">3.18</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.5.3.5\">3.25</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.6.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S5.T4.1.1.6.4.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.6.4.1.1\">Llama2</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.4.2\">Round 1</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.6.4.3\">2.07</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.6.4.4\">2.00</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.6.4.5\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.6.4.5.1\">1.33</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.4.6\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.6.4.6.1\">3.08</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.6.4.7\">3.43</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.6.4.8\">3.75</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.6.4.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.6.4.9.1\">5.05</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.6.4.10\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.6.4.10.1\">0.48</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.7.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S5.T4.1.1.7.5.1\">Round 2</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.7.5.2\">2.07</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.7.5.3\">2.00</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.7.5.4\">3.96</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.7.5.5\">4.00</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.8.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S5.T4.1.1.8.6.1\">Round 3</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.8.6.2\">1.93</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.8.6.3\">2.00</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.8.6.4\">3.21</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.8.6.5\">3.25</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.9.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.9.7.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.9.7.1.1\">Tinyllama</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.9.7.2\">Round 1</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.9.7.3\">1.43</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.9.7.4\">1.25</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.9.7.5\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.9.7.5.1\">1.44</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.9.7.6\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.9.7.6.1\">2.91</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.9.7.7\">2.36</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T4.1.1.9.7.8\">2.25</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.9.7.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.9.7.9.1\">0.28</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.9.7.10\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.1.1.9.7.10.1\">5.21</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.10.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S5.T4.1.1.10.8.1\">Round 2</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.10.8.2\">1.39</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.10.8.3\">1.25</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.10.8.4\">2.32</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T4.1.1.10.8.5\">2.75</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.11.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S5.T4.1.1.11.9.1\">Round 3</th>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T4.1.1.11.9.2\">1.25</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T4.1.1.11.9.3\">1.00</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T4.1.1.11.9.4\">2.46</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T4.1.1.11.9.5\">2.75</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 4. Mean and median values and Kruscall-Wallis H test result between scores of explanations obtained over three generation rounds for each LLM."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5. </span>Mean and median scores of improved explanations.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T5.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T5.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T5.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.1.1.1.2.1\">Gpt3.5</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T5.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.1.1.1.3.1\">Llama2</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T5.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.1.1.1.4.1\">Tinyllama</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T5.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T5.1.2.1.1\">Mean</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T5.1.2.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.1.2.1.2.1\">3.54</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T5.1.2.1.3\">2.39</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T5.1.2.1.4\">1.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S5.T5.1.3.2.1\">Median</th>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T5.1.3.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.1.3.2.2.1\">4.50</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T5.1.3.2.3\">2.25</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T5.1.3.2.4\">1.50</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 5. Mean and median scores of improved explanations."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.19028v1_figure_1.png",
+            "caption": "Figure 1. Distribution of explanation scores for each LLM",
+            "url": "http://arxiv.org/html/2409.19028v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.19028v1_figure_2.png",
+            "caption": "Figure 2. Score distribution for each LLM and prompt style.",
+            "url": "http://arxiv.org/html/2409.19028v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.19028v1_figure_3.png",
+            "caption": "Figure 3. Distribution of cosine similarity of explanations obtained by each LLM with specific prompt style over three generation rounds.",
+            "url": "http://arxiv.org/html/2409.19028v1/x3.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Quantum Computing: A Software Engineering Approach.",
+                "author": "Mradul Agrawal, Aviral Jain, Rudraksh Thorat, and Shivam Sharma. 2023.",
+                "venue": "Quantum Computing in Cybersecurity (2023), 233–248.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "When software engineering meets quantum computing.",
+                "author": "Shaukat Ali, Tao Yue, and Rui Abreu. 2022.",
+                "venue": "Commun. ACM 65, 4 (2022), 84–88.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "A practical guide for using statistical tests to assess randomized algorithms in software engineering. In Proceedings of the 33rd International Conference on Software Engineering (Waikiki, Honolulu, HI, USA) (ICSE ’11). Association for Computing Machinery, New York, NY, USA, 1–10.",
+                "author": "Andrea Arcuri and Lionel Briand. 2011.",
+                "venue": "https://doi.org/10.1145/1985793.1985795",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Towards LLM-Generated Code Tours for Onboarding. In Workshop on NL-based Software Engineering (NLBSE’24).",
+                "author": "Martin Balfroid, Benoît Vanderose, and Xavier Devroey. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Software engineering for’quantum advantage’. In Proceedings of the IEEE/ACM 42nd International Conference on Software Engineering Workshops. 427–429.",
+                "author": "Luis S Barbosa. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Deutsch-Jozsa algorithm as a test of quantum computation.",
+                "author": "David Collins, KW Kim, and WC Holton. 1998.",
+                "venue": "Physical Review A 58, 3 (1998), R1633.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "The IBM Q experience and QISKit open-source quantum computing software. In APS March meeting abstracts, Vol. 2018.",
+                "author": "Andrew Cross. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "OpenQASM 3: A Broader and Deeper Quantum Assembly Language.",
+                "author": "Andrew Cross, Ali Javadi-Abhari, Thomas Alexander, Niel De Beaudrap, Lev S. Bishop, Steven Heidel, Colm A. Ryan, Prasahnt Sivarajah, John Smolin, Jay M. Gambetta, and Blake R. Johnson. [n. d.].",
+                "venue": "ACM Transactions on Quantum Computing 3, 3 ([n. d.]).",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Exploring LLM-Driven Explanations for Quantum Algorithms - Replication Package.",
+                "author": "Giordano d’Aloisio, Sophie Fortz, Carol Hanna, Daniel Fortunato, Avner Bensoussan, Eñaut Mendiluze Usandizaga, and Federica Sarro. 2024.",
+                "venue": "https://doi.org/10.5281/zenodo.12805237",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Software engineering for quantum programming: How far are we?",
+                "author": "Manuel De Stefano, Fabiano Pecorelli, Dario Di Nucci, Fabio Palomba, and Andrea De Lucia. 2022.",
+                "venue": "Journal of Systems and Software 190 (2022), 111326.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "On the need for effective tools for debugging quantum programs.",
+                "author": "Olivia Di Matteo. 2024.",
+                "venue": "arXiv preprint arXiv:2402.09547 (2024).",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Optimal quantum phase estimation.",
+                "author": "Uwe Dorner, Rafal Demkowicz-Dobrzanski, Brian J Smith, Jeff S Lundeen, Wojciech Wasilewski, Konrad Banaszek, and Ian A Walmsley. 2009.",
+                "venue": "Physical review letters 102, 4 (2009), 040403.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Utilizing ChatGPT to Improve Quantum Algorithms. In IEEE Annual Computing and Communication Workshop and Conference. IEEE.",
+                "author": "Chuck Easttom. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "How AI, LLMs and quantum science can empower each other?",
+                "author": "Olivier Ezratty. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Large language models for software engineering: Survey and open problems.",
+                "author": "Angela Fan, Beliz Gokkaya, Mark Harman, Mitya Lyubarskiy, Shubho Sengupta, Shin Yoo, and Jie M Zhang. 2023.",
+                "venue": "arXiv preprint arXiv:2310.03533 (2023).",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Mutation Testing of Quantum Programs: A Case Study With Qiskit.",
+                "author": "Daniel Fortunato, José Campos, and Rui Abreu. 2022.",
+                "venue": "IEEE Transactions on Quantum Engineering 3 (2022), 1–17.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "A Fast Quantum Mechanical Algorithm for Database Search. In Proceedings of the Twenty-Eighth Annual ACM Symposium on Theory of Computing (Philadelphia, Pennsylvania, USA) (STOC ’96). Association for Computing Machinery, New York, NY, USA, 212–219.",
+                "author": "Lov K. Grover. 1996.",
+                "venue": "https://doi.org/10.1145/237814.237866",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "On Repairing Quantum Programs Using ChatGPT. In 2024 IEEE/ACM 5th International Workshop on Quantum Software Engineering (Q-SE). IEEE.",
+                "author": "Xiaoyu Guo, Jianjun Zhao, and Pengzhan Zhao. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Paired t test.",
+                "author": "Henry Hsu and Peter A Lachenbruch. 2014.",
+                "venue": "Wiley StatsRef: statistics reference online (2014).",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Computing Krippendorff’s alpha-reliability.",
+                "author": "Klaus Krippendorff. 2011.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Using large language models to enhance programming error messages. In Procs. of the ACM Technical Symposium on Computer Science Education V.1.",
+                "author": "Juho Leinonen, Arto Hellas, Sami Sarsa, Brent Reeves, Paul Denny, James Prather, and Brett A Becker. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Testing and Debugging Quantum Programs: The Road to 2030.",
+                "author": "Neilson Carlos Leite Ramalho, Higor Amario de Souza, and Marcos Lordello Chaim. 2024.",
+                "venue": "arXiv e-prints (2024), arXiv–2405.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Understanding quantum software engineering challenges an empirical study on stack exchange forums and github issues. In 2021 IEEE International Conference on Software Maintenance and Evolution (ICSME). IEEE, 343–354.",
+                "author": "Heng Li, Foutse Khomh, Moses Openja, et al. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Grover algorithm with zero theoretical failure rate.",
+                "author": "Gui-Lu Long. 2001.",
+                "venue": "Physical Review A 64, 2 (2001), 022307.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Cliff’s Delta Calculator: A non-parametric effect size program for two groups of observations.",
+                "author": "Guillermo Macbeth, Eugenia Razumiejczyk, and Rubén Daniel Ledesma. 2011.",
+                "venue": "Universitas Psychologica 10, 2 (2011), 545–555.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Generating diverse code explanations using the gpt-3 large language model. In Procs. of the ACM Conference on Int. Computing Education Research-Volume 2.",
+                "author": "Stephen MacNeil, Andrew Tran, Dan Mogil, Seth Bernstein, Erin Ross, and Ziheng Huang. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Kruskal-wallis test.",
+                "author": "Patrick E McKight and Julius Najab. 2010.",
+                "venue": "The corsini encyclopedia of psychology (2010), 1–1.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "On testing and debugging quantum software.",
+                "author": "Andriy Miranskyy, Lei Zhang, and Javad Doliskani. 2021.",
+                "venue": "arXiv preprint arXiv:2103.09172 (2021).",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Challenges of Quantum Software Engineering for the Next Decade: The Road Ahead.",
+                "author": "Juan M Murillo, Jose Garcia-Alonso, Enrique Moguel, Johanna Barzen, Frank Leymann, Shaukat Ali, Tao Yue, Paolo Arcaini, Ricardo Pérez, Ignacio García Rodríguez de Guzmán, et al. 2024.",
+                "venue": "arXiv preprint arXiv:2404.06825 (2024).",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "From Anecdotal Evidence to Quantitative Evaluation Methods: A Systematic Review on Evaluating Explainable AI.",
+                "author": "Meike Nauta, Jan Trienes, Shreyasi Pathak, Elisa Nguyen, Michelle Peters, Yasmin Schmitt, Jörg Schlötterer, Maurice van Keulen, and Christin Seifert. 2023.",
+                "venue": "Comput. Surveys 55, 13s (July 2023), 295:1–295:42.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "MQT Bench: Benchmarking Software and Design Automation Tools for Quantum Computing.",
+                "author": "Nils Quetschlich, Lukas Burgholzer, and Robert Wille. 2023.",
+                "venue": "Quantum (2023).",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Power comparisons of shapiro-wilk, kolmogorov-smirnov, lilliefors and anderson-darling tests.",
+                "author": "Nornadiah Mohd Razali, Yap Bee Wah, et al. 2011.",
+                "venue": "Journal of statistical modeling and analytics 2, 1 (2011), 21–33.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Stochastic llms do not understand language: Towards symbolic, explainable and ontologically based llms. In International Conference on Conceptual Modeling. Springer, 3–19.",
+                "author": "Walid S Saba. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Term-weighting approaches in automatic text retrieval.",
+                "author": "Gerard Salton and Christopher Buckley. 1988.",
+                "venue": "Information processing & management 24, 5 (1988), 513–523.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Automatic generation of programming exercises and code explanations using large language models. In Procs. of the ACM Conference on Int. Computing Education Research-Volume 1.",
+                "author": "Sami Sarsa, Paul Denny, Arto Hellas, and Juho Leinonen. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Polynomial-Time Algorithms for Prime Factorization and Discrete Logarithms on a Quantum Computer.",
+                "author": "Peter W. Shor. 1999.",
+                "venue": "SIAM Rev. (1999).",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Evaluating Explanations for Software Patches Generated by Large Language Models. In Procs. of Int. Symposium on Search Based Software Engineering. Springer.",
+                "author": "Dominik Sobania, Alina Geiger, James Callan, Alexander Brownlee, Carol Hanna, Rebecca Moussa, Mar Zamorano López, Justyna Petke, and Federica Sarro. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Analysis of variance (ANOVA).",
+                "author": "Lars St, Svante Wold, et al. 1989.",
+                "venue": "Chemometrics and intelligent laboratory systems 6, 4 (1989), 259–272.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Amplitude estimation without phase estimation.",
+                "author": "Yohichi Suzuki, Shumpei Uno, Rudy Raymond, Tomoki Tanaka, Tamiya Onodera, and Naoki Yamamoto. 2020.",
+                "venue": "Quantum Information Processing 19 (2020), 1–17.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Quantum walks: a comprehensive review.",
+                "author": "Salvador Elías Venegas-Andraca. 2012.",
+                "venue": "Quantum Information Processing 11, 5 (2012), 1015–1106.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "The ASA statement on p-values: context, process, and purpose.",
+                "author": "Ronald L Wasserstein and Nicole A Lazar. 2016.",
+                "venue": ", 129–133 pages.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Implementation of the quantum Fourier transform.",
+                "author": "Yaakov S Weinstein, MA Pravia, EM Fortunato, Seth Lloyd, and David G Cory. 2001.",
+                "venue": "Physical review letters 86, 9 (2001), 1889.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Bonferroni correction.",
+                "author": "Eric W Weisstein. 2004.",
+                "venue": "https://mathworld. wolfram. com/ (2004).",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Experimentation in Software Engineering.",
+                "author": "Claes Wohlin, Per Runeson, Martin Höst, Magnus C. Ohlsson, Björn Regnell, and Anders Wesslén. 2012.",
+                "venue": "Springer Berlin Heidelberg, Berlin, Heidelberg.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Wilcoxon signed-rank test.",
+                "author": "Robert F Woolson. 2005.",
+                "venue": "Encyclopedia of Biostatistics 8 (2005).",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Quantum Software Engineering: Landscapes and Horizons.",
+                "author": "Jianjun Zhao. 2021.",
+                "venue": "arXiv:2007.07047 (Dec. 2021).",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.19028v1",
+    "Chart": [
+        "1",
+        "2",
+        "3"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "5.1": [
+                "Table 1 reports the mean and median scores of explanations obtained by each LLM, while Table 2 reports the statistics and the Bonferroni corrected p-value of the Wilcoxon test and the Cliff’s between each LLM pair.",
+                "It can be observed from Table 1 how Llama2 is the LLM obtaining the highest evaluation score with a mean of 2.78 and a median of 2.75.",
+                "Gpt3.5 reports instead an average evaluation score of 2.5, which is close to Llama2, as confirmed by a small effect size but still statistically significant, as shown in Table 2 .",
+                "Concerning Tinyllama, we observe instead a lower mean (1.87) and median (1.86) scores compared with both Gpt3.5 and Llama2.",
+                "This difference is also confirmed by a lower p-value of the Wilcoxon test and a greater effect size.",
+                "Figure 1 reports the distribution of explanation scores for each LLM.",
+                "While we observe a quite similar distribution of scores between Gpt3.5 and Llama2, Tinyllama reports a significantly higher amount of 1.0 scores compared with the other LLMs, meaning that many explanations from Tinyllama were systematically wrong.",
+                "Answer to RQ1: Llama2 emerged as the LLM that provides better explanations.",
+                "On the other side, Tinyllama provides many explanations that are systematically wrong compared with the other LLMs."
+            ]
+        },
+        "2": {
+            "5.2": [
+                "Table 3 reports the mean and median values and the results of Wilcoxon test and Cliff’s between the scores of explanations obtained with Non context-aware and Context-aware prompt styles.",
+                "From the table, we observe how adding basic information to the prompt (i.e., the name of the algorithm implemented and the number of qubits employed) significantly improves the quality of the explanations in all LLMs.",
+                "The higher quality of explanations obtained from a Context-aware prompt style is also confirmed by the distribution of scores shown in Figure 2 .",
+                "From the figure, we observe how the proportion of explanations with a low score (i.e., 1 or 2) significantly decreases, especially in Gpt3.5 and Llama2.",
+                "Answer to RQ2: Adding basic information like the name of the algorithm implemented or the number of qubits employed significantly improves the quality of explanations for all the LLMs employed."
+            ]
+        },
+        "3": {
+            "5.3": [
+                "We assess the similarity of explanations from both a qualitative (i.e., if there is a difference in the quality of explanations) and syntactical (i.e., if the explanations are written differently) point of view.",
+                "Concerning qualitative similarity, Table 4 reports the mean and median scores and the Kruskall-Wallis H test result of explanations obtained from three generation rounds of each LLM with a given prompt style.",
+                "We observe an overall not significant difference in the scores, especially using a Non context-aware prompt style.",
+                "The difference in scores is also emphasised by an overall high p-value of the H test, which does not let us reject the null hypothesis of equal medians among the groups.",
+                "Concerning syntactic similarity, Figure 3 reports the distribution of cosine similarity scores among each algorithm’s explanation over three generation rounds for each LLM and prompt style pair.",
+                "We observe how explanations from Gpt3.5 and Llama2 have a high similarity score despite the adopted prompt style (with median scores ranging between 0.7 and 0.8).",
+                "A lower similarity score is instead observed for Tinyllama, which can be partially explained by the randomness of some explanations returned by the model.",
+                "Answer to RQ3: Explanations returned by the LLMs over different rounds are overall similar from a qualitative point of view.",
+                "Concerning the syntactical similarity, Gpt3.5 and Llama2 return similar explanations, while more variability is observed in the explanations from Tinyllama."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "5.1": [
+                "Table 1 reports the mean and median scores of explanations obtained by each LLM, while Table 2 reports the statistics and the Bonferroni corrected p-value of the Wilcoxon test and the Cliff’s between each LLM pair.",
+                "It can be observed from Table 1 how Llama2 is the LLM obtaining the highest evaluation score with a mean of 2.78 and a median of 2.75.",
+                "Gpt3.5 reports instead an average evaluation score of 2.5, which is close to Llama2, as confirmed by a small effect size but still statistically significant, as shown in Table 2 .",
+                "Concerning Tinyllama, we observe instead a lower mean (1.87) and median (1.86) scores compared with both Gpt3.5 and Llama2.",
+                "This difference is also confirmed by a lower p-value of the Wilcoxon test and a greater effect size.",
+                "Figure 1 reports the distribution of explanation scores for each LLM.",
+                "While we observe a quite similar distribution of scores between Gpt3.5 and Llama2, Tinyllama reports a significantly higher amount of 1.0 scores compared with the other LLMs, meaning that many explanations from Tinyllama were systematically wrong.",
+                "Answer to RQ1: Llama2 emerged as the LLM that provides better explanations.",
+                "On the other side, Tinyllama provides many explanations that are systematically wrong compared with the other LLMs."
+            ]
+        },
+        "2": {
+            "5.1": [
+                "Table 1 reports the mean and median scores of explanations obtained by each LLM, while Table 2 reports the statistics and the Bonferroni corrected p-value of the Wilcoxon test and the Cliff’s between each LLM pair.",
+                "It can be observed from Table 1 how Llama2 is the LLM obtaining the highest evaluation score with a mean of 2.78 and a median of 2.75.",
+                "Gpt3.5 reports instead an average evaluation score of 2.5, which is close to Llama2, as confirmed by a small effect size but still statistically significant, as shown in Table 2 .",
+                "Concerning Tinyllama, we observe instead a lower mean (1.87) and median (1.86) scores compared with both Gpt3.5 and Llama2.",
+                "This difference is also confirmed by a lower p-value of the Wilcoxon test and a greater effect size.",
+                "Figure 1 reports the distribution of explanation scores for each LLM.",
+                "While we observe a quite similar distribution of scores between Gpt3.5 and Llama2, Tinyllama reports a significantly higher amount of 1.0 scores compared with the other LLMs, meaning that many explanations from Tinyllama were systematically wrong.",
+                "Answer to RQ1: Llama2 emerged as the LLM that provides better explanations.",
+                "On the other side, Tinyllama provides many explanations that are systematically wrong compared with the other LLMs."
+            ]
+        },
+        "3": {
+            "5.2": [
+                "Table 3 reports the mean and median values and the results of Wilcoxon test and Cliff’s between the scores of explanations obtained with Non context-aware and Context-aware prompt styles.",
+                "From the table, we observe how adding basic information to the prompt (i.e., the name of the algorithm implemented and the number of qubits employed) significantly improves the quality of the explanations in all LLMs.",
+                "The higher quality of explanations obtained from a Context-aware prompt style is also confirmed by the distribution of scores shown in Figure 2 .",
+                "From the figure, we observe how the proportion of explanations with a low score (i.e., 1 or 2) significantly decreases, especially in Gpt3.5 and Llama2.",
+                "Answer to RQ2: Adding basic information like the name of the algorithm implemented or the number of qubits employed significantly improves the quality of explanations for all the LLMs employed."
+            ]
+        },
+        "4": {
+            "5.3": [
+                "We assess the similarity of explanations from both a qualitative (i.e., if there is a difference in the quality of explanations) and syntactical (i.e., if the explanations are written differently) point of view.",
+                "Concerning qualitative similarity, Table 4 reports the mean and median scores and the Kruskall-Wallis H test result of explanations obtained from three generation rounds of each LLM with a given prompt style.",
+                "We observe an overall not significant difference in the scores, especially using a Non context-aware prompt style.",
+                "The difference in scores is also emphasised by an overall high p-value of the H test, which does not let us reject the null hypothesis of equal medians among the groups.",
+                "Concerning syntactic similarity, Figure 3 reports the distribution of cosine similarity scores among each algorithm’s explanation over three generation rounds for each LLM and prompt style pair.",
+                "We observe how explanations from Gpt3.5 and Llama2 have a high similarity score despite the adopted prompt style (with median scores ranging between 0.7 and 0.8).",
+                "A lower similarity score is instead observed for Tinyllama, which can be partially explained by the randomness of some explanations returned by the model.",
+                "Answer to RQ3: Explanations returned by the LLMs over different rounds are overall similar from a qualitative point of view.",
+                "Concerning the syntactical similarity, Gpt3.5 and Llama2 return similar explanations, while more variability is observed in the explanations from Tinyllama."
+            ]
+        },
+        "5": {
+            "5.4": [
+                "Table 5 reports the mean and median scores of LLM improved explanations.",
+                "We notice that Gpt3.5 performs better then the others.",
+                "However, the results of the Wilcoxon test do not allow us to reject the null hypothesis that the distribution of scores is the same for all LLMs, providing p-values for all comparisons (i.e., 0.375 in the comparison between Gpt3.5 and Llama2, 0.297 between Gpt3.5 and Tinyllama, and 0.247 between Llama2 and Tinyllama).",
+                "This result may be due to the small dimension of samples (i.e., 7 scores for each LLM) which may lead us to the Type II statistical error (i.e., accept the null hypothesis when it should be rejected) (Wohlin et al., 2012 ).",
+                "Answer to RQ4: Gpt3.5 emerges as the LLM performing better in improving existing explanations.",
+                "However, further research should be conducted to better explore the capabilities of LLMs in improving existing quantum explanations."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "5.1": {
+                "related_sentences_ids": [
+                    5,
+                    6
+                ]
+            }
+        },
+        "2": {
+            "5.2": {
+                "related_sentences_ids": [
+                    2,
+                    3
+                ]
+            }
+        },
+        "3": {
+            "5.3": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    3,
+                    4,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "2": {
+            "5.1": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    4
+                ]
+            }
+        },
+        "3": {
+            "5.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    4
+                ]
+            }
+        },
+        "4": {
+            "5.3": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3
+                ]
+            }
+        },
+        "5": {
+            "5.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        }
+    }
+}

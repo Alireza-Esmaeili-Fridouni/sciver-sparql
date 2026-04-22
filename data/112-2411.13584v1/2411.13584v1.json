@@ -1,0 +1,1074 @@
+{
+    "title": "AddrLLM: Address Rewriting via Large Language Model on Nationwide Logistics Data",
+    "abstract": "Textual description of a physical location, commonly known as an address, plays an important role in location-based services(LBS) such as on-demand delivery and navigation.\nHowever, the prevalence of abnormal addresses, those containing inaccuracies that fail to pinpoint a location, have led to significant costs.\nAddress rewriting has emerged as a solution to rectify these abnormal addresses. Despite the critical need, existing address rewriting methods are limited, typically tailored to correct specific error types, or frequently require retraining to process new address data effectively.\nIn this study, we introduce AddrLLM, an innovative framework for address rewriting that is built upon a retrieval augmented large language model. AddrLLM overcomes aforementioned limitations through a meticulously designed Supervised Fine-Tuning module, an Address-centric Retrieval Augmented Generation module and a Bias-free Objective Alignment module.\nTo the best of our knowledge, this study pioneers the application of LLM-based address rewriting approach to solve the issue of abnormal addresses.\nThrough comprehensive offline testing with real-world data on a national scale and subsequent online deployment, AddrLLM has demonstrated superior performance in integration with existing logistics system. It has significantly decreased the rate of parcel re-routing by approximately 43%, underscoring its exceptional efficacy in real-world applications.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Addresses are crucial for logistics, ensuring the smooth operation of business by facilitating accurate and efficient delivery processes. In countries like India (Tallamraju, 2022  ###reference_b51###) and China (Hong et al., 2022b  ###reference_b19###), the prevalence of inaccurate or abnormal addresses poses a significant challenge.\nThis issue arises from inadequate address regulatory frameworks, intricate address structures (Tian et al., 2016  ###reference_b52###), and click farming fraud (Yu et al., 2021  ###reference_b61###).\nAbnormal Chinese addresses, defined as those that cannot be parsed into the standard hierarchy (Appendix A  ###reference_###), often include errors such as missing administrative regions, nested addresses, unofficial aliases, irrelevant words, and misspellings (Appendix B  ###reference_###).\nAn illustrative example is an address that conflates Beijing and Nanjing, which we term a nested address.\nThese are often exploited for region-specific discounts but lead to unreliable outcomes from Location-Based Services (LBS) due to their lack of systematic recording in databases.\nThis issue significantly impacts companies like JD Logistics, one of the largest logistics companies in the world, which faces around 25,000 daily re-routing events caused by abnormal addresses.\nThese misrouted parcels, resulting from addresses that dispatch parcels to the wrong delivery stations, lead to additional transfers and re-routing, depicted in Figure 1  ###reference_### (red arrow).\nThis process incurs annual losses exceeding $2 million for JD Logistics.\nAddress rewriting, a critical procedure that aligns user-submitted addresses with standardized formats, can significantly reduce dispatching errors.\nEmpirical evidence suggests that refining user-provided addresses through rewriting, as illustrated in Figure 1  ###reference_### (blue arrow), can substantially diminish these errors.\nTherefore, developing a comprehensive and adaptable address rewriting framework is imperative to process a wide array of erroneous user address inputs, enhancing the overall efficiency of LBS systems within the logistics sector.\n###figure_1### Address rewriting is a special case within the broader field of query rewriting, which has gained prominence and widespread application across e-commerce (Peng et al., 2024  ###reference_b41###; Qiu et al., 2021  ###reference_b42###; Zhu et al., 2024a  ###reference_b62###), question-answering system (Shu et al., 2024a  ###reference_b49###; Ye et al., 2023  ###reference_b59###; Ma et al., 2023  ###reference_b40###), code search (Li et al., 2024  ###reference_b34###; Liu and Mozafari, 2024  ###reference_b36###).\nUnlike e-commerce queries and natural language questions, addresses posses a more structured format and are closely tied to geographical information.\nConversely, they are less structured than code and embody more natural language semantics, positioning address rewriting as a distinct category within the spectrum of rewriting tasks.\nDue to the close association of address rewriting with business-oriented applications\nsuch as geocoding, navigation and point-of-interest(POI) matching, which may intersect with proprietary algorithms at the heart of related companies’ main operations, there is a scarcity of published studies in this particular area.\nLike query rewriting, existing literature on address rewriting can be classified into approaches based on Statistical Machine Translation(SMT) or Neural Machine Translation(NMT). SMT-based methods leverage statistical models to transform an original address into its modified counterpart. Such methods often encounter performance constraints due to the limited representation capabilities of statistical models as observed in the early Bing Maps address rewriting system outlined in  (Roy et al., 2023  ###reference_b46###).\nNMT-based methods (Liu et al., 2021  ###reference_b37###; Roy et al., 2023  ###reference_b46###) employ an encoder-decoder architecture where the encoder maps original address into a latent representation, and the decoder translates this representation into the modified address. Furthermore, some works (Kakkar and Babu, 2018a  ###reference_b25###; Tong et al., 2022  ###reference_b53###) focus on extracting related information for address rewriting, which can be viewed as prerequisite task of address rewriting.\nHowever,  (Liu et al., 2021  ###reference_b37###; Roy et al., 2023  ###reference_b46###) require re-training when new addresses are added into database, a common occurrence in the industry.  (Liu et al., 2021  ###reference_b37###) necessitates explicit geographical knowledge for generating meaningful embeddings, which may not always be readily available.  (Roy et al., 2023  ###reference_b46###; Kakkar and Babu, 2018a  ###reference_b25###; Tong et al., 2022  ###reference_b53###) are constrained by its focus on particular types of address anomalies, such as alternations, spell mistakes and alias, which represent only a fraction of the errors encountered real-world data stream, as illustrated in Appendix B  ###reference_###. Consequently, there is a pressing need for a robust framework for address rewriting that can operate effectively with the textual address data alone, handle adequate errors of address in a unified model and does not necessitate constant retraining with the addition of new addresses.\nRetrieval-augmented Large Language Model is a potential solution to the constrained scope problem and retraining problem. Firstly, with the development of LLM techniques(Achiam et al., 2023  ###reference_b2###; Hadi et al., 2023  ###reference_b17###; Chang et al., 2024  ###reference_b8###), reasoning capability of LLM shows the potential to rectify extensive errors of addresses, even those never considered in previous works(Table 4  ###reference_###, in a unified model.\nSecondly, LLM itself has the same retraining problem as previous works. To solve this, Retrieval Augmented Generation(RAG) decouples knowledge storage and reasoning capability of LLM (Huang and Huang, 2024  ###reference_b22###; Gao et al., 2023  ###reference_b15###), making it possible to generate updated answers without retraining LLM, when new knowledge appears.\nHowever, utilizing RAG-based LLM to solve address rewriting problem is still challenging, because: (1) current public LLMs lack address comprehension and related knowledge; (2) current RAG frameworks are mainly designed for question-answering tasks and natural language paragraphs data, whose semantics diverge far from addresses; (3) current objective alignment methods are mainly based on trainable reward model, which involves additional training efforts and may introduce bias and inaccuracies.\nTo solve these challenges, in this paper, we propose AddrLLM, an address rewriting framework based on retrieval augmented large language model. We build a RAG framework specifically for address data, perform supervised fine-tuning for LLM on logistics related tasks, and design a bias-free and large-scale objective alignment framework based on JD’s LBS system.\nIn summary, the main contributions of this work are as follows:\n\n We are the first to explore the possibility of utilizing retrieval augmented large language model to rewrite address and subsequently deploy in real-world data stream.\n\n We design a novel LLM-based framework, AddrLLM, integrating multi-instruction supervised fine-tuning, bias-free objective alignment and address-centric retrieval augmented generation modules, to solve challenges associated with adopting LLM to address rewriting.\n\n By offline experiments, AddrLLM rectifies 43.9% abnormal addresses, and outperforms SoTA methods by 24.2%. AddrLLM has been deployed at JD Logistics in Zhejiang province for over four months, and effectively reduced over 40% parcel re-routing caused by abnormal addresses among around 2 million daily parcels."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Method",
+            "text": "Address rewriting aims to refine user-input addresses into a standardized format that aligns with the user’s original intent. We introduce a comprehensive framework for LLM-based address rewriting, AddrLLM, depicted in Figure 2  ###reference_###. AddrLLM is composed of three key components: Supervised Fine-tuning(SFT) module, Address-centric Retrieval Augmented Generation(RAG) module and Bias-free Objective Alignment module.\nInitially, we leverage JD’s sophisticated Location-Based Services(LBS) system to collect an extensive, high-quality dataset specifically for the SFT task associated with address rewriting.\nSubsequently, we design the objective alignment module to further calibrate the generation of rewrites to desired results. To prevent potential bias arising from reward model or manual annotation, we integrate the LBS system, which provides bias-free feedback that is directly derived from the model’s performance in rewriting task.\nFinally, to enhance the rewriting process, we develop a customized RAG module designed to enrich the LLM with contextual information via targeted retrieval of relevant addresses.\n###figure_2### ###table_1###"
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Multi-instruction Supervised Fine-tuning",
+            "text": "Because the semantics of address significantly diverges from the pre-training corpus of LLMs, directly employing these models for address processing may result in inaccuracies. To solve this challenge, we adopted a strategy that involves aggregating a range of tasks related to address to fine-tune LLMs, thereby improving their proficiency in understanding standard Chinese addresses. Here we describe the tasks and datasets for SFT. The prompt design for these tasks are detailed in Appendix C  ###reference_###.\nAddress Parsing: Address parsing task involves the process of breaking down an address into its constituent components. The structure of a Chinese address is detailed in Appendix A  ###reference_###. Our address parsing dataset comprises 20 million ¡address, address components¿ pairs obtained from JD’s LBS system. Fine-tuning LLMs on the address parsing task is likely to help these models understand the structure of standard addresses, enabling them to generate addresses that conform to the standard hierarchy.\nAddress Entity Prediction(AEP): Address Entity Prediction is to infer absent administrative region in address.\nIn logistics system, user-provided addresses frequently lack administrative regions, posing significant challenges to package dispatching.\nThus, address entity prediction or filling is an important ability of address rewriting model.\nFor the AEP task, we collect 20 million addresses from historical delivery orders in JD, and randomly delete administrative regions. Then the address rewriting model needs to predict the missing address entity.\nAddress Rewriting: Our address rewriting dataset is generated from two sources.\nThe primary source is the JD LBS system.\nWhen a user inputs an address, the LBS system may do some basic rewriting, such as misspelling correction. We collect user-input addresses and rewritten ones and obtain 15 million samples from LBS system.\nThe second source is address recommendation system integrated on JD e-commerce platform.\nWhen a user places an order with delivery address on JD e-commerce platform, the system recommends some related addresses from our standard address database. If user chooses to replace original address with a recommended address, we keep a record. However, this data can be noisy because the original address provided by user may only contain some keywords. Thus, we filter records by feeding original addresses into JD LBS system, and if geocoding succeeds(geocoding doesn’t return error although returned coordinates may be incorrect), we can view original address as a complete address and put corresponding record into our address rewriting dataset. Following this process, 5 million samples are collected by the second source. In total, our address rewriting dataset contains 20 million samples. This dataset includes 77.8% samples that do not involve any rewriting, i.e. original address and rewritten address are the same.\nFinally, address parsing, address entity prediction and address rewriting datasets are mixed together to form the SFT dataset .\nMulti-instruction Supervised Fine-tuning (SFT): The process of generating text using large language model can be viewed as auto-regressive sampling. In auto-regressive language generation, each word is predicted one at a time, and each prediction conditions on the prompt and previously generated words. Given model input (prompt) x and standard output y, the training objective is to find the model parameters  that maximizes the conditional probability . The training objective can be formulated as:\nwhere  is the SFT dataset,  is our large language model and  is its parameters."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. Bias-free Objective Alignment",
+            "text": "Through prior multi-instruction SFT, AddrLLM has developed understanding of standard Chinese addresses.\nBecause address rewriting SFT dataset is generated based on JD LBS system, i.e. these abnormal addresses can be identified and rectified by current system, it indicates that these abnormal addresses have different distribution from those cannot be rectified by LBS system.\nAs a result, AddrLLM’s current skill set does not extend to effectively rewriting addresses that fall outside the correction capabilities of the JD LBS system. Moreover, the address groundtruth of unsuccessful delivery events is unknown to us. Therefore, to further enhance address rewriting capability of AddrLLM, particularly for those challenging addresses beyond the reach of the JD LBS system, reinforcement learning based objective alignment is necessary.\nIn previous works, frameworks for aligning the objectives of LLM typically rely on either manual annotations or trainable reward model (Lai et al., 2023  ###reference_b29###; Yang et al., 2024  ###reference_b57###; Wang et al., 2024  ###reference_b55###) to guide LLM’s training. However, these methods have some limitations that hinder their application in industrial settings. Firstly, manual annotations are not only biased, but also expensive to extend to large scale data. Additionally, the performance of LLM is highly tied to the effectiveness of reward model training, which produces scores that are not easily interpretable.\nTo overcome these limitations, we introduce a novel approach that utilizes JD LBS system for providing feedback. Our approach provides an unbiased and fast reward calculation that is directly tied to LLM’s performance on address rewriting task. More importantly, the reward calculation is interpretable, which is vital for robust applications and further improvements in the industry. The reward  is comprised of three scores: semantics score, reverse geocoding score and geocoding score.\nFirstly, the rewritten address should not be too far from the original address in semantics. For example, if user inputs ”Outlets Store (Eastern door)”, the model should not simply rewrite it to ”Outlets Store”, even if the geocoding results of two addresses are close spatially. To prevent rewriting from deviating too far from user’s intent, we design semantics score :\nwhere  is original address,  is rewritten address,  is the function of cosine similarity, formulated as ,  is semantics embedding model. At experiments, we choose pre-trained model BERT as .\nSecondly, the rewritten address should be semantically close to the address obtained by reverse-geocoding on delivery coordinates. The result of reverse-geocoding may not be exact, for example, the room number or building number may be incorrect. However, the rewritten address should be semantically close to that address to some extent, for example, they are in the same community or road. To directly measure the rewritten address, we design reverse geocoding score , formulated as:\nwhere  is rewritten address,  is coordinates of successful delivery,  is reverse-geocoding service,  is semantics embedding model.\nThirdly, we choose geocoding task to evaluate the rewriting result. Intuitively, the geocoding result of rewritten address should be close to the coordinates of successful delivery. Thus, we design geocoding score , formulated as:\nwhere  is Euclidean distance function,  is JD geocoding system that maps from address to coordinates. We normalize geocoding score to [0,1] by weights  and . In experiments, we set  as 100 meters and  as 1000 meters. When the rewritten address cannot be recognized by JD geocoding service as an address (geocoding failure), the geocoding score is 0.\nFinally, three scores are added together with weights ,,:\nIn experiments, , and  are set as 0.2,0.2 and 0.6 respectively.\nRL Task Formulation:\nAt each time step , large language model  generate next token as action , based on current state , which includes already generated tokens. Then the model obtains an immediate reward  by a rewarding function .\nThe detailed Markov Decision Process(MDP) formulation is in Appendix D  ###reference_###.\nTraining:\nWe adopt Proximal Policy Optimization(PPO) (Schulman et al., 2017  ###reference_b48###) to optimize the large language model.\nThe PPO algorithm can be formulated as:\nwhere  is parameters of fixed policy,  is parameters of updated policy, the clip function  limits the ratio  to the range.  is advantage function, which is formulated based on the estimation of value network . The value network  is initialized from the policy network . The formulation follows Generalized Advantage Estimation(GAE) (Schulman et al., 2015  ###reference_b47###):\nwhere  is the bias-variance trade-off parameter.\nTo prevent the model from deviating too far form the initialization, we add a KL-divergence regularization to reward (Ramamurthy et al., 2022  ###reference_b43###):\nThe final loss function is composed of policy loss and value loss:\nwhere  is sampling set,  is step numbers.\nFor the objective alignment, we utilize 4 million ¡address, location¿ samples, where address is the user-input address and location is the delivery coordinates reported by courier. The groundtruth address is unknown to us. The objective alignment module guides LLM to learn how to rewrite these user-input addresses to standard ones."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "2.3. Address-centric RAG",
+            "text": "Large Language Models (LLMs) often experience hallucination, particularly when generating content in domains unfamiliar to them, as highlighted in the studies by (Yao et al., 2023  ###reference_b58###; Bang et al., 2023  ###reference_b5###; Gao et al., 2023  ###reference_b15###). Given that LLMs are trained on datasets encompassing a broad range of scenarios, their expertise in specific tasks such as Chinese address rewriting is limited. Consequently, this make them prone to generating hallucinated content when tasked with rewriting Chinese addresses. Meanwhile, LLMs also suffer from misalignment (Lewis et al., 2020b  ###reference_b32###; Luu et al., 2021  ###reference_b39###), which is also significant in address system since address database keeps updating. To solve these challenges, we develop an Address-centric Retrieval-Augmented Generation(RAG) module, which decouples reasoning ability and address knowledge storage of LLM, and maintains knowledge in external database.\nIn this section, we introduce the popular ”retrieve-then-read” RAG pipeline and adapt it to our address rewriting scenario. Firstly, the retriever identifies and extracts a set of relevant addresses from the database. Subsequently, the generator, i.e. a fine-tuned LLM, bases its generated output on the addresses retrieved. We describe the retriever in more detail below.\nRetriever: The retriever’s function is to identify and prioritize all addresses relevant to the input. Formally, the retriever’s role is encapsulated by the function , which maps a query  and a database  to a subset , such that , where  comprises the relevant addresses from  corresponding to the input , ordered by decreasing relevance. In our scenario,  is an address we want to modify,  is a set of addresses relevant to . The foundation model of retriever is an encoder model , which maps an address to a representation. Then a similarity score is computed between query address  and each sample in :\nwhere  is the similarity function, such as cosine similarity. Finally, samples with highest similarity score, i.e. , are returned by retriever.\nFor the sake of efficiency and scalability, retriever usually encode textual information into embedding space, where the retriever performs search (Gao et al., 2023  ###reference_b15###; Huang and Huang, 2024  ###reference_b22###). In previous RAG frameworks which mainly target at question-answering task, relevance is defined on semantics of paragraphs and sentences. For our address scenario, however, semantics relevance could introduce misleading information. Our objective necessitates a shift in the relevance criterion towards geographical proximity, ensuring that the retrieved addresses are within a close spatial range to the query address.\nSpatial Encoding: Previous research has explored the spatial encoding of addresses (Huang et al., 2022  ###reference_b21###; Wu et al., 2023  ###reference_b56###). However, these techniques prioritize other NLP tasks like Masked Language Modeling and Hierarchical Text Classification, which generalize the pre-trained model(PTM) at the expense of its capacity for spatial encoding. Thus, fine-tuning the PTM is necessary.\nIn our retrieval framework, we employ the widely adopted BERT encoder architecture (Devlin et al., 2019  ###reference_b10###) as foundation model . The initialization of our retriever leverages parameters from the text encoder of G2PTL (Wu et al., 2023  ###reference_b56###). Subsequently we fine-tune BERT on geocoding task. To achieve this, we append several fully connected(FC) layers to existing BERT structure, which are designed to transform the embedding to geographic coordinates, namely longitude and latitude. Our geocoding dataset comprises 200 million ¡address, coordinates¿ pairs. Given that BERT comes pre-trained while the added FC layers are randomly initialized, we adopt a two-phase training strategy. In the first epoch of training, we freeze BERT parameters and concentrate on training FC layers. For subsequent epochs, we train the whole neural network, including BERT and FC layers. When retrieving addresses, the representation produced by BERT, a 768-element vector, is utilized as the spatial embedding."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Experiments",
+            "text": "In this section, we conduct experiments to answer the following research questions:\n\n RQ1: Does AddrLLM outperform other SoTA methods in offline experiments?\n\n RQ2: Whether and how often does AddrLLM rewrite a standard address to incorrect one?\n\n RQ3: How the components in AddrLLM contribute to the performance?\n\n RQ4: How long is the duration required for SFT and objective alignment of LLM, and the responsiveness of our framework?\n\n RQ5: Does the retriever in RAG module perform well?\n\n RQ6: What improvements has the deployment of AddrLLM brought to JD’s LBS system?"
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. Testing Datasets and Evaluation Metrics",
+            "text": "In this section, we present the downstream applications that served as benchmarks for assessing our model, along with the associated metrics. The prompts employed for the LLMs across these applications are detailed in Appendix C  ###reference_###. An overview of the datasets for the different tasks is provided in Table 1  ###reference_###. While the training datasets have been extensively described in Section 2  ###reference_###, in this part, we focus exclusively on the testing datasets. To test our model, we build three extensive datasets, each corresponding to one of the three applications.\n Address Entity Prediction: Request the model to generate addresses with all necessary elements for those lacking administrative regions.\n Trigger Prediction: This metric evaluates the ability of the model to discern which input addresses are missing administrative regions and require completion. If the model attempts to complete the address (e.g. add some words), we identify it as successful trigger prediction, regardless of whether the completion is correct.\n Accuracy: Whether the model generates correct address. This metric is calculated as the ratio of accurately rewritten addresses to the total number of addresses missing regions.\n Direct: Directly evaluate the rewritten address.\n Hit Rate: We derived the groundtruth for levels 1 to 4 (Appendix A  ###reference_###) by reverse geocoding the delivery coordinates, complementing them with level 5 and 6 from the input addresses. After tokenizing both the rewritten addresses and groundtruth addresses, we then assessed the accuracy by calculating the percentage of address components predicted by the model that correspond with the groundtruth components.\n Geocoding: Geocoding is a popular GIS service that maps textual address to geospatial coordinates. In JD’s LBS system, parcel dispatching relies heavily on the geocoding service. Here we rewrite the input address by model before feeding it to JD’s geocoding service of LBS system.\n Acc@300m: The percentage of coordinates that locates within 300-meter radius of the groundtruth coordinates, with the groundtruth being the delivery coordinates as reported by couriers.\n Acc@500m: A metric akin to Acc@300m, except that the 300-meter radius is substituted with a 500-meter radius.\n Acc@Station: This metric calculates the percentage of coordinates that locates within the responsible area of groundtruth delivery station.\nIn logistics, if an address is correctly located within the area of corresponding station, we can view it as a successful geocoding process, because subsequently couriers in station do not relay on precise coordinates but textual addresses to perform last-mile delivery (Boysen et al., 2021  ###reference_b6###).\n Robustness: Our geocoding testing dataset contains 90% addresses that can be correctly identified by JD’s LBS system. In industrial scenario, an important metric is that the model should not rewrite a correct address to incorrect address. Thus, we design the metric Robustness, which is calculated as the percentage of originally correct addresses remaining correct after rewriting.\n Correction: This metric measures the percentage of abnormal addresses that can be rectified by mode.\nThe datasets used for direct evaluation and geocoding contain an identical collection of addresses. Within this set, JD’s LBS system accurately dispatches 90% of the addresses to delivery station, while the remaining 10% are subject to re-routing. Addresses within testing datasets do not overlap with those in training datasets."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. Implementation Details",
+            "text": "We choose AdamW (Loshchilov and Hutter, 2019  ###reference_b38###) optimizer for LLM SFT and objective alignment. During SFT stage, LLM is trained for 1 epoch with learning rate 1e-5. During objective alignment stage, LLM is trained for 4 epochs with learning rate 1e-6. During retriever fine-tuning stage, BERT is trained for 4 epochs with learning rate initialized to 5e-5 and gradually decreased during the process of training, where Adam (Kingma and Ba, 2015  ###reference_b27###) is the optimizer. We compare Qwen-7B (Bai et al., 2023  ###reference_b3###) and Baichuan-7B (Baichuan Inc., [n. d.]  ###reference_b4###) as base LLM because of their outstanding performance in Chinese language related tasks. At retrieval stage, retriever select top-10 most relevant addresses from database, for which we use the open source vector database Vearch (Li et al., 2019  ###reference_b35###). All of the offline experiments are conducted on a cloud-based computational cluster including 10 Nvidia H800 GPUs, 160 CPU cores of Intel Xeon 8468V."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "3.3. Compared Methods",
+            "text": "BART (Lewis et al., 2020a  ###reference_b31###): A widely used transformer-based encoder-decoder Pre-Trained Model(PTM), which achieve remarkable gains in NLP tasks. We fine-tune it on our address rewriting dataset to enhance its ability in rewriting addresses.\n\n BERT (Devlin et al., 2019  ###reference_b10###): A popular transformer-based encoder PTM. We append Transformer decoder and fine-tune it on address rewriting dataset.\n\n G2PTL (Wu et al., 2023  ###reference_b56###): The latest PTM pre-trained on logistics data and tasks. The built-in Address Entity Prediction module in G2PTL needs missing words marked as ””, which cannot be directly applied on our address rewriting scenario. Thus, we utilize the text encoder of G2PTL and append transformer decoder to return rewritten address. We fine-tune it on address rewriting dataset.\n\n QWen-7B (Bai et al., 2023  ###reference_b3###): LLM baseline. Prompt Qwen-7B to rewrite address.\n\n Baichuan-7B (Baichuan Inc., [n. d.]  ###reference_b4###): LLM baseline. Prompt Baichuan-7B to rewrite address.\n\n SoP: Address geocoding service within JD’s LBS system.\n\n AddrLLM-Qwen: Utilize QWen-7B as the base LLM instead of Baichuan-7B.\n\n AddrLLM w/o OA: Remove the objective alignment module from AddrLLM.\n\n AddrLLM w/o SFT: Remove the SFT module from AddrLLM.\n\n AddrLLM w/o RAG: Remove the RAG module from AddrLLM.\n\n AddrLLM-RAG: Remove SFT and objective alignment modules from AddrLLM."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "3.4. Offline Experiment Result",
+            "text": "Our experimental results on direct evaluation, address entity prediction and geocoding tasks are shown in Table 2  ###reference_###.\nBy analyzing the results, we have the following findings:"
+        },
+        {
+            "section_id": "3.4.1",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.1. Overall Performance (RQ1)",
+            "text": "Upon evaluating the accuracy of AEP, the hit rate and geocoding accuracy, it becomes evident that our model, AddrLLM, outperforms all of baselines on our testing dataset, which consists of 90% standard and 10% abnormal addresses. The SoTA baseline G2PTL achieves second best average performance.\nPose the application of AddrLLM for address rewriting, compared with the second best model G2PTL, we observed significant improvements across several metrics: trigger prediction of AEP increases by 7%, the accuracy of AEP increases by 10.8%, the hit rate increases by 15.4%, the geocoding accuracy at station level increases by 7.1%.\nThis enhancements underscore the efficacy of our LLM-based address rewriting framework in detecting and correcting address inaccuracies. Notably, in the context of geocoding, a critical factor for successful parcel delivery in the logistics industry, compared with SoP method, AddrLLM reduces station-level inaccuracies by a substantial 43%."
+        },
+        {
+            "section_id": "3.4.2",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.2. Robustness (RQ2)",
+            "text": "Since in the real-world scenario, percentage of incorrect addresses is greatly lower than that of our testing dataset(10%), it is important to test whether model rewrites a standard address to incorrect one. Thus, we design robustness metric on geocoding task. Robustness measures the percentage of standard addresses remaining correct after rewriting. From the table, AddrLLM achieves 99.9% robustness, which significantly outperforms other baselines. This suggests that AddrLLM is effective at recognizing correct addresses and avoids modifying them into incorrect ones."
+        },
+        {
+            "section_id": "3.4.3",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.3. Ablation Study (RQ3)",
+            "text": "To understand the contribution of each component to AddrLLM’s performance and to inform future enhancements and deployment strategies, we conduct an ablation study and meticulously analyze the experimental results. Our analysis yields the following insights:\nThe original Baichuan and QWen models exhibit suboptimal performance in address rewriting tasks, falling short of the SoTA baseline established by G2PTL, by an average of 7.3% and 8.7% respectively. This indicates that generalized LLMs have limited knowledge about standard addresses. In contrast, compared with Baichuan and QWen, AddrLLM and AddrLLM-QWen obtain improvements by 19.5% and 19%, respectively. This indicates that the integration of our novel RAG, SFT and objective alignment modules significantly enhance LLM’s capacity for address rewriting.\nIn the absence of objective alignment(OA) component, AddrLLM attains the highest performance relative to other ablated models except AddrLLM-QWen. Even when OA is removed, AddrLLM still outshines the SoTA baselines, albeit it falls behind the SoP in geocoding task. The SFT process relies on groundtruth data generated by JD’s LBS system(SoP). Therefore, without the OA module, it is challenging for AddrLLM to surpass the SoP. The OA module, however, introduces samples where SoP lacks the knowledge for the groundtruth addresses, providing a unique training opportunity for AddrLLM to refine its performance and ultimately exceed the SoP.\nExcluding the Supervised Fine-Tuning (SFT) module leads to a marked reduction in AddrLLM’s effectiveness, particularly affecting the robustness of geocoding task. This deterioration is due to the prevalence of non-rewriting samples within the address parsing, rewriting and entity prediction datasets of SFT stage. These non-rewriting samples are instrumental in enhancing the model’s proficiency in recognizing correct addresses and determining when not to perform rewrites.\nWhen the RAG component is removed, there is a noticeable downturn in AddrLLM’s effectiveness, indicating the integral role of RAG in the model’s overall functionality.\nObserving AddrLLM-RAG, where we remove SFT and OA modules, our model achieves the lowest performance relative to other ablated models. This is because the original Baichuan model lacks understanding of standard addresses. The average performance is only 2.6% higher than that of Baichuan-7B. This indicates that without fine-tuning the base model, AddrLLM is hard to utilize the relevant addresses retrieved by RAG module.\nIn conclusion, the synergy of SFT, OA, and RAG is essential for optimizing AddrLLM in the specialized task of rewriting addresses."
+        },
+        {
+            "section_id": "3.4.4",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.4. Complexity Analysis (RQ4)",
+            "text": "In Table 3  ###reference_###, we present a consolidated overview of the cumulative duration, measured in hours, required for Supervised Fine-Tuning (SFT), objective alignment, and evaluation phases. Notably, the objective alignment stage operates at an average rate of 13 samples per second. This relatively slow speed is attributed primarily to the reward calculation being executed on the CPU, whereas the training of the LLM occurs on the GPU. Consequently, there is an increased frequency of data transfers between the CPU and GPU compared to typical neural network training procedures. Additionally, this transfer and training process is inherently difficult to parallelize, further contributing to the reduced processing speed.\n###table_2###"
+        },
+        {
+            "section_id": "3.4.5",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.5. Spatial Encoding in RAG (RQ5)",
+            "text": "The spatial encoding feature within the RAG module guarantees that the addresses retrieved are spatially close and subsequently influences the information supplied to the LLM.\nIn this section, we assess the quality of spatial embeddings generated by our retriever in comparison to G2PTL, the most recent state-of-the-art Pre-Trained Model(PTM) for logistics addresses.\nFirstly, we select 12 delivery stations across Beijing and utilize the belonged addresses to evaluate model’s proficiency in distinguishing between them. We employ t-SNE to reduce dimension and visualize the spatial embedding.\nStation-level classification is at a finer granularity than that of district-level, as a single district may contain dozens of delivery stations.\nWhile G2PTL (Wu et al., 2023  ###reference_b56###) is reported to have excellent performance in district-level categorization, our observations from Figure 3  ###reference_### indicate that its capabilities at the station-level do not meet surrounding addresses retrieval in RAG module.\nConversely, our retriever, which has been fine-tuned with a dataset comprising 200 million samples from nationwide geocoding database, demonstrates superior performance in classifying addresses at the station level.\nSubsequently, we evaluate the correlation between spatial embedding distance and geographical distance. We collect 50,000 address pairs from Beijing and chart the embedding distance and corresponding geographical distance. A linear regression analysis is then applied to the charted data. We further quantify the correlation by Mean Squared Error(MSE) and coefficient of determination(). The result is depicted on Figure 4  ###reference_###. The findings indicate that there is a linear correlation between the spatial embedding distances produced by our retriever and the actual geographical distances, demonstrating that our retriever effectively encodes addresses in a way that preserves their real-world spatial relationships.\n###figure_3### ###figure_4### ###figure_5### ###figure_6###"
+        },
+        {
+            "section_id": "3.5",
+            "parent_section_id": "3",
+            "section_name": "3.5. Online Deployment (RQ6)",
+            "text": "AddrLLM is incorporated to JD’s current LBS system and deployed in Zhejiang province, China. Specifically, all packages sending from Zhejiang will be processed by the new system. Because the huge computing resources needed by Large Language Models, in the deployed system, AddrLLM is called to rewrite addresses only when abnormal addresses are detected (Hong et al., 2022b  ###reference_b19###). Considering daily rewriting volume in Zhejiang province, AddrLLM is deployed on a computational cluster with 4 Intel Xeon 8468V CPUs, 4 NVIDIA RTX 4090D GPUs and 256 GB RAM.\nWe present monitoring data over the course of 60 days encompassing the ”618”, a sales event comparable to Black Friday. Daily rewriting volume and accuracy (percentage of abnormal addresses that can be corrected by AddrLLM) is depicted in Figure 5  ###reference_###.\nOn average, there are 754 instances of address rewriting each day. Our specialized address rewriting model, AddrLLM, has effectively corrected over 40% of these erroneous addresses, ensuring the proper delivery of corresponding parcels. Moreover, the accuracy curve reveals that the performance of AddrLLM remains stable when applied to real-world data streams.\nResults from Yulin city, Shaanxi Province and Yangjiang city, Guangdong Province are shown in Appendix E  ###reference_###."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Discussion",
+            "text": "Lessons Learned:\nWe summarize key lessons learned from work:\n\n Large Language Model shows powerful ability of reasoning, but still needs fine-tuning and objective alignment to meet the requirements of specific domain and task.\n\n Retrieval-Augmented Generation(RAG) boosts LLM’s performance in our address rewriting scenario.\n\n After deployment of LLM, RAG decreases the workload of updating knowledge, especially for a rapidly updating geocoding database.\nLimitations:\n\n For the offline experiment, because of vast amount of training data required by fine-tuning LLM, it’s impractical to obtain a comprehensive analysis of all the incorrect address. For example, in Table 5  ###reference_###, what are percentages of these errors in real-world address query.\n\n Because of the black-box essential of LLM, we adopt a relatively conservative way to deploy our model. Instead of directly incorporating our model into core of JD’s LBS system, which is the most critical system in a logistics company, we initially utilize it to rectify erroneous addresses after abnormal addresses detected. Though it is a good way to examine model’s ability and robustness on real-world scenario, AddrLLM’s capabilities is not fully utilized.\nFuture Work:\n\n An autonomous method to analyze different types of errors in daily addresses.\n\n After obtaining comprehensive analysis of erroneous addresses, train and test LLM’s rewriting ability on individual type of error.\n\n Further examine and enhance LLM’s robustness, decrease its inference latency and incorporate it into the core of JD’s LBS system."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "5.1. Address Processing",
+            "text": "Address Processing is a critical task in the domain of geospatial analysis, intersecting with Natural Language Processing, information retrieval and Machine Learning. There have been significant researches advancing the field of address-related tasks.  (Roy et al., 2023  ###reference_b46###) formulated address standardization as a multi-task classification problem and developed a seq-to-seq based low-latency address rewriting framework.  (Hong et al., 2022a  ###reference_b18###) infers geographic coordinates from textual addresses using data from e-commerce logistics.  (Hong et al., 2022b  ###reference_b19###) develops a framework for quickly detecting abnormal addresses in e-commerce by using a contrastive address augmentation approach and a lightweight attention model.  (Li et al., 2023  ###reference_b33###) introduces GeoGLUE, a benchmark for evaluating geographic natural language understanding.  (Kakkar and Babu, 2018b  ###reference_b26###) develops an autonomous method to detect address alias based on logistics data.\nRecently, due to the impressive success of Pre-Training Models(PTM), several works (Wu et al., 2023  ###reference_b56###; Huang et al., 2022  ###reference_b21###; Ding et al., 2023  ###reference_b11###) developed PTMs for address related tasks, based on data from logistics and map areas. However, few work has explored large language model’s ability in dealing with address-related tasks."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "5.2. Query Rewriting",
+            "text": "Address rewriting can be considered as a specialized form of query rewriting within the context of Geographic Information Systems(GIS). Address rewriting aims to bridge the gap between user-entered addresses and the data indexed within a GIS. Extensive researches on query rewriting have arisen, whose techniques are sometimes applicable to address rewriting. Previous works mainly view query rewriting as a machine translation problem. These works can be divided into: Statistical Machine Translation (SMT)-based methods and Neural Machine Translation (NMT)-based methods. SMT-based methods (Gao et al., 2010  ###reference_b12###, 2012  ###reference_b14###; Gao and Nie, 2012  ###reference_b13###; Riezler et al., 2008  ###reference_b45###; Riezler and Liu, 2010  ###reference_b44###) use statistical models to generate translations from original query to rewritten query. Around the mid-2010s, after deep neural network showed its power in feature learning and generalization (LeCun et al., 2015  ###reference_b30###), NMT-based methods (Cho et al., 2014  ###reference_b9###; Liu et al., 2021  ###reference_b37###; Roy et al., 2023  ###reference_b46###) earned more attention. These methods adopt encoder-decoder architecture, where encoder maps original query into hidden representation, and decoder maps representation to rewritten query.\nRecently, large language models have demonstrated remarkable capabilities in understanding and generating human-like text (Brown et al., 2020  ###reference_b7###). They are adopted in query rewriting tasks to enhance search relevance and user experience (Peng et al., 2024  ###reference_b41###; Shu et al., 2024b  ###reference_b50###; Zhu et al., 2024b  ###reference_b63###). However, these works target at rewriting e-commerce product query and user question, which are different from address in both format and semantics.\nThere are several works dealing with address rewriting problem (Roy et al., 2023  ###reference_b46###; Liu et al., 2021  ###reference_b37###). Compared with our LLM-based methods, these methods have some drawbacks: (1) Substitution and spell correction can only handle a portion of erroneous addresses; (2) Limited knowledge incorporated in the model; (3) When new addresses come, model fine-tuning or re-training is needed."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "5.3. Retrieval Augmented Generation",
+            "text": "Large Language Models exhibits impressive proficiency but grapple with issues like generating inaccurate information and outdated knowledge. Retrieval Augmented Generation(RAG) (Lewis et al., 2020b  ###reference_b32###; Huang and Huang, 2024  ###reference_b22###; Gao et al., 2023  ###reference_b15###) presents a promising strategy. This method involves retrieving information from external database prior to generating responses, then utilizing this information as context during the generation process. Subsequent research has explored various modifications to RAG, such as the REALM model (Guu et al., 2020  ###reference_b16###) further refined the relevance of retrieved information through an end-to-end trainable retrieval component. Atlas (Izacard et al., 2023  ###reference_b23###) shows retrieval enhancement can compensate for the shortfall in parameter size, by jointly training the retriever and the reader.\nNot only does RAG help in improving the factual accuracy of answers, but it also allows LLM to generate texts related to a specific domain, such as Medicine (Kresevic et al., 2024  ###reference_b28###), Biomimicry (Toukmaji and Tee, 2024  ###reference_b54###) and Electrocardiography (Yu et al., 2023  ###reference_b60###), Linguistics (Hu et al., 2023  ###reference_b20###), Music (Jonason et al., 2023  ###reference_b24###). However, previous studies mainly focus on Question-answering task and retrieve information formatted as natural language paragraphs. Whether RAG is beneficial to address rewriting task and how to retrieve useful information from address database are seldom explored."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "6. Conclusion",
+            "text": "In this paper, we explore address rewriting utilizing retrieval augmented large language model. We design AddrLLM, an RAG-based LLM fine-tuned on several related downstream tasks and objectively aligned with package delivery task.\nIn the AddrLLM framework, we introduce two pioneering components, namely the RAG for address and Bias-free Objective Alignment, which are seamlessly integrated into the LLM architecture. We subsequently conduct a comprehensive array of empirical investigations on offline real-world dataset and online deployment. Our empirical findings demonstrate that AddrLLM surpasses the performance of existing methods in both rewriting and downstream applications.\nOn offline experiments, AddrLLM outperforms other baselines and alleviate package re-routing by 43%.\nDuring the online deployment phase, AddrLLM operates with stability and effectively corrects over 40% of the abnormal addresses."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Chinese Address Hierarchy",
+            "text": "The hierarchy of standard Chinese address is detailed in Table 4  ###reference_###.\n###table_3###"
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Analysis of erroneous Chinese Addresses",
+            "text": "We perform manual observation of 10,000 erroneous Chinese addresses, and describe types of error in Table 5  ###reference_###\n###table_4###"
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Prompt",
+            "text": "We demonstrate the prompt for SFT, objective alignment, model testing and online deployment in Table 6  ###reference_### and Table 7  ###reference_###.\n###table_5###"
+        },
+        {
+            "section_id": "Appendix 4",
+            "parent_section_id": null,
+            "section_name": "Appendix D RL Formulation",
+            "text": "In the context of reinforcement learning(RL), the objective alignment of LLM is formulated as a Markov Decision Process(MDP) with the following components .\n\n State space : The state space  is limited by the vocabulary set  and maximum sequence length :\nAction space :\nThe action space  equals to the vocabulary set V.\n\n Reward  and Reward function :\nModel obtains an immediate reward  at time  by a rewarding function . At each time step , policy model  generate next token as action , based on current state .\n\n Policy model  and discount factor :\nAt time , the model chooses an action following a policy :. The initial policy model  is the large language model. At each time step , the model generates the next token, based on current state , i.e. already generated tokens. After finishing generation, a reward is calculated by evaluating the output of model."
+        },
+        {
+            "section_id": "Appendix 5",
+            "parent_section_id": null,
+            "section_name": "Appendix E Deployment Result",
+            "text": "Results from Yulin city, Shaanxi Province and Yangjiang city, Guangdong Province are shown in Figure 6  ###reference_### and Figure 7  ###reference_###, respectively.\n###figure_7### ###figure_8###"
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S2.T1.2.1.1\" style=\"font-size:90%;\">Table 1</span>. </span><span class=\"ltx_text\" id=\"S2.T1.3.2\" style=\"font-size:90%;\">Details of datasets</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S2.T1.4\">\n<tr class=\"ltx_tr\" id=\"S2.T1.4.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.1.1\">Usage</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.1.2\">Size</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.4.1.3\">Task</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.2.1\">Retriever Fine-tuning</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.2.2\">200M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.4.2.3\">Geocoding</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.3.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S2.T1.4.3.1.1\">LLM Fine-tuning</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.3.2\">20M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.4.3.3\">Address Parsing</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S2.T1.4.4.1\">20M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.4.4.2\">Address Entity Prediction</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S2.T1.4.5.1\">20M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.4.5.2\">Address Rewriting</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.6.1\">LLM Objective Alignment</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.6.2\">4M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.4.6.3\">Package Delivery</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S2.T1.4.7.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S2.T1.4.7.1.1\">Model Testing</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.4.7.2\">0.5M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.4.7.3\">Address Entity Prediction</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S2.T1.4.8.1\">0.5M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.4.8.2\">Address Rewriting</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.4.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S2.T1.4.9.1\">0.5M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S2.T1.4.9.2\">Geocoding</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 1. Details of datasets"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T2.10.1.1\" style=\"font-size:90%;\">Table 2</span>. </span><span class=\"ltx_text\" id=\"S3.T2.11.2\" style=\"font-size:90%;\">Offline Experiment Result</span></figcaption>\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S3.T2.8\">\n<tr class=\"ltx_tr\" id=\"S3.T2.8.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.9.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S3.T2.8.9.1.1\">Method</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"2\" id=\"S3.T2.8.9.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.9.2.1\">AEP</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.9.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.9.3.1\">Direct</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"5\" id=\"S3.T2.8.9.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.9.4.1\">Geocoding</span></td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"S3.T2.8.9.5\" rowspan=\"2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.9.5.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.9.5.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.9.5.1.1.1\">Average</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.1.1.1\">\n<span class=\"ltx_text\" id=\"S3.T2.1.1.1.1\"></span> <span class=\"ltx_text\" id=\"S3.T2.1.1.1.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S3.T2.1.1.1.2.1\">\n<span class=\"ltx_tr\" id=\"S3.T2.1.1.1.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.1.1.1.2.1.1.1\">Trigger</span></span>\n<span class=\"ltx_tr\" id=\"S3.T2.1.1.1.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.1.1.1.2.1.2.1\">Prediction</span></span>\n</span></span> <span class=\"ltx_text\" id=\"S3.T2.1.1.1.3\"></span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.2.2.2\">Acc\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.3.3.3\">Hit Rate\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.4.4.4\">\n<span class=\"ltx_text\" id=\"S3.T2.4.4.4.1\"></span> <span class=\"ltx_text\" id=\"S3.T2.4.4.4.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S3.T2.4.4.4.2.1\">\n<span class=\"ltx_tr\" id=\"S3.T2.4.4.4.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.4.4.4.2.1.1.1\">Acc@</span></span>\n<span class=\"ltx_tr\" id=\"S3.T2.4.4.4.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.4.4.4.2.1.2.1\">300m</span></span>\n</span></span> <span class=\"ltx_text\" id=\"S3.T2.4.4.4.3\"></span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.5.5.5\">\n<span class=\"ltx_text\" id=\"S3.T2.5.5.5.1\"></span> <span class=\"ltx_text\" id=\"S3.T2.5.5.5.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S3.T2.5.5.5.2.1\">\n<span class=\"ltx_tr\" id=\"S3.T2.5.5.5.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.5.5.5.2.1.1.1\">Acc@</span></span>\n<span class=\"ltx_tr\" id=\"S3.T2.5.5.5.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.5.5.5.2.1.2.1\">500m</span></span>\n</span></span> <span class=\"ltx_text\" id=\"S3.T2.5.5.5.3\"></span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.6.6.6\">\n<span class=\"ltx_text\" id=\"S3.T2.6.6.6.1\"></span> <span class=\"ltx_text\" id=\"S3.T2.6.6.6.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S3.T2.6.6.6.2.1\">\n<span class=\"ltx_tr\" id=\"S3.T2.6.6.6.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.6.6.6.2.1.1.1\">Acc@</span></span>\n<span class=\"ltx_tr\" id=\"S3.T2.6.6.6.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T2.6.6.6.2.1.2.1\">Station</span></span>\n</span></span> <span class=\"ltx_text\" id=\"S3.T2.6.6.6.3\"></span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.7.7.7\">Robustness\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.8.8\">Correction\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S3.T2.8.10.1\">BART</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.10.2\">51.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.10.3\">46.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.10.4\">55.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.10.5\">59.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.10.6\">63.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.10.7\">62.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.10.8\">68.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.10.9\">1.8</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"S3.T2.8.10.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.10.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.10.10.1.1\">51.2</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.11.1\">BERT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.11.2\">57.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.11.3\">47.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.11.4\">56.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.11.5\">63.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.11.6\">69.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.11.7\">64.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.11.8\">71.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.11.9\">2.3</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.11.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.11.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.11.10.1.1\">54</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.12\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.12.1\">G2PTL</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.12.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.2.1\">84.8</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.12.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.3.1\">79.5</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.12.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.4.1\">74.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.12.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.5.1\">77.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.12.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.6.1\">79.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.12.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.7.1\">87.2</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.12.8\">94.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.12.9\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.9.1\">19.7</span></td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.12.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.12.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.12.10.1.1\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.12.10.1.1.1\">74.6</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.13\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.13.1\">QWen-7B</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.13.2\">70.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.13.3\">64.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.13.4\">68.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.13.5\">73.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.13.6\">76.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.13.7\">79.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.13.8\">86.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.13.9\">8.4</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.13.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.13.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.13.10.1.1\">65.9</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.14\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.14.1\">Baichuan-7B</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.14.2\">71.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.14.3\">65.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.14.4\">69.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.14.5\">75.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.14.6\">78.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.14.7\">79.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.14.8\">87.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.14.9\">10.2</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.14.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.14.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.14.10.1.1\">67.3</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.15\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.15.1\">SoP</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.15.2\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.15.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.15.4\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.15.5\">88.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.15.6\">89.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.15.7\">90.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.15.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.15.8.1\">100</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.15.9\">0</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.15.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.15.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.15.10.1.1\">-</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.16\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S3.T2.8.16.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.1.1\">AddrLLM(ours)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.16.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.2.1\">91.8</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.16.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.3.1\">90.3</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.16.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.4.1\">89.7</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.16.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.5.1\">91.6</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.16.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.6.1\">92.7</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.16.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.7.1\">94.3</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.8.16.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.8.16.8.1\">99.9</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.8.16.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.9.1\">43.9</span></td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"S3.T2.8.16.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.16.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.16.10.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.8.16.10.1.1.1\">86.8</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.17\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.17.1\">-AddrLLM-QWen</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.17.2\">89.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.17.3\">88.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.17.4\">86.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.17.5\">89.4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.17.6\">90.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.17.7\">93.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.17.8\">99.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.17.9\">41.4</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.17.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.17.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.17.10.1.1\">84.9</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.18\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.18.1\">-AddrLLM w/o OA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.18.2\">88.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.18.3\">84.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.18.4\">83.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.18.5\">85.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.18.6\">87.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.18.7\">88.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.18.8\">96.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.18.9\">21.8</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.18.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.18.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.18.10.1.1\">79.6</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.19\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.19.1\">-AddrLLM w/o SFT</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.19.2\">76.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.19.3\">71.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.19.4\">74.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.19.5\">78.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.19.6\">82.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.19.7\">84.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.19.8\">91.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.19.9\">24.6</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.19.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.19.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.19.10.1.1\">72.9</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.20\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S3.T2.8.20.1\">-AddrLLM w/o RAG</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.20.2\">85.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.20.3\">82.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.20.4\">79.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.20.5\">81.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.20.6\">83.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.20.7\">87.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.8.20.8\">93.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T2.8.20.9\">33.5</td>\n<td class=\"ltx_td ltx_align_justify\" id=\"S3.T2.8.20.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.20.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.20.10.1.1\">78.4</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.8.21\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S3.T2.8.21.1\">-AddrLLM-RAG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T2.8.21.2\">74.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T2.8.21.3\">69.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T2.8.21.4\">71.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T2.8.21.5\">77.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T2.8.21.6\">80.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T2.8.21.7\">81.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T2.8.21.8\">89.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T2.8.21.9\">14.9</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_b\" id=\"S3.T2.8.21.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S3.T2.8.21.10.1\">\n<span class=\"ltx_p\" id=\"S3.T2.8.21.10.1.1\">69.9</span>\n</span>\n</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 2. Offline Experiment Result"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T3.2.1.1\" style=\"font-size:90%;\">Table 3</span>. </span><span class=\"ltx_text\" id=\"S3.T3.3.2\" style=\"font-size:90%;\">Complexity Analysis</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S3.T3.4\">\n<tr class=\"ltx_tr\" id=\"S3.T3.4.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.1.1\">Stage</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.1.2\">Task</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.1.3\">\n<span class=\"ltx_text\" id=\"S3.T3.4.1.3.1\"></span> <span class=\"ltx_text\" id=\"S3.T3.4.1.3.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S3.T3.4.1.3.2.1\">\n<span class=\"ltx_tr\" id=\"S3.T3.4.1.3.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T3.4.1.3.2.1.1.1\">Average Speed</span></span>\n<span class=\"ltx_tr\" id=\"S3.T3.4.1.3.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T3.4.1.3.2.1.2.1\">(#sample/s)</span></span>\n</span></span><span class=\"ltx_text\" id=\"S3.T3.4.1.3.3\"></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.1.4\">\n<span class=\"ltx_text\" id=\"S3.T3.4.1.4.1\"></span> <span class=\"ltx_text\" id=\"S3.T3.4.1.4.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S3.T3.4.1.4.2.1\">\n<span class=\"ltx_tr\" id=\"S3.T3.4.1.4.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T3.4.1.4.2.1.1.1\">Total</span></span>\n<span class=\"ltx_tr\" id=\"S3.T3.4.1.4.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T3.4.1.4.2.1.2.1\">(hours)</span></span>\n</span></span><span class=\"ltx_text\" id=\"S3.T3.4.1.4.3\"></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.2.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S3.T3.4.2.1.1\">SFT</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.2.2\">Parsing</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.2.3\">51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.2.4\">109</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T3.4.3.1\">AEP</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T3.4.3.2\">79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.3.3\">71</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T3.4.4.1\">Rewriting</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T3.4.4.2\">72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.4.3\">77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.5.1\">\n<span class=\"ltx_text\" id=\"S3.T3.4.5.1.1\"></span> <span class=\"ltx_text\" id=\"S3.T3.4.5.1.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S3.T3.4.5.1.2.1\">\n<span class=\"ltx_tr\" id=\"S3.T3.4.5.1.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T3.4.5.1.2.1.1.1\">Objective</span></span>\n<span class=\"ltx_tr\" id=\"S3.T3.4.5.1.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S3.T3.4.5.1.2.1.2.1\">Alignment</span></span>\n</span></span><span class=\"ltx_text\" id=\"S3.T3.4.5.1.3\"></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.5.2\">Package Delivery</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.4.5.3\">13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.5.4\">344</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.4.6.1\">Test</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.4.6.2\">Geocoding</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.4.6.3\">350</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S3.T3.4.6.4\">0.4</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 3. Complexity Analysis"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A1.T4.2.1.1\" style=\"font-size:90%;\">Table 4</span>. </span><span class=\"ltx_text\" id=\"A1.T4.3.2\" style=\"font-size:90%;\">Chinese Address Hierarchy</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A1.T4.4\">\n<tr class=\"ltx_tr\" id=\"A1.T4.4.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T4.4.1.1\">Level</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T4.4.1.2\">Component</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A1.T4.4.2.1\">1</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T4.4.2.2\">Province and Autonomous Region</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.3.1\">2</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.3.2\">City</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.4.1\">3A</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.4.2\">Administrative district and county</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.5.1\">3B</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.5.2\">Development zone</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.6.1\">4A</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.6.2\">Township, street</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.7.1\">4B</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.7.2\">Village and community</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.8.1\">4C</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.8.2\">Group and team</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.9.1\">4D</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.9.2\">Residential area, phase/sector</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.10\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.10.1\">4E</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.10.2\">Road</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.11\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.11.1\">4F</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.11.2\">Directional term</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.12\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.12.1\">5A</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.12.2\">House number</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.13\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.13.1\">5B</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.13.2\">Points of Interest(POI) (e.g., supermarket, hotel)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.14\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.14.1\">5C</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.14.2\">Building number (e.g., Building No. 35)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.15\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.15.1\">5D</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.15.2\">Delivery locker (e.g., Fengchao lockers)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.16\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.16.1\">6A</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.16.2\">Unit and door</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.17\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A1.T4.4.17.1\">6B</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T4.4.17.2\">Floor</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.4.18\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A1.T4.4.18.1\">6C</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"A1.T4.4.18.2\">Room number</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 4. Chinese Address Hierarchy"
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A2.T5.2.1.1\" style=\"font-size:90%;\">Table 5</span>. </span><span class=\"ltx_text\" id=\"A2.T5.3.2\" style=\"font-size:90%;\">Error analysis of 10,000 erroneous Chinese addresses.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A2.T5.4\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.1.1\">Error</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.1.2\">\n<span class=\"ltx_text\" id=\"A2.T5.4.1.2.1\"></span> <span class=\"ltx_text\" id=\"A2.T5.4.1.2.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.1.2.2.1\">\n<span class=\"ltx_tr\" id=\"A2.T5.4.1.2.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"A2.T5.4.1.2.2.1.1.1\">Perce</span></span>\n<span class=\"ltx_tr\" id=\"A2.T5.4.1.2.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"A2.T5.4.1.2.2.1.2.1\">nt(%)</span></span>\n</span></span><span class=\"ltx_text\" id=\"A2.T5.4.1.2.3\"></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.4.1.3\">Example</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.2.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.2.1.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.2.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.2.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.2.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.2.1.1.1.1.1.1\">Missing</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.2.1.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.2.1.1.2.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.2.1.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.2.1.1.2.1.1.1\">administrative</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.2.1.1.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.2.1.1.3.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.2.1.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.2.1.1.3.1.1.1\">region</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.2.2\">21.3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.4.2.3\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.2.3.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.2.3.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.4.2.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.2.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.2.3.1.1.1.1.1\" style=\"width:133.7pt;\">Building 2, JD Headquarters, No. 11 Ke Chuang Street, Beijing</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.3.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.3.1.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.3.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.3.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.3.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.3.1.1.1.1.1.1\">Malicious nested address</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.3.2\">23.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.4.3.3\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.3.3.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.3.3.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.4.3.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.3.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.3.3.1.1.1.1.1\" style=\"width:133.7pt;\">Building 2, JD Headquarters, No. 11 Ke Chuang Street, Daxing District, Beijing, Xuanwu District, Nanjing</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.4.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.4.1.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.4.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.4.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.4.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.4.1.1.1.1.1.1\">Alias of</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.4.1.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.4.1.1.2.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.4.1.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.4.1.1.2.1.1.1\">address</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.4.1.1.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.4.1.1.3.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.4.1.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.4.1.1.3.1.1.1\">entity</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.4.2\">14.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.4.4.3\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.4.3.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.4.3.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.4.4.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.4.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.4.3.1.1.1.1.1\" style=\"width:133.7pt;\">Building 2, JDH, No. 11 Ke Chuang Street, Daxing District, Beijing</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.5.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.5.1.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.5.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.5.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.5.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.5.1.1.1.1.1.1\">Address-irrelevant words</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.5.2\">27.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.4.5.3\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.5.3.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.5.3.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.4.5.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.5.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.5.3.1.1.1.1.1\" style=\"width:133.7pt;\">Building 2, JD Headquarters, No. 11 Ke Chuang Street, Daxing District, Beijing (Previous China Mobile Station)</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.6.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.6.1.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.6.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A2.T5.4.6.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.6.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.6.1.1.1.1.1.1\">Misspelling</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A2.T5.4.6.2\">13.1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.4.6.3\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.6.3.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.6.3.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.4.6.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.6.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.6.3.1.1.1.1.1\" style=\"width:133.7pt;\">Building 2, DJ Headquarters, No. 11 Ke Chuang Street, Daxing District, Beijing</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.4.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" colspan=\"3\" id=\"A2.T5.4.7.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A2.T5.4.7.1.1\">\n<tr class=\"ltx_tr\" id=\"A2.T5.4.7.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.4.7.1.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.4.7.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.4.7.1.1.1.1.1.1\" style=\"width:390.3pt;\">One standard address: Building 2, JD Headquarters, No. 11 Ke Chuang Street, Daxing District, Beijing</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 5. Error analysis of 10,000 erroneous Chinese addresses."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T6\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T6.2.1.1\" style=\"font-size:90%;\">Table 6</span>. </span><span class=\"ltx_text\" id=\"A3.T6.3.2\" style=\"font-size:90%;\">Prompt for SFT</span></figcaption>\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A3.T6.4\">\n<tr class=\"ltx_tr\" id=\"A3.T6.4.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A3.T6.4.1.1\">Task</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T6.4.1.2\">Prompt</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A3.T6.4.2.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A3.T6.4.2.1.1\">\n<tr class=\"ltx_tr\" id=\"A3.T6.4.2.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A3.T6.4.2.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.2.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.2.1.1.1.1.1.1\">Address</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.2.1.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A3.T6.4.2.1.1.2.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.2.1.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.2.1.1.2.1.1.1\">Parsing</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T6.4.2.2\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A3.T6.4.2.2.1\">\n<tr class=\"ltx_tr\" id=\"A3.T6.4.2.2.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.2.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.2.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.2.2.1.1.1.1.1\" style=\"width:142.3pt;\">You are an address parsing bot, please\nparse the following address according\nto standard address hierarchy:</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.2.2.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.2.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.2.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.2.2.1.2.1.1.1\" style=\"width:142.3pt;\">Address:{address}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.2.2.1.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.2.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.2.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.2.2.1.3.1.1.1\" style=\"width:142.3pt;\">Address Hierarchy:{address hierarchy}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.2.2.1.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.2.2.1.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.2.2.1.4.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.2.2.1.4.1.1.1\" style=\"width:142.3pt;\">System:{address components}</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A3.T6.4.3.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A3.T6.4.3.1.1\">\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A3.T6.4.3.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.3.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.3.1.1.1.1.1.1\">Address</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3.1.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A3.T6.4.3.1.1.2.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.3.1.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.3.1.1.2.1.1.1\">Entity</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3.1.1.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A3.T6.4.3.1.1.3.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.3.1.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.3.1.1.3.1.1.1\">Prediction</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T6.4.3.2\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A3.T6.4.3.2.1\">\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3.2.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.3.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.3.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.3.2.1.1.1.1.1\" style=\"width:142.3pt;\">You are an Address Entity Prediction bot,\nplease predict missing address entity in\nthe following address:</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3.2.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.3.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.3.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.3.2.1.2.1.1.1\" style=\"width:142.3pt;\">Address:{incomplete address}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3.2.1.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.3.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.3.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.3.2.1.3.1.1.1\" style=\"width:142.3pt;\">Address Hierarchy:{address hierarchy}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.3.2.1.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.3.2.1.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.3.2.1.4.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.3.2.1.4.1.1.1\" style=\"width:142.3pt;\">System:{address entity}</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"A3.T6.4.4.1\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A3.T6.4.4.1.1\">\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A3.T6.4.4.1.1.1.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.4.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.4.1.1.1.1.1.1\">Address</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4.1.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_middle\" id=\"A3.T6.4.4.1.1.2.1\" style=\"width:42.7pt;\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.4.1.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.4.1.1.2.1.1.1\">Rewriting</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"A3.T6.4.4.2\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A3.T6.4.4.2.1\">\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4.2.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.4.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.4.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.4.2.1.1.1.1.1\" style=\"width:142.3pt;\">You are an address rewriting bot, please\nrewrite the following address according\nto standard address hierarchy:</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4.2.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.4.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.4.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.4.2.1.2.1.1.1\" style=\"width:142.3pt;\">Address:{address}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4.2.1.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.4.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.4.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.4.2.1.3.1.1.1\" style=\"width:142.3pt;\">Address Hierarchy:{address hierarchy}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4.2.1.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.4.2.1.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.4.2.1.4.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.4.2.1.4.1.1.1\" style=\"width:142.3pt;\">Examples:{address rewriting examples}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T6.4.4.2.1.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T6.4.4.2.1.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T6.4.4.2.1.5.1.1\">\n<span class=\"ltx_p\" id=\"A3.T6.4.4.2.1.5.1.1.1\" style=\"width:142.3pt;\">System:{Rewritten address or original address}</span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 6. Prompt for SFT"
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T7\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T7.2.1.1\" style=\"font-size:90%;\">Table 7</span>. </span><span class=\"ltx_text\" id=\"A3.T7.3.2\" style=\"font-size:90%;\">Prompt for Objective Alignment and evaluation</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T7.4\">\n<tr class=\"ltx_tr\" id=\"A3.T7.4.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A3.T7.4.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T7.4.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T7.4.1.1.1.1\" style=\"width:199.2pt;\">You are an address rewriting bot, please\nrewrite the following address according\nto standard address hierarchy and related addresses. Related addresses are possibly geographically close to the address to be rewritten. If no rewrite is needed, output the original address</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.4.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T7.4.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T7.4.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T7.4.2.1.1.1\" style=\"width:199.2pt;\">Address to be rewritten:{address}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.4.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T7.4.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T7.4.3.1.1\">\n<span class=\"ltx_p\" id=\"A3.T7.4.3.1.1.1\" style=\"width:199.2pt;\">Address Hierarchy:{address hierarchy}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.4.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T7.4.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T7.4.4.1.1\">\n<span class=\"ltx_p\" id=\"A3.T7.4.4.1.1.1\" style=\"width:199.2pt;\">Examples:{address rewriting examples}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.4.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T7.4.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T7.4.5.1.1\">\n<span class=\"ltx_p\" id=\"A3.T7.4.5.1.1.1\" style=\"width:199.2pt;\">Related Address:{addresses returned by retriever}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T7.4.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"A3.T7.4.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T7.4.6.1.1\">\n<span class=\"ltx_p\" id=\"A3.T7.4.6.1.1.1\" style=\"width:199.2pt;\">System: {rewritten address or original address}</span>\n</span>\n</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 7. Prompt for Objective Alignment and evaluation"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.13584v1_figure_1.png",
+            "caption": "Figure 1. Parcel dispatching, re-routing and address rewriting. Red arrow: abnormal address results in parcel re-routing. Blue arrow: address rewriting prevents re-routing.",
+            "url": "http://arxiv.org/html/2411.13584v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2411.13584v1_figure_2.png",
+            "caption": "Figure 2. Framework of AddrLLM",
+            "url": "http://arxiv.org/html/2411.13584v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2411.13584v1_figure_3.png",
+            "caption": "Figure 3. T-SNE visualization of address embedding generated by G2PTL and our retriever, from 12 delivery stations in Beijing.",
+            "url": "http://arxiv.org/html/2411.13584v1/x3.png"
+        },
+        "4(a)": {
+            "figure_path": "2411.13584v1_figure_4(a).png",
+            "caption": "(a) G2PTL\nFigure 4. Embedding visualization of 50000 address pairs in Beijing",
+            "url": "http://arxiv.org/html/2411.13584v1/x4.png"
+        },
+        "4(b)": {
+            "figure_path": "2411.13584v1_figure_4(b).png",
+            "caption": "(b) Our retriever\nFigure 4. Embedding visualization of 50000 address pairs in Beijing",
+            "url": "http://arxiv.org/html/2411.13584v1/x5.png"
+        },
+        "5": {
+            "figure_path": "2411.13584v1_figure_5.png",
+            "caption": "Figure 5. Result of Deployment",
+            "url": "http://arxiv.org/html/2411.13584v1/x6.png"
+        },
+        "6": {
+            "figure_path": "2411.13584v1_figure_6.png",
+            "caption": "Figure 6. Result of deployment in Yulin",
+            "url": "http://arxiv.org/html/2411.13584v1/x7.png"
+        },
+        "7": {
+            "figure_path": "2411.13584v1_figure_7.png",
+            "caption": "Figure 7. Result of deployment in Yangjiang",
+            "url": "http://arxiv.org/html/2411.13584v1/x8.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Gpt-4 technical report.",
+                "author": "Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al. 2023.",
+                "venue": "arXiv preprint arXiv:2303.08774 (2023).",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Qwen Technical Report.",
+                "author": "Jinze Bai, Shuai Bai, Yunfei Chu, Zeyu Cui, Kai Dang, Xiaodong Deng, Yang Fan, Wenbin Ge, Yu Han, Fei Huang, Binyuan Hui, Luo Ji, Mei Li, Junyang Lin, Runji Lin, Dayiheng Liu, Gao Liu, Chengqiang Lu, Keming Lu, Jianxin Ma, Rui Men, Xingzhang Ren, Xuancheng Ren, Chuanqi Tan, Sinan Tan, Jianhong Tu, Peng Wang, Shijie Wang, Wei Wang, Shengguang Wu, Benfeng Xu, Jin Xu, An Yang, Hao Yang,\nJian Yang, Shusheng Yang, Yang Yao, Bowen Yu, Hongyi Yuan, Zheng Yuan, Jianwei Zhang, Xingxuan Zhang, Yichang Zhang, Zhenru Zhang, Chang Zhou, Jingren Zhou, Xiaohuan Zhou, and Tianhang Zhu. 2023.",
+                "venue": "arXiv preprint arXiv:2309.16609 (2023).",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Baichuan-7B Model.",
+                "author": "Baichuan Inc. [n. d.].",
+                "venue": "https://huggingface.co/baichuan-inc/Baichuan-7B.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "A Multitask, Multilingual, Multimodal Evaluation of ChatGPT on Reasoning, Hallucination, and Interactivity. In Proceedings of the 13th International Joint Conference on Natural Language Processing and the 3rd Conference of the Asia-Pacific Chapter of the Association for Computational Linguistics, IJCNLP 2023 -Volume 1: Long Papers, Nusa Dua, Bali, November 1 - 4, 2023. Association for Computational Linguistics, 675–718.",
+                "author": "Yejin Bang, Samuel Cahyawijaya, Nayeon Lee, Wenliang Dai, Dan Su, Bryan Wilie, Holy Lovenia, Ziwei Ji, Tiezheng Yu, Willy Chung, Quyet V. Do, Yan Xu, and Pascale Fung. 2023.",
+                "venue": "https://doi.org/10.18653/V1/2023.IJCNLP-MAIN.45",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Last-mile delivery concepts: a survey from an operational research perspective.",
+                "author": "Nils Boysen, Stefan Fedtke, and Stefan Schwerdfeger. 2021.",
+                "venue": "OR Spectr. 43, 1 (2021), 1–58.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Language models are few-shot learners.",
+                "author": "Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, et al. 2020.",
+                "venue": "Advances in neural information processing systems 33 (2020), 1877–1901.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "A survey on evaluation of large language models.",
+                "author": "Yupeng Chang, Xu Wang, Jindong Wang, Yuan Wu, Linyi Yang, Kaijie Zhu, Hao Chen, Xiaoyuan Yi, Cunxiang Wang, Yidong Wang, et al. 2024.",
+                "venue": "ACM Transactions on Intelligent Systems and Technology 15, 3 (2024), 1–45.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Learning phrase representations using RNN encoder-decoder for statistical machine translation.",
+                "author": "Kyunghyun Cho, Bart Van Merriënboer, Caglar Gulcehre, Dzmitry Bahdanau, Fethi Bougares, Holger Schwenk, and Yoshua Bengio. 2014.",
+                "venue": "arXiv preprint arXiv:1406.1078 (2014).",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, NAACL-HLT 2019, Minneapolis, MN, USA, June 2-7, 2019, Volume 1 (Long and Short Papers). Association for Computational Linguistics, 4171–4186.",
+                "author": "Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.",
+                "venue": "https://doi.org/10.18653/V1/N19-1423",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "MGeo: Multi-Modal Geographic Language Model Pre-Training. In Proceedings of the 46th International ACM SIGIR Conference on Research and Development in Information Retrieval, SIGIR 2023, Taipei, Taiwan, July 23-27, 2023, Hsin-Hsi Chen, Wei-Jou (Edward) Duh, Hen-Hsen Huang, Makoto P. Kato, Josiane Mothe, and Barbara Poblete (Eds.). ACM, 185–194.",
+                "author": "Ruixue Ding, Boli Chen, Pengjun Xie, Fei Huang, Xin Li, Qiang Zhang, and Yao Xu. 2023.",
+                "venue": "https://doi.org/10.1145/3539618.3591728",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Clickthrough-based translation models for web search: from word models to phrase models. In Proceedings of the 19th ACM international conference on Information and knowledge management. 1139–1148.",
+                "author": "Jianfeng Gao, Xiaodong He, and Jian-Yun Nie. 2010.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Towards concept-based translation models using search logs for query expansion. In Proceedings of the 21st ACM international conference on Information and knowledge management. 1–10.",
+                "author": "Jianfeng Gao and Jian-Yun Nie. 2012.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Learning lexicon models from search logs for query expansion. In Proceedings of EMNLP.",
+                "author": "Jianfeng Gao, Shasha Xie, Xiaodong He, and Alnur Ali. 2012.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Retrieval-augmented generation for large language models: A survey.",
+                "author": "Yunfan Gao, Yun Xiong, Xinyu Gao, Kangxiang Jia, Jinliu Pan, Yuxi Bi, Yi Dai, Jiawei Sun, and Haofen Wang. 2023.",
+                "venue": "arXiv preprint arXiv:2312.10997 (2023).",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Retrieval augmented language model pre-training. In International conference on machine learning. PMLR, 3929–3938.",
+                "author": "Kelvin Guu, Kenton Lee, Zora Tung, Panupong Pasupat, and Mingwei Chang. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "A survey on large language models: Applications, challenges, limitations, and practical usage.",
+                "author": "Muhammad Usman Hadi, Rizwan Qureshi, Abbas Shah, Muhammad Irfan, Anas Zafar, Muhammad Bilal Shaikh, Naveed Akhtar, Jia Wu, Seyedali Mirjalili, et al. 2023.",
+                "venue": "Authorea Preprints (2023).",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "CoMiner: nationwide behavior-driven unsupervised spatial coordinate mining from uncertain delivery events. In Proceedings of the 30th International Conference on Advances in Geographic Information Systems. 1–10.",
+                "author": "Zhiqing Hong, Guang Wang, Wenjun Lyu, Baoshen Guo, Yi Ding, Haotian Wang, Shuai Wang, Yunhuai Liu, and Desheng Zhang. 2022a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "FastAddr: real-time abnormal address detection via contrastive augmentation for location-based services. In Proceedings of the 30th International Conference on Advances in Geographic Information Systems. 1–10.",
+                "author": "Zhiqing Hong, Heng Yang, Haotian Wang, Wenjun Lyu, Yu Yang, Guang Wang, Yunhuai Liu, Yang Wang, and Desheng Zhang. 2022b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "rT5: A Retrieval-Augmented Pre-trained Model for Ancient Chinese Entity Description Generation. In CCF International Conference on Natural Language Processing and Chinese Computing. Springer, 736–748.",
+                "author": "Mengting Hu, Xiaoqun Zhao, Jiaqi Wei, Jianfeng Wu, Xiaosu Sun, Zhengdan Li, Yike Wu, Yufei Sun, and Yuzhi Zhang. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Ernie-geol: A geography-and-language pre-trained model and its applications in baidu maps. In Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining. 3029–3039.",
+                "author": "Jizhou Huang, Haifeng Wang, Yibo Sun, Yunsheng Shi, Zhengjie Huang, An Zhuo, and Shikun Feng. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "A Survey on Retrieval-Augmented Text Generation for Large Language Models.",
+                "author": "Yizheng Huang and Jimmy Huang. 2024.",
+                "venue": "arXiv preprint arXiv:2404.10981 (2024).",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Atlas: Few-shot learning with retrieval augmented language models.",
+                "author": "Gautier Izacard, Patrick Lewis, Maria Lomeli, Lucas Hosseini, Fabio Petroni, Timo Schick, Jane Dwivedi-Yu, Armand Joulin, Sebastian Riedel, and Edouard Grave. 2023.",
+                "venue": "Journal of Machine Learning Research 24, 251 (2023), 1–43.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Retrieval Augmented Generation of Symbolic Music with LLMs.",
+                "author": "Nicolas Jonason, Luca Casini, Carl Thomé, and Bob LT Sturm. 2023.",
+                "venue": "arXiv preprint arXiv:2311.10384 (2023).",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Address Clustering for e-Commerce Applications.. In eCOM@ SIGIR.",
+                "author": "Vishal Kakkar and T Ravindra Babu. 2018a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Address Clustering for e-Commerce Applications. In The SIGIR 2018 Workshop On eCommerce co-located with the 41st International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR 2018), Ann Arbor, Michigan, USA, July 12, 2018 (CEUR Workshop Proceedings, Vol. 2319), Jon Degenhardt, Giuseppe Di Fabbrizio, Surya Kallumadi, Mohit Kumar, Andrew Trotman, Yiu-Chang Lin, and Huasha Zhao (Eds.). CEUR-WS.org.",
+                "author": "Vishal Kakkar and T. Ravindra Babu. 2018b.",
+                "venue": "https://ceur-ws.org/Vol-2319/paper8.pdf",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Adam: A Method for Stochastic Optimization. In 3rd International Conference on Learning Representations, ICLR 2015, San Diego, CA, USA, May 7-9, 2015, Conference Track Proceedings, Yoshua Bengio and Yann LeCun (Eds.).",
+                "author": "Diederik P. Kingma and Jimmy Ba. 2015.",
+                "venue": "http://arxiv.org/abs/1412.6980",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Optimization of hepatological clinical guidelines interpretation by large language models: a retrieval augmented generation-based framework.",
+                "author": "Simone Kresevic, Mauro Giuffrè, Milos Ajcevic, Agostino Accardo, Lory S Crocè, and Dennis L Shung. 2024.",
+                "venue": "NPJ Digital Medicine 7, 1 (2024), 102.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Okapi: Instruction-tuned Large Language Models in Multiple Languages with Reinforcement Learning from Human Feedback. In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, EMNLP 2023 - System Demonstrations, Singapore, December 6-10, 2023, Yansong Feng and Els Lefever (Eds.). Association for Computational Linguistics, 318–327.",
+                "author": "Viet Dac Lai, Chien Van Nguyen, Nghia Trung Ngo, Thuat Nguyen, Franck Dernoncourt, Ryan A. Rossi, and Thien Huu Nguyen. 2023.",
+                "venue": "https://doi.org/10.18653/V1/2023.EMNLP-DEMO.28",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Deep learning.",
+                "author": "Yann LeCun, Yoshua Bengio, and Geoffrey Hinton. 2015.",
+                "venue": "nature 521, 7553 (2015), 436–444.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension. In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics, ACL 2020, Online, July 5-10, 2020, Dan Jurafsky, Joyce Chai, Natalie Schluter, and Joel R. Tetreault (Eds.). Association for Computational Linguistics, 7871–7880.",
+                "author": "Mike Lewis, Yinhan Liu, Naman Goyal, Marjan Ghazvininejad, Abdelrahman Mohamed, Omer Levy, Veselin Stoyanov, and Luke Zettlemoyer. 2020a.",
+                "venue": "https://doi.org/10.18653/V1/2020.ACL-MAIN.703",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Retrieval-augmented generation for knowledge-intensive nlp tasks.",
+                "author": "Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, et al. 2020b.",
+                "venue": "Advances in Neural Information Processing Systems 33 (2020), 9459–9474.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Geoglue: A geographic language understanding evaluation benchmark.",
+                "author": "Dongyang Li, Ruixue Ding, Qiang Zhang, Zheng Li, Boli Chen, Pengjun Xie, Yao Xu, Xin Li, Ning Guo, Fei Huang, et al. 2023.",
+                "venue": "arXiv preprint arXiv:2305.06545 (2023).",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Rewriting the Code: A Simple Method for Large Language Model Augmented Code Search.",
+                "author": "Haochen Li, Xin Zhou, and Zhiqi Shen. 2024.",
+                "venue": "arXiv preprint arXiv:2401.04514 (2024).",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "The Design and Implementation of a Real Time Visual Search System on JD E-commerce Platform.",
+                "author": "Jie Li, Haifeng Liu, Chuanghua Gui, Jianyu Chen, Zhenyun Ni, and Ning Wang. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Query Rewriting via Large Language Models.",
+                "author": "Jie Liu and Barzan Mozafari. 2024.",
+                "venue": "arXiv preprint arXiv:2403.09060 (2024).",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Geo-bert pre-training model for query rewriting in poi search. In Findings of the Association for Computational Linguistics: EMNLP 2021. 2209–2214.",
+                "author": "Xiao Liu, Juan Hu, Qi Shen, and Huan Chen. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Decoupled Weight Decay Regularization. In 7th International Conference on Learning Representations, ICLR 2019, New Orleans, LA, USA, May 6-9, 2019. OpenReview.net.",
+                "author": "Ilya Loshchilov and Frank Hutter. 2019.",
+                "venue": "https://openreview.net/forum?id=Bkg6RiCqY7",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Time waits for no one! analysis and challenges of temporal misalignment.",
+                "author": "Kelvin Luu, Daniel Khashabi, Suchin Gururangan, Karishma Mandyam, and Noah A Smith. 2021.",
+                "venue": "arXiv preprint arXiv:2111.07408 (2021).",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Query Rewriting in Retrieval-Augmented Large Language Models. In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, EMNLP 2023, Singapore, December 6-10, 2023, Houda Bouamor, Juan Pino, and Kalika Bali (Eds.). Association for Computational Linguistics, 5303–5315.",
+                "author": "Xinbei Ma, Yeyun Gong, Pengcheng He, Hai Zhao, and Nan Duan. 2023.",
+                "venue": "https://doi.org/10.18653/V1/2023.EMNLP-MAIN.322",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Large Language Model based Long-tail Query Rewriting in Taobao Search. In Companion Proceedings of the ACM on Web Conference 2024, WWW 2024, Singapore, Singapore, May 13-17, 2024. ACM, 20–28.",
+                "author": "Wenjun Peng, Guiyang Li, Yue Jiang, Zilong Wang, Dan Ou, Xiaoyi Zeng, Derong Xu, Tong Xu, and Enhong Chen. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Query Rewriting via Cycle-Consistent Translation for E-Commerce Search. In 37th IEEE International Conference on Data Engineering, ICDE 2021, Chania, Greece, April 19-22, 2021. IEEE, 2435–2446.",
+                "author": "Yiming Qiu, Kang Zhang, Han Zhang, Songlin Wang, Sulong Xu, Yun Xiao, Bo Long, and Wen-Yun Yang. 2021.",
+                "venue": "https://doi.org/10.1109/ICDE51399.2021.00276",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Is reinforcement learning (not) for natural language processing: Benchmarks, baselines, and building blocks for natural language policy optimization.",
+                "author": "Rajkumar Ramamurthy, Prithviraj Ammanabrolu, Kianté Brantley, Jack Hessel, Rafet Sifa, Christian Bauckhage, Hannaneh Hajishirzi, and Yejin Choi. 2022.",
+                "venue": "arXiv preprint arXiv:2210.01241 (2022).",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Query rewriting using monolingual statistical machine translation.",
+                "author": "Stefan Riezler and Yi Liu. 2010.",
+                "venue": "Computational Linguistics 36, 3 (2010), 569–582.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Translating queries into snippets for improved query expansion. In Proceedings of the 22nd international conference on computational linguistics (Coling 2008). 737–744.",
+                "author": "Stefan Riezler, Yi Liu, and Alexander Vasserman. 2008.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Deep Query Rewriting For Geocoding. In Proceedings of the 32nd ACM International Conference on Information and Knowledge Management. 4801–4807.",
+                "author": "Pravakar Roy, Chirag Sharma, Chao Gao, and Kumarswamy Valegerepura. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "High-dimensional continuous control using generalized advantage estimation.",
+                "author": "John Schulman, Philipp Moritz, Sergey Levine, Michael Jordan, and Pieter Abbeel. 2015.",
+                "venue": "arXiv preprint arXiv:1506.02438 (2015).",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Proximal policy optimization algorithms.",
+                "author": "John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. 2017.",
+                "venue": "arXiv preprint arXiv:1707.06347 (2017).",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "RewriteLM: An Instruction-Tuned Large Language Model for Text Rewriting. In Thirty-Eighth AAAI Conference on Artificial Intelligence, AAAI 2024, Thirty-Sixth Conference on Innovative Applications of Artificial Intelligence, IAAI 2024, Fourteenth Symposium on Educational Advances in Artificial Intelligence, EAAI 2014, February 20-27, 2024, Vancouver, Canada, Michael J. Wooldridge, Jennifer G. Dy, and Sriraam Natarajan (Eds.). AAAI Press, 18970–18980.",
+                "author": "Lei Shu, Liangchen Luo, Jayakumar Hoskere, Yun Zhu, Yinxiao Liu, Simon Tong, Jindong Chen, and Lei Meng. 2024a.",
+                "venue": "https://doi.org/10.1609/AAAI.V38I17.29863",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Rewritelm: An instruction-tuned large language model for text rewriting. In Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 38. 18970–18980.",
+                "author": "Lei Shu, Liangchen Luo, Jayakumar Hoskere, Yun Zhu, Yinxiao Liu, Simon Tong, Jindong Chen, and Lei Meng. 2024b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Geographical Address Models in the Indian e-Commerce. In Proceedings of the 31st ACM International Conference on Information & Knowledge Management. 5096–5097.",
+                "author": "Ravindra Babu Tallamraju. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Using an optimized Chinese address matching method to develop a geocoding service: a case study of Shenzhen, China.",
+                "author": "Qin Tian, Fu Ren, Tao Hu, Jiangtao Liu, Ruichang Li, and Qingyun Du. 2016.",
+                "venue": "ISPRS International Journal of Geo-Information 5, 5 (2016), 65.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "A context-enhanced generate-then-evaluate framework for chinese abbreviation prediction. In Proceedings of the 31st ACM International Conference on Information & Knowledge Management. 1945–1954.",
+                "author": "Hanwen Tong, Chenhao Xie, Jiaqing Liang, Qianyu He, Zhiang Yue, Jingping Liu, Yanghua Xiao, and Wenguang Wang. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Retrieval-Augmented Generation and LLM Agents for Biomimicry Design Solutions. In Proceedings of the AAAI Symposium Series, Vol. 3. 273–278.",
+                "author": "Christopher Toukmaji and Allison Tee. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "Secrets of RLHF in Large Language Models Part II: Reward Modeling.",
+                "author": "Binghai Wang, Rui Zheng, Lu Chen, Yan Liu, Shihan Dou, Caishuang Huang, Wei Shen, Senjie Jin, Enyu Zhou, Chenyu Shi, Songyang Gao, Nuo Xu, Yuhao Zhou, Xiaoran Fan, Zhiheng Xi, Jun Zhao, Xiao Wang, Tao Ji, Hang Yan, Lixing Shen, Zhan Chen, Tao Gui, Qi Zhang, Xipeng Qiu, Xuanjing Huang, Zuxuan Wu, and Yu-Gang Jiang. 2024.",
+                "venue": "CoRR abs/2401.06080 (2024).",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "G2ptl: A pre-trained model for delivery address and its applications in logistics system.",
+                "author": "Lixia Wu, Jianlin Liu, Junhong Lou, Haoyuan Hu, Jianbin Zheng, Haomin Wen, Chao Song, and Shu He. 2023.",
+                "venue": "arXiv preprint arXiv:2304.01559 (2023).",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "Fine-Tuning Large Language Model Based Explainable Recommendation with Explainable Quality Reward. In Thirty-Eighth AAAI Conference on Artificial Intelligence, AAAI 2024, Thirty-Sixth Conference on Innovative Applications of Artificial Intelligence, IAAI 2024, Fourteenth Symposium on Educational Advances in Artificial Intelligence, EAAI 2014, February 20-27, 2024, Vancouver, Canada, Michael J. Wooldridge, Jennifer G. Dy, and Sriraam Natarajan (Eds.). AAAI Press, 9250–9259.",
+                "author": "Mengyuan Yang, Mengying Zhu, Yan Wang, Linxun Chen, Yilei Zhao, Xiuyuan Wang, Bing Han, Xiaolin Zheng, and Jianwei Yin. 2024.",
+                "venue": "https://doi.org/10.1609/AAAI.V38I8.28777",
+                "url": null
+            }
+        },
+        {
+            "57": {
+                "title": "ReAct: Synergizing Reasoning and Acting in Language Models. In The Eleventh International Conference on Learning Representations, ICLR 2023, Kigali, Rwanda, May 1-5, 2023. OpenReview.net.",
+                "author": "Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik R. Narasimhan, and Yuan Cao. 2023.",
+                "venue": "https://openreview.net/pdf?id=WE_vluYUL-X",
+                "url": null
+            }
+        },
+        {
+            "58": {
+                "title": "Enhancing Conversational Search: Large Language Model-Aided Informative Query Rewriting. In Findings of the Association for Computational Linguistics: EMNLP 2023, Singapore, December 6-10, 2023, Houda Bouamor, Juan Pino, and Kalika Bali (Eds.). Association for Computational Linguistics, 5985–6006.",
+                "author": "Fanghua Ye, Meng Fang, Shenghui Li, and Emine Yilmaz. 2023.",
+                "venue": "https://doi.org/10.18653/V1/2023.FINDINGS-EMNLP.398",
+                "url": null
+            }
+        },
+        {
+            "59": {
+                "title": "Zero-Shot ECG Diagnosis with Large Language Models and Retrieval-Augmented Generation. In Machine Learning for Health (ML4H). PMLR, 650–663.",
+                "author": "Han Yu, Peikun Guo, and Akane Sano. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "60": {
+                "title": "Recognition algorithm of e-commerce click farming based on K-means technology. In 2021 6th International Conference on Intelligent Computing and Signal Processing (ICSP). IEEE, 103–106.",
+                "author": "Mengxi Yu, Ziyu Liu, Yuhang Tang, and Jianfeng Jiang. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "61": {
+                "title": "Enhancing Interactive Image Retrieval With Query Rewriting Using Large Language Models and Vision Language Models. In Proceedings of the 2024 International Conference on Multimedia Retrieval. 978–987.",
+                "author": "Hongyi Zhu, Jia-Hong Huang, Stevan Rudinac, and Evangelos Kanoulas. 2024a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "62": {
+                "title": "Enhancing Interactive Image Retrieval With Query Rewriting Using Large Language Models and Vision Language Models. In Proceedings of the 2024 International Conference on Multimedia Retrieval. 978–987.",
+                "author": "Hongyi Zhu, Jia-Hong Huang, Stevan Rudinac, and Evangelos Kanoulas. 2024b.",
+                "venue": "",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.13584v1",
+    "Chart": [
+        "3",
+        "4(a)",
+        "4(b)",
+        "5",
+        "6",
+        "7"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Addresses are crucial for logistics, ensuring the smooth operation of business by facilitating accurate and efficient delivery processes.",
+                "In countries like India (Tallamraju, 2022 ) and China (Hong et al., 2022b ), the prevalence of inaccurate or abnormal addresses poses a significant challenge.",
+                "This issue arises from inadequate address regulatory frameworks, intricate address structures (Tian et al., 2016 ), and click farming fraud (Yu et al., 2021 ).",
+                "Abnormal Chinese addresses, defined as those that cannot be parsed into the standard hierarchy (Appendix A ), often include errors such as missing administrative regions, nested addresses, unofficial aliases, irrelevant words, and misspellings (Appendix B ).",
+                "An illustrative example is an address that conflates Beijing and Nanjing, which we term a nested address.",
+                "These are often exploited for region-specific discounts but lead to unreliable outcomes from Location-Based Services (LBS) due to their lack of systematic recording in databases.",
+                "This issue significantly impacts companies like JD Logistics, one of the largest logistics companies in the world, which faces around 25,000 daily re-routing events caused by abnormal addresses.",
+                "These misrouted parcels, resulting from addresses that dispatch parcels to the wrong delivery stations, lead to additional transfers and re-routing, depicted in Figure 1 (red arrow).",
+                "This process incurs annual losses exceeding $2 million for JD Logistics.",
+                "Address rewriting, a critical procedure that aligns user-submitted addresses with standardized formats, can significantly reduce dispatching errors.",
+                "Empirical evidence suggests that refining user-provided addresses through rewriting, as illustrated in Figure 1 (blue arrow), can substantially diminish these errors.",
+                "Therefore, developing a comprehensive and adaptable address rewriting framework is imperative to process a wide array of erroneous user address inputs, enhancing the overall efficiency of LBS systems within the logistics sector.",
+                "Address rewriting is a special case within the broader field of query rewriting, which has gained prominence and widespread application across e-commerce (Peng et al., 2024 ; Qiu et al., 2021 ; Zhu et al., 2024a ), question-answering system (Shu et al., 2024a ; Ye et al., 2023 ; Ma et al., 2023 ), code search (Li et al., 2024 ; Liu and Mozafari, 2024 ).",
+                "Unlike e-commerce queries and natural language questions, addresses posses a more structured format and are closely tied to geographical information.",
+                "Conversely, they are less structured than code and embody more natural language semantics, positioning address rewriting as a distinct category within the spectrum of rewriting tasks.",
+                "Due to the close association of address rewriting with business-oriented applications such as geocoding, navigation and point-of-interest(POI) matching, which may intersect with proprietary algorithms at the heart of related companies’ main operations, there is a scarcity of published studies in this particular area.",
+                "Like query rewriting, existing literature on address rewriting can be classified into approaches based on Statistical Machine Translation(SMT) or Neural Machine Translation(NMT).",
+                "SMT-based methods leverage statistical models to transform an original address into its modified counterpart.",
+                "Such methods often encounter performance constraints due to the limited representation capabilities of statistical models as observed in the early Bing Maps address rewriting system outlined in (Roy et al., 2023 ).",
+                "NMT-based methods (Liu et al., 2021 ; Roy et al., 2023 ) employ an encoder-decoder architecture where the encoder maps original address into a latent representation, and the decoder translates this representation into the modified address.",
+                "Furthermore, some works (Kakkar and Babu, 2018a ; Tong et al., 2022 ) focus on extracting related information for address rewriting, which can be viewed as prerequisite task of address rewriting.",
+                "However, (Liu et al., 2021 ; Roy et al., 2023 ) require re-training when new addresses are added into database, a common occurrence in the industry.",
+                "(Liu et al., 2021 ) necessitates explicit geographical knowledge for generating meaningful embeddings, which may not always be readily available.",
+                "(Roy et al., 2023 ; Kakkar and Babu, 2018a ; Tong et al., 2022 ) are constrained by its focus on particular types of address anomalies, such as alternations, spell mistakes and alias, which represent only a fraction of the errors encountered real-world data stream, as illustrated in Appendix B .",
+                "Consequently, there is a pressing need for a robust framework for address rewriting that can operate effectively with the textual address data alone, handle adequate errors of address in a unified model and does not necessitate constant retraining with the addition of new addresses.",
+                "Retrieval-augmented Large Language Model is a potential solution to the constrained scope problem and retraining problem.",
+                "Firstly, with the development of LLM techniques(Achiam et al., 2023 ; Hadi et al., 2023 ; Chang et al., 2024 ), reasoning capability of LLM shows the potential to rectify extensive errors of addresses, even those never considered in previous works(Table 4 , in a unified model.",
+                "Secondly, LLM itself has the same retraining problem as previous works.",
+                "To solve this, Retrieval Augmented Generation(RAG) decouples knowledge storage and reasoning capability of LLM (Huang and Huang, 2024 ; Gao et al., 2023 ), making it possible to generate updated answers without retraining LLM, when new knowledge appears.",
+                "However, utilizing RAG-based LLM to solve address rewriting problem is still challenging, because: (1) current public LLMs lack address comprehension and related knowledge; (2) current RAG frameworks are mainly designed for question-answering tasks and natural language paragraphs data, whose semantics diverge far from addresses; (3) current objective alignment methods are mainly based on trainable reward model, which involves additional training efforts and may introduce bias and inaccuracies.",
+                "To solve these challenges, in this paper, we propose AddrLLM, an address rewriting framework based on retrieval augmented large language model.",
+                "We build a RAG framework specifically for address data, perform supervised fine-tuning for LLM on logistics related tasks, and design a bias-free and large-scale objective alignment framework based on JD’s LBS system.",
+                "In summary, the main contributions of this work are as follows: We are the first to explore the possibility of utilizing retrieval augmented large language model to rewrite address and subsequently deploy in real-world data stream.",
+                "We design a novel LLM-based framework, AddrLLM, integrating multi-instruction supervised fine-tuning, bias-free objective alignment and address-centric retrieval augmented generation modules, to solve challenges associated with adopting LLM to address rewriting.",
+                "By offline experiments, AddrLLM rectifies 43.9% abnormal addresses, and outperforms SoTA methods by 24.2%.",
+                "AddrLLM has been deployed at JD Logistics in Zhejiang province for over four months, and effectively reduced over 40% parcel re-routing caused by abnormal addresses among around 2 million daily parcels."
+            ]
+        },
+        "2": {
+            "2": [
+                "Address rewriting aims to refine user-input addresses into a standardized format that aligns with the user’s original intent.",
+                "We introduce a comprehensive framework for LLM-based address rewriting, AddrLLM, depicted in Figure 2 .",
+                "AddrLLM is composed of three key components: Supervised Fine-tuning(SFT) module, Address-centric Retrieval Augmented Generation(RAG) module and Bias-free Objective Alignment module.",
+                "Initially, we leverage JD’s sophisticated Location-Based Services(LBS) system to collect an extensive, high-quality dataset specifically for the SFT task associated with address rewriting.",
+                "Subsequently, we design the objective alignment module to further calibrate the generation of rewrites to desired results.",
+                "To prevent potential bias arising from reward model or manual annotation, we integrate the LBS system, which provides bias-free feedback that is directly derived from the model’s performance in rewriting task.",
+                "Finally, to enhance the rewriting process, we develop a customized RAG module designed to enrich the LLM with contextual information via targeted retrieval of relevant addresses."
+            ]
+        },
+        "3": {
+            "3.4.5": [
+                "The spatial encoding feature within the RAG module guarantees that the addresses retrieved are spatially close and subsequently influences the information supplied to the LLM.",
+                "In this section, we assess the quality of spatial embeddings generated by our retriever in comparison to G2PTL, the most recent state-of-the-art Pre-Trained Model(PTM) for logistics addresses.",
+                "Firstly, we select 12 delivery stations across Beijing and utilize the belonged addresses to evaluate model’s proficiency in distinguishing between them.",
+                "We employ t-SNE to reduce dimension and visualize the spatial embedding.",
+                "Station-level classification is at a finer granularity than that of district-level, as a single district may contain dozens of delivery stations.",
+                "While G2PTL (Wu et al., 2023 ) is reported to have excellent performance in district-level categorization, our observations from Figure 3 indicate that its capabilities at the station-level do not meet surrounding addresses retrieval in RAG module.",
+                "Conversely, our retriever, which has been fine-tuned with a dataset comprising 200 million samples from nationwide geocoding database, demonstrates superior performance in classifying addresses at the station level.",
+                "Subsequently, we evaluate the correlation between spatial embedding distance and geographical distance.",
+                "We collect 50,000 address pairs from Beijing and chart the embedding distance and corresponding geographical distance.",
+                "A linear regression analysis is then applied to the charted data.",
+                "We further quantify the correlation by Mean Squared Error(MSE) and coefficient of determination().",
+                "The result is depicted on Figure 4 .",
+                "The findings indicate that there is a linear correlation between the spatial embedding distances produced by our retriever and the actual geographical distances, demonstrating that our retriever effectively encodes addresses in a way that preserves their real-world spatial relationships."
+            ]
+        },
+        "4(a)": {
+            "3.4.5": [
+                "The spatial encoding feature within the RAG module guarantees that the addresses retrieved are spatially close and subsequently influences the information supplied to the LLM.",
+                "In this section, we assess the quality of spatial embeddings generated by our retriever in comparison to G2PTL, the most recent state-of-the-art Pre-Trained Model(PTM) for logistics addresses.",
+                "Firstly, we select 12 delivery stations across Beijing and utilize the belonged addresses to evaluate model’s proficiency in distinguishing between them.",
+                "We employ t-SNE to reduce dimension and visualize the spatial embedding.",
+                "Station-level classification is at a finer granularity than that of district-level, as a single district may contain dozens of delivery stations.",
+                "While G2PTL (Wu et al., 2023 ) is reported to have excellent performance in district-level categorization, our observations from Figure 3 indicate that its capabilities at the station-level do not meet surrounding addresses retrieval in RAG module.",
+                "Conversely, our retriever, which has been fine-tuned with a dataset comprising 200 million samples from nationwide geocoding database, demonstrates superior performance in classifying addresses at the station level.",
+                "Subsequently, we evaluate the correlation between spatial embedding distance and geographical distance.",
+                "We collect 50,000 address pairs from Beijing and chart the embedding distance and corresponding geographical distance.",
+                "A linear regression analysis is then applied to the charted data.",
+                "We further quantify the correlation by Mean Squared Error(MSE) and coefficient of determination().",
+                "The result is depicted on Figure 4 .",
+                "The findings indicate that there is a linear correlation between the spatial embedding distances produced by our retriever and the actual geographical distances, demonstrating that our retriever effectively encodes addresses in a way that preserves their real-world spatial relationships."
+            ]
+        },
+        "4(b)": {
+            "3.4.5": [
+                "The spatial encoding feature within the RAG module guarantees that the addresses retrieved are spatially close and subsequently influences the information supplied to the LLM.",
+                "In this section, we assess the quality of spatial embeddings generated by our retriever in comparison to G2PTL, the most recent state-of-the-art Pre-Trained Model(PTM) for logistics addresses.",
+                "Firstly, we select 12 delivery stations across Beijing and utilize the belonged addresses to evaluate model’s proficiency in distinguishing between them.",
+                "We employ t-SNE to reduce dimension and visualize the spatial embedding.",
+                "Station-level classification is at a finer granularity than that of district-level, as a single district may contain dozens of delivery stations.",
+                "While G2PTL (Wu et al., 2023 ) is reported to have excellent performance in district-level categorization, our observations from Figure 3 indicate that its capabilities at the station-level do not meet surrounding addresses retrieval in RAG module.",
+                "Conversely, our retriever, which has been fine-tuned with a dataset comprising 200 million samples from nationwide geocoding database, demonstrates superior performance in classifying addresses at the station level.",
+                "Subsequently, we evaluate the correlation between spatial embedding distance and geographical distance.",
+                "We collect 50,000 address pairs from Beijing and chart the embedding distance and corresponding geographical distance.",
+                "A linear regression analysis is then applied to the charted data.",
+                "We further quantify the correlation by Mean Squared Error(MSE) and coefficient of determination().",
+                "The result is depicted on Figure 4 .",
+                "The findings indicate that there is a linear correlation between the spatial embedding distances produced by our retriever and the actual geographical distances, demonstrating that our retriever effectively encodes addresses in a way that preserves their real-world spatial relationships."
+            ]
+        },
+        "5": {
+            "3.5": [
+                "AddrLLM is incorporated to JD’s current LBS system and deployed in Zhejiang province, China.",
+                "Specifically, all packages sending from Zhejiang will be processed by the new system.",
+                "Because the huge computing resources needed by Large Language Models, in the deployed system, AddrLLM is called to rewrite addresses only when abnormal addresses are detected (Hong et al., 2022b ).",
+                "Considering daily rewriting volume in Zhejiang province, AddrLLM is deployed on a computational cluster with 4 Intel Xeon 8468V CPUs, 4 NVIDIA RTX 4090D GPUs and 256 GB RAM.",
+                "We present monitoring data over the course of 60 days encompassing the ”618”, a sales event comparable to Black Friday.",
+                "Daily rewriting volume and accuracy (percentage of abnormal addresses that can be corrected by AddrLLM) is depicted in Figure 5 .",
+                "On average, there are 754 instances of address rewriting each day.",
+                "Our specialized address rewriting model, AddrLLM, has effectively corrected over 40% of these erroneous addresses, ensuring the proper delivery of corresponding parcels.",
+                "Moreover, the accuracy curve reveals that the performance of AddrLLM remains stable when applied to real-world data streams.",
+                "Results from Yulin city, Shaanxi Province and Yangjiang city, Guangdong Province are shown in Appendix E ."
+            ]
+        },
+        "6": {},
+        "7": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "3.1": [
+                "In this section, we present the downstream applications that served as benchmarks for assessing our model, along with the associated metrics.",
+                "The prompts employed for the LLMs across these applications are detailed in Appendix C .",
+                "An overview of the datasets for the different tasks is provided in Table 1 .",
+                "While the training datasets have been extensively described in Section 2 , in this part, we focus exclusively on the testing datasets.",
+                "To test our model, we build three extensive datasets, each corresponding to one of the three applications.",
+                "Address Entity Prediction: Request the model to generate addresses with all necessary elements for those lacking administrative regions.",
+                "Trigger Prediction: This metric evaluates the ability of the model to discern which input addresses are missing administrative regions and require completion.",
+                "If the model attempts to complete the address (e.g.",
+                "add some words), we identify it as successful trigger prediction, regardless of whether the completion is correct.",
+                "Accuracy: Whether the model generates correct address.",
+                "This metric is calculated as the ratio of accurately rewritten addresses to the total number of addresses missing regions.",
+                "Direct: Directly evaluate the rewritten address.",
+                "Hit Rate: We derived the groundtruth for levels 1 to 4 (Appendix A ) by reverse geocoding the delivery coordinates, complementing them with level 5 and 6 from the input addresses.",
+                "After tokenizing both the rewritten addresses and groundtruth addresses, we then assessed the accuracy by calculating the percentage of address components predicted by the model that correspond with the groundtruth components.",
+                "Geocoding: Geocoding is a popular GIS service that maps textual address to geospatial coordinates.",
+                "In JD’s LBS system, parcel dispatching relies heavily on the geocoding service.",
+                "Here we rewrite the input address by model before feeding it to JD’s geocoding service of LBS system.",
+                "Acc@300m: The percentage of coordinates that locates within 300-meter radius of the groundtruth coordinates, with the groundtruth being the delivery coordinates as reported by couriers.",
+                "Acc@500m: A metric akin to Acc@300m, except that the 300-meter radius is substituted with a 500-meter radius.",
+                "Acc@Station: This metric calculates the percentage of coordinates that locates within the responsible area of groundtruth delivery station.",
+                "In logistics, if an address is correctly located within the area of corresponding station, we can view it as a successful geocoding process, because subsequently couriers in station do not relay on precise coordinates but textual addresses to perform last-mile delivery (Boysen et al., 2021 ).",
+                "Robustness: Our geocoding testing dataset contains 90% addresses that can be correctly identified by JD’s LBS system.",
+                "In industrial scenario, an important metric is that the model should not rewrite a correct address to incorrect address.",
+                "Thus, we design the metric Robustness, which is calculated as the percentage of originally correct addresses remaining correct after rewriting.",
+                "Correction: This metric measures the percentage of abnormal addresses that can be rectified by mode.",
+                "The datasets used for direct evaluation and geocoding contain an identical collection of addresses.",
+                "Within this set, JD’s LBS system accurately dispatches 90% of the addresses to delivery station, while the remaining 10% are subject to re-routing.",
+                "Addresses within testing datasets do not overlap with those in training datasets."
+            ]
+        },
+        "2": {
+            "3.4": [
+                "Our experimental results on direct evaluation, address entity prediction and geocoding tasks are shown in Table 2 .",
+                "By analyzing the results, we have the following findings:"
+            ]
+        },
+        "3": {
+            "3.4.4": [
+                "In Table 3 , we present a consolidated overview of the cumulative duration, measured in hours, required for Supervised Fine-Tuning (SFT), objective alignment, and evaluation phases.",
+                "Notably, the objective alignment stage operates at an average rate of 13 samples per second.",
+                "This relatively slow speed is attributed primarily to the reward calculation being executed on the CPU, whereas the training of the LLM occurs on the GPU.",
+                "Consequently, there is an increased frequency of data transfers between the CPU and GPU compared to typical neural network training procedures.",
+                "Additionally, this transfer and training process is inherently difficult to parallelize, further contributing to the reduced processing speed."
+            ]
+        },
+        "4": {
+            "1": [
+                "Addresses are crucial for logistics, ensuring the smooth operation of business by facilitating accurate and efficient delivery processes.",
+                "In countries like India (Tallamraju, 2022 ) and China (Hong et al., 2022b ), the prevalence of inaccurate or abnormal addresses poses a significant challenge.",
+                "This issue arises from inadequate address regulatory frameworks, intricate address structures (Tian et al., 2016 ), and click farming fraud (Yu et al., 2021 ).",
+                "Abnormal Chinese addresses, defined as those that cannot be parsed into the standard hierarchy (Appendix A ), often include errors such as missing administrative regions, nested addresses, unofficial aliases, irrelevant words, and misspellings (Appendix B ).",
+                "An illustrative example is an address that conflates Beijing and Nanjing, which we term a nested address.",
+                "These are often exploited for region-specific discounts but lead to unreliable outcomes from Location-Based Services (LBS) due to their lack of systematic recording in databases.",
+                "This issue significantly impacts companies like JD Logistics, one of the largest logistics companies in the world, which faces around 25,000 daily re-routing events caused by abnormal addresses.",
+                "These misrouted parcels, resulting from addresses that dispatch parcels to the wrong delivery stations, lead to additional transfers and re-routing, depicted in Figure 1 (red arrow).",
+                "This process incurs annual losses exceeding $2 million for JD Logistics.",
+                "Address rewriting, a critical procedure that aligns user-submitted addresses with standardized formats, can significantly reduce dispatching errors.",
+                "Empirical evidence suggests that refining user-provided addresses through rewriting, as illustrated in Figure 1 (blue arrow), can substantially diminish these errors.",
+                "Therefore, developing a comprehensive and adaptable address rewriting framework is imperative to process a wide array of erroneous user address inputs, enhancing the overall efficiency of LBS systems within the logistics sector.",
+                "Address rewriting is a special case within the broader field of query rewriting, which has gained prominence and widespread application across e-commerce (Peng et al., 2024 ; Qiu et al., 2021 ; Zhu et al., 2024a ), question-answering system (Shu et al., 2024a ; Ye et al., 2023 ; Ma et al., 2023 ), code search (Li et al., 2024 ; Liu and Mozafari, 2024 ).",
+                "Unlike e-commerce queries and natural language questions, addresses posses a more structured format and are closely tied to geographical information.",
+                "Conversely, they are less structured than code and embody more natural language semantics, positioning address rewriting as a distinct category within the spectrum of rewriting tasks.",
+                "Due to the close association of address rewriting with business-oriented applications such as geocoding, navigation and point-of-interest(POI) matching, which may intersect with proprietary algorithms at the heart of related companies’ main operations, there is a scarcity of published studies in this particular area.",
+                "Like query rewriting, existing literature on address rewriting can be classified into approaches based on Statistical Machine Translation(SMT) or Neural Machine Translation(NMT).",
+                "SMT-based methods leverage statistical models to transform an original address into its modified counterpart.",
+                "Such methods often encounter performance constraints due to the limited representation capabilities of statistical models as observed in the early Bing Maps address rewriting system outlined in (Roy et al., 2023 ).",
+                "NMT-based methods (Liu et al., 2021 ; Roy et al., 2023 ) employ an encoder-decoder architecture where the encoder maps original address into a latent representation, and the decoder translates this representation into the modified address.",
+                "Furthermore, some works (Kakkar and Babu, 2018a ; Tong et al., 2022 ) focus on extracting related information for address rewriting, which can be viewed as prerequisite task of address rewriting.",
+                "However, (Liu et al., 2021 ; Roy et al., 2023 ) require re-training when new addresses are added into database, a common occurrence in the industry.",
+                "(Liu et al., 2021 ) necessitates explicit geographical knowledge for generating meaningful embeddings, which may not always be readily available.",
+                "(Roy et al., 2023 ; Kakkar and Babu, 2018a ; Tong et al., 2022 ) are constrained by its focus on particular types of address anomalies, such as alternations, spell mistakes and alias, which represent only a fraction of the errors encountered real-world data stream, as illustrated in Appendix B .",
+                "Consequently, there is a pressing need for a robust framework for address rewriting that can operate effectively with the textual address data alone, handle adequate errors of address in a unified model and does not necessitate constant retraining with the addition of new addresses.",
+                "Retrieval-augmented Large Language Model is a potential solution to the constrained scope problem and retraining problem.",
+                "Firstly, with the development of LLM techniques(Achiam et al., 2023 ; Hadi et al., 2023 ; Chang et al., 2024 ), reasoning capability of LLM shows the potential to rectify extensive errors of addresses, even those never considered in previous works(Table 4 , in a unified model.",
+                "Secondly, LLM itself has the same retraining problem as previous works.",
+                "To solve this, Retrieval Augmented Generation(RAG) decouples knowledge storage and reasoning capability of LLM (Huang and Huang, 2024 ; Gao et al., 2023 ), making it possible to generate updated answers without retraining LLM, when new knowledge appears.",
+                "However, utilizing RAG-based LLM to solve address rewriting problem is still challenging, because: (1) current public LLMs lack address comprehension and related knowledge; (2) current RAG frameworks are mainly designed for question-answering tasks and natural language paragraphs data, whose semantics diverge far from addresses; (3) current objective alignment methods are mainly based on trainable reward model, which involves additional training efforts and may introduce bias and inaccuracies.",
+                "To solve these challenges, in this paper, we propose AddrLLM, an address rewriting framework based on retrieval augmented large language model.",
+                "We build a RAG framework specifically for address data, perform supervised fine-tuning for LLM on logistics related tasks, and design a bias-free and large-scale objective alignment framework based on JD’s LBS system.",
+                "In summary, the main contributions of this work are as follows: We are the first to explore the possibility of utilizing retrieval augmented large language model to rewrite address and subsequently deploy in real-world data stream.",
+                "We design a novel LLM-based framework, AddrLLM, integrating multi-instruction supervised fine-tuning, bias-free objective alignment and address-centric retrieval augmented generation modules, to solve challenges associated with adopting LLM to address rewriting.",
+                "By offline experiments, AddrLLM rectifies 43.9% abnormal addresses, and outperforms SoTA methods by 24.2%.",
+                "AddrLLM has been deployed at JD Logistics in Zhejiang province for over four months, and effectively reduced over 40% parcel re-routing caused by abnormal addresses among around 2 million daily parcels."
+            ]
+        },
+        "5": {
+            "4": [
+                "Lessons Learned: We summarize key lessons learned from work: Large Language Model shows powerful ability of reasoning, but still needs fine-tuning and objective alignment to meet the requirements of specific domain and task.",
+                "Retrieval-Augmented Generation(RAG) boosts LLM’s performance in our address rewriting scenario.",
+                "After deployment of LLM, RAG decreases the workload of updating knowledge, especially for a rapidly updating geocoding database.",
+                "Limitations: For the offline experiment, because of vast amount of training data required by fine-tuning LLM, it’s impractical to obtain a comprehensive analysis of all the incorrect address.",
+                "For example, in Table 5 , what are percentages of these errors in real-world address query.",
+                "Because of the black-box essential of LLM, we adopt a relatively conservative way to deploy our model.",
+                "Instead of directly incorporating our model into core of JD’s LBS system, which is the most critical system in a logistics company, we initially utilize it to rectify erroneous addresses after abnormal addresses detected.",
+                "Though it is a good way to examine model’s ability and robustness on real-world scenario, AddrLLM’s capabilities is not fully utilized.",
+                "Future Work: An autonomous method to analyze different types of errors in daily addresses.",
+                "After obtaining comprehensive analysis of erroneous addresses, train and test LLM’s rewriting ability on individual type of error.",
+                "Further examine and enhance LLM’s robustness, decrease its inference latency and incorporate it into the core of JD’s LBS system."
+            ]
+        },
+        "6": {},
+        "7": {}
+    },
+    "image_result": {
+        "3": {
+            "3.4.5": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    5,
+                    6
+                ]
+            }
+        },
+        "4(a)": {
+            "3.4.5": {
+                "related_sentences_ids": [
+                    1,
+                    4,
+                    7,
+                    8,
+                    11,
+                    12
+                ]
+            }
+        },
+        "4(b)": {
+            "3.4.5": {
+                "related_sentences_ids": [
+                    4,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            }
+        },
+        "5": {
+            "3.5": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.1": {
+                "related_sentences_ids": [
+                    2,
+                    4
+                ]
+            }
+        },
+        "2": {
+            "3.4": {
+                "related_sentences_ids": [
+                    0
+                ]
+            }
+        },
+        "3": {
+            "3.4.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "4": {
+            "1": {
+                "related_sentences_ids": [
+                    3,
+                    25,
+                    34
+                ]
+            }
+        },
+        "5": {
+            "4": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        }
+    }
+}

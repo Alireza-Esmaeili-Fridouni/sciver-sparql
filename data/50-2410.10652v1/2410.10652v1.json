@@ -1,0 +1,777 @@
+{
+    "title": "QueST: Querying Functional and Structural Niches on Spatial Transcriptomics Data via Contrastive Subgraph Embedding",
+    "abstract": "The functional or structural spatial regions within tissues, referred to as spatial niches, are elements for illustrating the spatial contexts of multicellular organisms. A key challenge is querying shared niches across diverse tissues, which is crucial for achieving a comprehensive understanding of the organization and phenotypes of cell populations. However, current data analysis methods predominantly focus on creating spatial-aware embeddings for cells, neglecting the development of niche-level representations for effective querying. To address this gap, we introduce QueST, a novel niche representation learning model designed for querying spatial niches across multiple samples. QueST utilizes a novel subgraph contrastive learning approach to explicitly capture niche-level characteristics and incorporates adversarial training to mitigate batch effects. We evaluate QueST on established benchmarks using human and mouse datasets, demonstrating its superiority over state-of-the-art graph representation learning methods in accurate niche queries. Overall, QueST offers a specialized model for spatial niche queries, paving the way for deeper insights into the patterns and mechanisms of cell spatial organization across tissues. Source code can be found at https://github.com/cmhimself/QueST.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "A spatial niche in tissue sections is a cell and its surroundings with specific functionality or structure. Cells within tissues operate in complex spatial niches, where their functions are significantly influenced by interactions with neighboring cells.\nThese niches are characterized by the spatial arrangement of cells and the molecular signals exchanged among them, playing a crucial role in regulating higher-order tissue functions such as immune responses, tissue regeneration, and disease progression (Wu et al., 2021  ###reference_b23###; Meylan et al., 2022  ###reference_b13###; Palla et al., 2022  ###reference_b14###). Importantly, the behavior of the same cell type can vary dramatically depending on its niche (Wagner et al., 2016  ###reference_b21###), underscoring the necessity of understanding the spatial context in cellular behavior.\nRecent advances in spatial transcriptomics technologies (Xia et al., 2019  ###reference_b26###; Eng et al., 2019  ###reference_b3###; Rao et al., 2020  ###reference_b15###; Rodriques et al., 2019  ###reference_b16###; Chen et al., 2022  ###reference_b1###) have enabled scientists to inspect this important biological component from a computational view, as these technologies manage to generate gene expression data for each cell or sequencing spot while preserving its location information. Some researchers have endeavored to develop context-aware representation learning methods on spatial transcriptomics data (Hu et al., 2021  ###reference_b7###; Dong & Zhang, 2022  ###reference_b2###; Long et al., 2023  ###reference_b10###). However, these methods focus on cell or node embedding clustering on a single spatial transcriptomics sample, limiting their application to studying spatial niches.\nAlso, most methods are unable to remove the batch effect, limiting their usability on multiple samples.\nExtending the analysis of spatial niches across multiple samples amplifies our ability to discern universal patterns and unique variations that single-sample studies might overlook. By integrating spatial transcriptomics data across different samples, including, different tissues, developmental stages, or disease conditions, we may uncover how similar niches or microenvironmental features manifest in diverse biological contexts, shedding light on the underlying mechanisms that drive normal physiology and pathological states. Recent researchers have made a step towards this multiple sample integration target (Zeira et al., 2022  ###reference_b28###; Xia et al., 2023  ###reference_b25###; Zhou et al., 2023  ###reference_b29###), which are the so-called ‘alignment’ methods. However, these methods focus on cross-sample similarity on the cell-cell level rather than considering it on a niche level. Although the cell-cell alignment results may generally indicate niche similarity structure, they cannot directly serve as niche similarity measurement. Furthermore, these methods are limited to aligning only two samples per training run, making them impractical for analyzing large cohorts of spatial transcriptomics samples.\nQuerying spatial niches across different samples presents several unique challenges. First, explicit representations are needed to compute the similarities among spatial niches and perform query tasks. However, existing graph deep learning methods typically focus on node embedding rather than subgraph embedding. Some methods (Wu et al., 2022  ###reference_b24###; Fischer et al., 2022  ###reference_b4###; Wang et al., 2023  ###reference_b22###) have tried to represent a subgraph via posing a pooling layer or readout function on the node embedding, but this simple approach cannot guarantee proper utilization of information within and between subgraphs under the self-supervised setting. Second, the gene expression data between different samples may contain considerable batch effect (Korsunsky et al., 2019  ###reference_b9###), which must be removed before comparing niches on a sample-wise level.\nTo address the above challenges, we present QueST, a novel niche representation learning model that explicitly learns biologically meaningful representations for spatial niches and can perform spatial niche queries across multiple samples. We construct benchmarks for the niche query problem with the Human Dorsolateral Prefrontal Cortex (DLPFC) dataset (Maynard et al., 2021  ###reference_b12###) and the Mouse Olfactory Bulb Tissue (MOBT) dataset (Guo et al., 2023  ###reference_b6###), and evaluate QueST against several state-of-the-art graph representation learning and alignment methods on these benchmarks. Our framework makes the following key contributions:\nNovel Niche Representation Learning Strategy: We introduce a novel graph contrastive learning strategy to explicitly learn the representation of a niche, which includes obtaining subgraph embedding via a pooling layer and partially shuffling the graph while leaving certain parts fixed to generate positive and negative niche pairs.\nAdversarial Batch Effect Removal: We borrow the idea of Adversarial Auto-encoder (Makhzani et al., 2015  ###reference_b11###) and introduce an adversarial training strategy to remove batch information from the model’s latent space during the training stage and empower the encoder with the ability to remove batch effect from unseen samples."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Task Formulation",
+            "text": "Consider a spatial transcriptomics dataset  that includes gene expression measurements for  cells,  genes, and  samples. For each cell , we have access to the gene expression vector , its spatial location , and a one-hot batch annotation  indicating the sample from which cell  originates.\nWe construct a spatial graph  based on the spatial proximity relationship among cells within each sample, where each node has node features that correspond to a cell’s gene expression vector. We define the -hop subgraph centered at cell  as its corresponding spatial niche, denoted as . Consequently, the dataset  will contain up to  niches in total. We categorize these niches into two sets:\nQuery niche set : a small set of niches that are well studied, possessing known properties of interest, such as specific cell type patterns.\nReference niche set : a larger set of niches where the properties of interest remain largely unknown and are worth exploration.\nNow we introduce the main objective of this paper:\nNiche Query Problem: What is the most similarity niche in  to a query niche in ?\nFigure 1  ###reference_### provides a schematic illustration of this problem. Each query niche corresponds to a ”similar niche(s)” area on a reference sample, where a series of niches will all serve as the correct answers to the Niche Query Problem. We aim for the model not only to identify a single correct niche within the ”similar niche(s)” area but also to reveal this entire area.\n###figure_1### Assume  is a given query niche and  is an arbitrary niche from the reference set. The objective of the niche query problem is:\nwhere  is a pairwise similarity function defined by the model .\nWe then define several metrics to evaluate ’s performance from the following two aspects:\nBest Niche Match Accuracy: This perspective examines whether  is accurate, requiring a ground truth metric for pairwise niche similarity. Since no existing niche similarity measurement is available, we derive this metric from ground truth cell type annotations, transforming the niche similarity problem into a subgraph similarity problem. We adopt the Wasserstein Weisfeiler-Lehman (WWL) Graph Kernel method (Togninalli et al., 2019  ###reference_b18###) to calculate the similarity value between two arbitrary subgraphs. This method involves multiple information aggregation iterations, where each vertex aggregates the node embeddings (initialized with cell type labels) from its neighbors and hashes the aggregated label into a new embedding for itself. This process can be defined as:\nAfter these iterations, we compute the Wasserstein distance between the node embedding matrices of the two niches, reversing it to establish the ground truth similarity measure:\nOverall Similarity Accuracy: This perspective assesses the accuracy of , which in essence reflects the model’s ability to reveal the entire ”similar niche(s)” region in Figure 1  ###reference_###. We compare the similarity results between  and  across the entire sample. Given a query niche  and a reference sample  with its corresponding niche set , each similarity function sim generates a similarity vector , with each entry representing the similarity value:\nWe then evaluate the agreements between  and  using the Pearson correlation metric:"
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "The QueST Approach",
+            "text": "In this section, we present QueST, the self-supervised graph auto-encoder framework, to query niches on multi-sample spatial transcriptomics data based on graph neural networks. Besides the main graph auto-encoder architecture, QueST has a contrastive learning module and an adversarial training module, which are two critical components that distinguish QueST from previous approaches. The contrastive learning module enables the model to discriminate between niches with different cell type compositions and topological structures, while the adversarial training module removes the batch effect from the latent niche representation. We present a schematic illustration of QueST model architecture in Figure 2  ###reference_###.\n###figure_2###"
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Contrastive Niche Representation Learning",
+            "text": "The main architecture of QueST uses a graph auto-encoder with GIN (Xu et al., 2018  ###reference_b27###). The graph encoder maps the normalized gene expression vector to a  dimensional latent space:\nwhere  is the node embedding of cell  after the -th encoder layer of GNN, with  initialized as .  is the number of layers of the encoder, and  is the node embedding of cell  after the encoder.  is a scalar that controls the weight of each node’s own feature in the aggregation process.\nHowever, this typical node-embedding fashion only learns a representation for each node or cell rather than for each niche. Even if the node embedding considers the k-hop neighborhood via information aggregation in Graph Neural Networks, the signal faints as the distance from the central node increases, while each cell should be treated equally within a niche when the prior knowledge of importance for each cell is absent. To emphasize this equal information aggregation within a niche, we add a pooling layer to force the model to learn the unbiased representation for the entire subgraph or niche centered at each cell:\nwhere  is the embedding of the niche centered at cell . We then introduce a typical graph decoder  and a reconstruction loss to make sure that the embedding contains enough information to reconstruct the input:\nTo make sure the niche embedding encodes both the local and global topological and structural information, we introduce a contrastive learning framework to enhance the quality of the niche embedding. Consider the spatial graph  for sample . During each training epoch, before  goes through the model, we conduct data augmentation via the following steps:\n1. Niche Fixing: we randomly sample a certain subset of nodes . For each niche with a central node in , we generate a positive and a negative pair in the next step. Denote this fixed niche set as .\n2. Graph Corruption: We generate a corrupted graph by randomly shuffling node features while preserving the graph structure. During this process, the nodes included by  will have their node features fixed, while the rest of the nodes will randomly exchange their node feature vectors. Denote the corrupted graph as . For each node , denote  as its corresponding node in the corrupted graph .\n3. Dual Encoding: Once the corrupted graph  is generated, both  and  will be fed into the model and will have its own latent niche representation denoted as  and .\n4. Contrastive Sampling: After obtaining  and , for each node  in  and its corresponding niche, we can define following the positive and negative embedding pair:\nPositive pair: ;\nNegative pair: , where  is randomly sampled from .\nAfter the data augmentation step, we define the following contrastive loss:\nwhere we build the contrastive loss following Deep Graph Infomax (Velickovic et al., 2019  ###reference_b20###), with  being a bilinear discriminator  which distinguishes the positive pair from the negative pair."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Batch Removal via Adversarial Training",
+            "text": "The above architecture is designed to learn niche representation on one single spatial transcriptomics sample. To enable QueST query niches across multiple samples, we develop an adversarial training method to remove the batch effect from the latent niche representation when training the model on multiple samples. The basic logic of this adversarial training is to make a discriminator to discriminate batch labels from the niche embeddings while simultaneously training the encoder adversarially to fool the batch discriminator. To achieve this, we input the latent niche representation  to a batch discriminator  to predict which sample this niche is from and use a Gradient Reversal Layer (Ganin et al., 2016  ###reference_b5###) for giving reverse gradient to the encoder. We denote the predicted batch labels as\nwhere GRL is:\nthen we have the following batch prediction loss:\nHowever, the removal of batch information from the latent representation will add difficulties to reconstruction, since the gene expression that which decoder is required to reconstruct still contains the batch effect. To mitigate the negative impact of batch removal on the reconstruction task, we add batch information back to the input of the decoder:\nand the reconstruction loss becomes"
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "QueST Overall Loss Function",
+            "text": "The overall loss function of QueST is defined as follows:\nwhere we set  as default across all experiments. For other hyperparameters and implementation details, please refer to section A.3  ###reference_###."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "Querying Niches in Latent Space",
+            "text": "Finally, we measure the similarity between two arbitrary spatial niches using the cosine similarity of their latent representation, which is used for the query:"
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "In this section, we present our experimental results. We set  as the default for the definition of a spatial niche across all experiments. For the WWL Graph Kernel, We set the iteration number to be 3 and use it as the ground truth similarity measurement."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Benchmark Construction",
+            "text": "As there are currently no available multi-sample datasets with niche-level annotations that can serve as benchmarks, we synthesize our niche query benchmarks based on existing spatial transcriptomics datasets with cell-type annotation.\nSpecifically, we use two widely used datasets in spatial transcriptomics: the Human Dorsolateral Prefrontal Cortex (DLPFC) dataset and the Mouse Olfactory Bulb Tissue (MOBT) dataset. These datasets represent niche query problems with varying levels of challenges. On each dataset, we first separate samples into query and reference set, and then generate niches that need to be queried. The DLPFC dataset consists of 12 samples from the human brain, with ground truth cell type annotation illustrated in Figure A.1  ###reference_###. We partition this dataset into a query set with 1 sample and a reference set with 11 samples. This setting requires the model to perform batch effect removal and niche query on a large cohort of spatial transcriptomics samples. The MOBT dataset contains 3 samples from different sequencing technologies including 10X Visium, Stereo-seq (Chen et al., 2022  ###reference_b1###) and Slide-seq V2 (Stickels et al., 2021  ###reference_b17###). The radius of data spots for each technology differs; they are  and , respectively. As the ground truth cell type annotation shown in Figure A.2  ###reference_###, the variation in spot resolution affects the spatial distribution of the sequencing spots or cells, which is an even harder task. It requires the niche query methods not only to remove the batch effect in gene expression but also to model the spatial context on heterogeneous graphs. We split the MOBT dataset into a query set with 1 sample from Stereo-seq and a reference set with 2 samples from 10X Visium and Slide-seq V2. The detailed description of these two datasets can be found in section A.1  ###reference_###.\nOnce the query and reference sample sets are established, any niche within the query sample can correspond to a niche query problem. In this paper, we generate several query niches by changing these two parameters:\n1. Size: This refers to the number of cells included in the niche. We consider three scenarios with the query niche containing 50, 100, and 200 cells.\n2. Cell Type Pattern: This refers to the number of cell types contained in the niche. We also examine three scenarios, where the query niche includes 1, 2, and 3 cell types.\nBy combining these two aspects of variation, in total 9 query niches can be defined for each query sample, as illustrated in Figure A.3  ###reference_### and Figure A.4  ###reference_###. See section A.2  ###reference_### for detailed generation of query niches.\nWe evaluate QueST’s performance against three popular graph deep learning methods in spatial transcriptomics: GraphST, SLAT, and STAGATE. GraphST and STAGATE are representation learning methods designed for single samples, utilizing GCN (Kipf & Welling, 2016  ###reference_b8###) and GAT (Veličković et al., 2017  ###reference_b19###) as their respective model backbones, while SLAT is tailored for the alignment of two spatial transcriptomics slides, employing LGCN (Xia et al., 2023  ###reference_b25###) as its backbone and SVD preprocessing for batch effect removal. Additionally, SLAT solves an optimal transport optimization problem in its latent space to establish node correspondence relationships between samples as alignment results. However, all these competing methods focus on node embedding learning; thus, we manually perform pooling on their embeddings to obtain niche representations. We utilize the cosine similarity between the representations of niches in reference samples and the query niche as the similarity measurement corresponding to these representation learning methods."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "QueST queries niches accurately on large cohorts of reference samples",
+            "text": "We first evaluate QueST’s performance on the DLPFC datasets. Table 1  ###reference_### presents the performance of GraphST, STAGATE, SLAT, and QueST on the DLPFC dataset, measured by the Overall Similarity Accuracy. As shown, the niche similarity results generated by QueST closely resemble the ground truth, achieving the highest Pearson correlation for 7 out of the 9 query niches. SLAT, utilizing its LGCN and batch correction module, also performs well, attaining the best results for the remaining 2 query niches. In contrast, the representation learning methods designed for single samples, including GraphST and STAGATE, perform poorly on this niche query task.\n###table_1### Figure 3  ###reference_### and Figure A.5  ###reference_###-A.9  ###reference_### showcase the spatial distribution of cosine similarity for the example query niche Layer5_Layer6_100. As shown in these figures, QueST visually aligns most closely with the ground truth, with the high-similarity regions closely following the ground truth patterns, exhibiting fewer noisy artifacts and a smoother gradient across the reference sample. This indicates that QueST excels at reproducing the similarity structure of the ground truth. In contrast, the other methods capture the general spatial similarity pattern but lack niche embedding learning, making their latent spaces unsuitable for accurately measuring niche similarity.\n###figure_3### Table 2  ###reference_### presents the performance of these methods based on Best Niche Match Accuracy. From this table, it is evident that QueST achieves the best results for nearly all query niches. These results are consistent with those from the Overall Similarity Accuracy, as a more reasonable similarity measurement is more likely to accurately address the Niche Query Problem. Figure 4  ###reference_### visualizes the niche query results for sample 151675, highlighting only the queried region’s cell types. We observe that QueST generates results that most closely match the results generated by ground truth similarity measurement, accurately capturing both the correct cell types and their adjacency relationships within the marked region. We also observe that alignment methods based on OT, such as SLAT, can find regions with cell type largely correct, but fail to produce a concentrated query area that corresponds to a local neighborhood or niche. This limitation arises because OT-based methods focus on computing cell-cell similarity rather than niche-niche similarity, mapping each cell in the query niche to its most similar counterpart in the reference niche. Therefore, while popular in multi-sample integration, these methods are not well-suited for the niche query task.\n###table_2### ###figure_4###"
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "QueST queries niche accurately across different sequencing technologies",
+            "text": "Next, we evaluate QueST’s performance on the Mouse Olfactory Bulb Tissue dataset. Table 3  ###reference_### shows the performance on the MOBT dataset in terms of the Overall Similarity Accuracy. Again, QueST achieves the highest Pearson correlation value on most of the query niches, demonstrating QueST’s superiority for querying niches across samples with varying sequencing technologies. Figure 5  ###reference_### and Figure A.10  ###reference_###-A.14  ###reference_### showcase the spatial distribution of cosine similarity of an example query niche GL_ONL_100. We observe that most of the results degrade significantly compared to those on DLPFC datasets, largely due to the substantial variations between samples introduced by the difference in sequencing technology. Nevertheless, QueST successfully retains most of the underlying similarity structure. In contrast, other methods suffer badly from this technical challenge, producing cosine similarity that almost spreads uniformly across the entire tissue, with low contrast between the target regions and the others.\n###table_3### ###figure_5### Similar trends are observed when assessing these methods on the MOBT dataset using Best Niche Match Accuracy. Table 4  ###reference_### summarizes the mean performance of the nine query niches across two reference samples, with QueST consistently delivering the best results for most query niches. Figure 6  ###reference_### visualizes the query results for the example niche GL_ONL_100, again showing that QueST’s outputs most closely resemble the ground truth.\n###table_4### ###figure_6###"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "QueST Ablation Experiments",
+            "text": "In this section, we present the results of the ablation experiments, as shown in Table 5  ###reference_###. From these results, we can draw several important observations:\nFirst, removing the contrastive learning module significantly degrades the model’s performance. This finding is intuitive, as the primary purpose of incorporating contrastive learning is to help the model distinguish between potentially similar yet fundamentally different niches (for instance, niches with the same cell type composition but different arrangements are treated as negative pairs) and to recognize identical niches in varying external environments (positive pairs). Our model employs subgraph pooling to generate niche embeddings, which can obscure the topological structure within the niche or subgraph. The introduction of contrastive learning effectively mitigates this issue.\nSecond, the absence of pooling also severely decreases the model’s performance. We argue that node embedding methods are ill-suited for the niche query problem. This is primarily due to the fact that, while the information aggregated in node embeddings considers the microenvironments surrounding each cell, the signal diminishes with increasing distance from neighboring cells to the central cell. Given that a spatial niche comprises dozens of cells, it is challenging to identify a dominant cell. Consequently, using the central cell’s node embedding as the representative for the entire niche can introduce significant bias when calculating the similarity between different niches.\nLastly, the removal of the batch discriminator has a relatively minor impact on the model’s performance. This may be attributed to the relatively small batch effects present in the DLPFC dataset. Nonetheless, the overall performance indicates that the batch discriminator contributes to more accurate niche similarity measurements across different samples.\n###table_5###"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Discussion and Conclusion",
+            "text": "In this study, we introduce the Niche Query Problem and develop QueST, a novel and specialized framework for querying spatial niches across diverse spatial transcriptomics samples. QueST employs a subgraph contrastive learning approach to explicitly learn niche representation, incorporates an adversarial training framework to perform batch correction, and finally uses cosine similarity between latent representation vectors to perform spatial niche query. Experimental results demonstrate the efficacy of these critical modules and validate QueST’s capability for accurately querying spatial niches in various settings. To the best of our knowledge, QueST is the first graph deep learning model tailored for querying spatial niches in spatial transcriptomics data. We believe that with the increased volume of spatial transcriptomic data, this niche query problem will be a foundation for investigating pan-cancer or cross-species studies, and both the QueST method and the query benchmark we developed will lay the groundwork for addressing this problem."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Appendix",
+            "text": "The DLPFC dataset contains 12 samples as summarized in Table A.1  ###reference_###:\n###table_6### Besides, the DLPFC contains 7 cell types in total, namely Layer1, Layer2, Layer3, Layer4, Layer5, Layer6, and WM, which corresponds to different layers of cortex and the white matter. The ground truth cell type annotation is depicted in Figure A.1  ###reference_###.\nThe MOBT dataset contains 3 samples as summarized in Table A.2  ###reference_###:\n###table_7### The MOBT dataset contains 5 cell types in total, which are EPL (External Plexiform Layer), GCL (Granular Cell Layer), GL (Glomerular Layer), MCL (Mitral Cell Layer), ONL (Olfactory Nerve Layer). We show the ground truth cell type annotation in Figure A.2  ###reference_###.\n###figure_7### ###figure_8### In this section, we describe how the query niches are selected in detail.\nFor the DLPFC dataset, we choose sample 151507 as the query sample, upon which we define the query niches. We propose the following three cell-type patterns:\nLayer4;\nLayer5 and Layer6;\nLayer3, Layer4 and Layer6.\nWith the niche size determined as 50, 100, and 200 cells beforehand, we select the region that satisfies these 9 different requirements respectively. For each setting, we first randomly determine an anchor cell for the query niche and expand this subgraph with its k-hop neighbors until the subgraph satisfies the size requirements. The query niches selected are visualized in Figure A.3  ###reference_###.\n###figure_9### For the MOBT dataset, we choose the Stereo-seq sample as the query sample and define query niches on it. We choose the following cell-type patterns:\nGCL;\nGL and ONL;\nGCL, MCL, and EPL.\nWe then set out to select appropriate regions with the same niche size requirements. Since the cell type distribution in this tissue is not as smooth as in the DLPFC dataset, it is hard to find a region that satisfies the cell type requirements. Instead, we choose regions that contain the required cell types with a proportion over 95%. The query niches of the MOBT dataset are shown in Figure A.4  ###reference_###.\n###figure_10### Here we present the default configuration for QueST in Table A.3  ###reference_###:\n###table_8### where the fix ratio refers to the fixed number of niches when generating positive and negative pairs, and the negative pair shuffle ratio is used to determine whether a shuffled subgraph can be sampled as a negative pair. QueST is implemented via PyTorch 2.2.1 and PyTorch Geometric 2.5.2. All experiments are done on an Nvidia A100-80G GPU.\nIn this section, we present the results of the niche Layer5_Layer6_100 on all samples of the DLPFC dataset, and GL_ONL_100 on all samples of the MOBT dataset. For results of the other niches, please refer to the supplementary materials."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Results for Pearson correlation on DLPFC dataset. We report the mean value on the 11 reference samples for each query niche.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T1.1\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.1.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.1.1\">Niche Name</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.2.1\">GraphST</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.3.1\">SLAT</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.4.1\">STAGATE</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.1.5.1\">QueST</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T1.1.2.1\">Layer3_Layer4_Layer5_100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.2.2\">0.476</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.2.3.1\">0.528</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.2.4\">0.130</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.2.5\">0.383</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.3.1\">Layer3_Layer4_Layer5_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.2\">0.477</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.3\">0.607</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.4\">0.102</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.3.5.1\">0.620</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.4.1\">Layer3_Layer4_Layer5_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.2\">0.335</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.3\">0.506</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.4\">0.068</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.4.5.1\">0.585</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.5.1\">Layer4_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.5.2\">0.288</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.5.3\">0.418</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.5.4\">0.062</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.5.5.1\">0.535</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.6.1\">Layer4_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.6.2\">0.285</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.6.3\">0.430</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.6.4\">0.063</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.6.5.1\">0.535</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.7.1\">Layer4_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.7.2\">0.282</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.7.3\">0.415</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.7.4\">0.058</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.7.5.1\">0.529</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.8.1\">Layer5_Layer6_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.8.2\">0.386</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.8.3\">0.658</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.8.4\">0.132</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.8.5.1\">0.802</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.9.1\">Layer5_Layer6_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.9.2\">0.463</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.9.3\">0.729</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.9.4\">0.152</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.9.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.9.5.1\">0.743</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.10.1\">Layer5_Layer6_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.10.2\">0.433</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.10.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.1.10.3.1\">0.720</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.10.4\">0.140</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.10.5\">0.714</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.1.11.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"S4.T1.1.11.2\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.1.11.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.1.11.4\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.1.11.5\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 1: Results for Pearson correlation on DLPFC dataset. We report the mean value on the 11 reference samples for each query niche."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Results for Subgraph Wasserstein Distance on DLPFC dataset. We report the mean value on the 11 reference samples.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T2.1\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.1.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.1\">Niche Name</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.1\">GraphST</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.3.1\">SLAT</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.4.1\">STAGATE</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.5.1\">QueST</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T2.1.2.1\">Layer3_Layer4_Layer5_100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.2\">0.917</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.2.3.1\">0.809</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.4\">0.936</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.5\">0.870</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.3.1\">Layer3_Layer4_Layer5_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2\">0.840</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.3\">0.842</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.4\">0.896</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.3.5.1\">0.837</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.4.1\">Layer3_Layer4_Layer5_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.2\">0.941</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3\">0.869</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.4\">0.957</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.4.5.1\">0.858</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.5.1\">Layer4_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.2\">0.946</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.3\">0.907</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4\">0.989</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.5.5.1\">0.883</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.6.1\">Layer4_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.2\">0.967</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.3\">0.910</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.4\">0.989</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.6.5.1\">0.897</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.7.1\">Layer4_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.7.2\">0.938</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.7.3\">0.891</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.7.4\">0.989</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.7.5.1\">0.889</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.8.1\">Layer5_Layer6_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.2\">0.758</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.3\">0.803</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.4\">0.969</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.8.5.1\">0.751</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.9.1\">Layer5_Layer6_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.2\">0.797</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.3\">0.776</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.4\">0.963</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.9.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.9.5.1\">0.771</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.10.1\">Layer5_Layer6_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.2\">0.781</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.3\">0.782</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.4\">0.968</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.10.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.10.5.1\">0.775</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T2.1.11.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"S4.T2.1.11.2\"></td>\n<td class=\"ltx_td\" id=\"S4.T2.1.11.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T2.1.11.4\"></td>\n<td class=\"ltx_td\" id=\"S4.T2.1.11.5\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 2: Results for Subgraph Wasserstein Distance on DLPFC dataset. We report the mean value on the 11 reference samples."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Results for Pearson Correlation on Mouse Olfactory Bulb Tissue dataset. We report the mean value on the 2 reference samples.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T3.1\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.1.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1\">Niche Name</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.2.1\">GraphST</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.3.1\">SLAT</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.4.1\">STAGATE</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.1\">QueST</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.1.2.1\">GCL_100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.2.2\">0.437</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.2.3\">0.769</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.2.4\">0.576</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.5.1\">0.777</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.3.1\">GCL_150</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.3.2\">0.518</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.3.3\">0.669</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.3.4\">0.539</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.3.5.1\">0.771</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.4.1\">GCL_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.4.2\">0.359</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.4.3\">0.747</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.4.4\">0.551</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.4.5.1\">0.773</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.5.1\">GCL_MCL_EPL_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.5.2\">0.130</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.5.3\">0.515</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.5.4\">0.215</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.5.5.1\">0.544</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.6.1\">GCL_MCL_EPL_150</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.6.2\">0.116</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.6.3.1\">0.572</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.6.4\">0.283</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.6.5\">0.557</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.7.1\">GCL_MCL_EPL_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.7.2\">0.223</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.7.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.7.3.1\">0.541</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.7.4\">0.081</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.7.5\">0.288</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.8.1\">GL_ONL_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.8.2\">0.211</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.8.3\">0.573</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.8.4\">-0.256</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.8.5.1\">0.766</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.9.1\">GL_ONL_150</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.9.2\">0.156</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.9.3\">0.691</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.9.4\">-0.237</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.9.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.9.5.1\">0.768</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.10.1\">GL_ONL_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.10.2\">0.241</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.10.3\">0.663</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.10.4\">-0.428</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.10.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.10.5.1\">0.812</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.1.11.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"S4.T3.1.11.2\"></td>\n<td class=\"ltx_td\" id=\"S4.T3.1.11.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T3.1.11.4\"></td>\n<td class=\"ltx_td\" id=\"S4.T3.1.11.5\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 3: Results for Pearson Correlation on Mouse Olfactory Bulb Tissue dataset. We report the mean value on the 2 reference samples."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Results for Subgraph Wasserstein Distance on Mouse Olfactory Bulb Tissue dataset. We report the mean value on the 2 reference samples.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T4.1\">\n<tr class=\"ltx_tr\" id=\"S4.T4.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.1.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.1.1.1\">Niche Name</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.1.2.1\">GraphST</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.1.3.1\">SLAT</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.1.4.1\">STAGATE</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.1.5.1\">QueST</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.1.2.1\">GCL_100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.1.2.2\">0.794</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.1.2.3\">0.741</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.1.2.4\">0.812</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.1.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.2.5.1\">0.729</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.3.1\">GCL_150</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.3.2\">0.800</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.3.3\">0.762</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.3.4\">0.883</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.3.5.1\">0.738</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.4.1\">GCL_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.4.2\">0.808</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.4.3\">0.729</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.4.4\">0.815</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.4.5.1\">0.692</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.5.1\">GCL_MCL_EPL_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.5.2\">0.819</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.5.3\">0.835</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.5.4\">0.894</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.5.5.1\">0.803</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.6.1\">GCL_MCL_EPL_150</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.6.2\">0.822</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.6.3.1\">0.772</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.6.4\">0.881</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.6.5\">0.797</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.7.1\">GCL_MCL_EPL_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.7.2\">0.839</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.7.3\">0.842</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.7.4\">0.926</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.7.5.1\">0.838</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.8.1\">GL_ONL_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.8.2\">0.918</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.8.3\">0.829</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.8.4\">0.865</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.8.5.1\">0.782</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.9.1\">GL_ONL_150</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.9.2\">0.848</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.9.3\">0.810</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.9.4\">0.870</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.9.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.9.5.1\">0.763</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.10.1\">GL_ONL_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.10.2\">0.906</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.10.3\">0.810</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.10.4\">0.887</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.1.10.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.1.10.5.1\">0.765</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.1.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.1.11.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"S4.T4.1.11.2\"></td>\n<td class=\"ltx_td\" id=\"S4.T4.1.11.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T4.1.11.4\"></td>\n<td class=\"ltx_td\" id=\"S4.T4.1.11.5\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 4: Results for Subgraph Wasserstein Distance on Mouse Olfactory Bulb Tissue dataset. We report the mean value on the 2 reference samples."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T5\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Ablation study for batch discriminator, contrastive learning and pooling on QueST model, where No-X means the QueST model without the X module. We report mean Pearson Correlation on the 11 reference samples of the DLPFC dataset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T5.1\">\n<tr class=\"ltx_tr\" id=\"S4.T5.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.1.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.1.1.1\">Niche Name</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.1.2.1\">No-Batch</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.1.3.1\">No-Contrastive</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.1.4.1\">No-Pooling</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.1.5.1\">QueST</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T5.1.2.1\">Layer3_Layer4_Layer5_100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.1.2.2\">0.302</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.1.2.3\">0.316</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.1.2.4\">0.260</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.1.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.2.5.1\">0.383</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.3.1\">Layer3_Layer4_Layer5_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.3.2\">0.402</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.3.3\">0.263</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.3.4\">0.306</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.3.5.1\">0.620</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.4.1\">Layer3_Layer4_Layer5_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.4.2\">0.524</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.4.3\">0.272</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.4.4\">0.369</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.4.5.1\">0.585</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.5.1\">Layer4_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.5.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.5.2.1\">0.540</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.5.3\">0.258</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.5.4\">0.226</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.5.5\">0.535</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.6.1\">Layer4_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.6.2\">0.527</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.6.3\">0.259</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.6.4\">0.343</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.6.5.1\">0.535</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.7.1\">Layer4_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.7.2\">0.508</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.7.3\">0.248</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.7.4\">0.213</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.7.5.1\">0.529</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.8.1\">Layer5_Layer6_100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.8.2\">0.647</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.8.3\">0.294</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.8.4\">0.496</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.8.5.1\">0.802</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.9.1\">Layer5_Layer6_200</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.9.2\">0.498</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.9.3\">0.393</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.9.4\">0.280</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.9.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.9.5.1\">0.743</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.10.1\">Layer5_Layer6_50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.10.2\">0.549</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.10.3\">0.399</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.10.4\">0.389</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.1.10.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.1.10.5.1\">0.714</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.1.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T5.1.11.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"S4.T5.1.11.2\"></td>\n<td class=\"ltx_td\" id=\"S4.T5.1.11.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T5.1.11.4\"></td>\n<td class=\"ltx_td\" id=\"S4.T5.1.11.5\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 5: Ablation study for batch discriminator, contrastive learning and pooling on QueST model, where No-X means the QueST model without the X module. We report mean Pearson Correlation on the 11 reference samples of the DLPFC dataset."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table A.1: </span>Summary of the DLPFC dataset</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A1.T1.1\">\n<tr class=\"ltx_tr\" id=\"A1.T1.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.1.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"A1.T1.1.1.1.1\">Sample ID</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T1.1.1.2.1\">Spot Number</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T1.1.1.3.1\">Gene Number</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T1.1.2.1\">151507</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T1.1.2.2\">4221</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T1.1.2.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.3.1\">151508</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.3.2\">4381</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.3.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.4.1\">151509</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.4.2\">4788</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.4.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.5.1\">151510</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.5.2\">4595</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.5.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.6.1\">151669</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.6.2\">3636</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.6.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.7.1\">151670</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.7.2\">3484</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.7.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.8.1\">151671</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.8.2\">4093</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.8.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.9.1\">151672</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.9.2\">3888</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.9.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.10.1\">151673</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.10.2\">3611</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.10.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.11.1\">151674</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.11.2\">3635</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.11.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.12\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.12.1\">151675</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.12.2\">3566</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.12.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.13\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.13.1\">151676</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.13.2\">3431</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T1.1.13.3\">33538</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T1.1.14\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T1.1.14.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"A1.T1.1.14.2\"></td>\n<td class=\"ltx_td\" id=\"A1.T1.1.14.3\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table A.1: Summary of the DLPFC dataset"
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table A.2: </span>Summary of the MOBT dataset</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A1.T2.1\">\n<tr class=\"ltx_tr\" id=\"A1.T2.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T2.1.1.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"A1.T2.1.1.1.1\">Sequencing Technology</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T2.1.1.2.1\">Spot Number</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T2.1.1.3.1\">Gene Number</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T2.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T2.1.2.1\">10X Visium</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T2.1.2.2\">1185</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T2.1.2.3\">5531</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T2.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T2.1.3.1\">Stereo-seq</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T2.1.3.2\">8762</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T2.1.3.3\">5531</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T2.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T2.1.4.1\">Slide-seq V2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T2.1.4.2\">18173</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T2.1.4.3\">5531</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T2.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T2.1.5.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"A1.T2.1.5.2\"></td>\n<td class=\"ltx_td\" id=\"A1.T2.1.5.3\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table A.2: Summary of the MOBT dataset"
+        },
+        "8": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table A.3: </span>Default configuration for QueST</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A1.T3.1\">\n<tr class=\"ltx_tr\" id=\"A1.T3.1.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.2.1\">\n<span class=\"ltx_rule\" style=\"width:100%;height:0.8pt;background:black;display:inline-block;\"> </span>\n<span class=\"ltx_text ltx_font_bold\" id=\"A1.T3.1.2.1.1\">config</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T3.1.2.2.1\">value</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A1.T3.1.3.1\">gnn type</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T3.1.3.2\">GIN</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.1\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.1.1\">\n of GIN</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.1.2\">0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.4.1\">encoder gnn layer number</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.4.2\">3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.5.1\">decoder gnn layer number</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.5.2\">1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.6.1\">bottleneck dimension</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.6.2\">32</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.7.1\">k</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.7.2\">3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.8.1\">fix ratio</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.8.2\">2%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.9.1\">negative pair shuffle ratio</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.9.2\">25%-75%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.10.1\">optimizer</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.10.2\">Adam</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.11.1\">learning rate</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.11.2\">0.001</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.12\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.12.1\">weight decay</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T3.1.12.2\">5e-4</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T3.1.13\">\n<td class=\"ltx_td ltx_align_left\" id=\"A1.T3.1.13.1\"><span class=\"ltx_rule\" style=\"width:100%;height:1.2pt;background:black;display:inline-block;\"> </span></td>\n<td class=\"ltx_td\" id=\"A1.T3.1.13.2\"></td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table A.3: Default configuration for QueST"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.10652v1_figure_1.png",
+            "caption": "Figure 1: Illustration of the Niche Query Problem",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/scheme/QueryScheme.png"
+        },
+        "2": {
+            "figure_path": "2410.10652v1_figure_2.png",
+            "caption": "Figure 2: QueST model architecture",
+            "url": "http://arxiv.org/html/2410.10652v1/x1.png"
+        },
+        "3": {
+            "figure_path": "2410.10652v1_figure_3.png",
+            "caption": "Figure 3: Visualization of cosine similarity of niche Layer5_Layer6_100 on sample 151675",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/main-pearson.png"
+        },
+        "4": {
+            "figure_path": "2410.10652v1_figure_4.png",
+            "caption": "Figure 4: Visualization of query result on example niche Layer5_Layer6_100. We show the cell type of the region which is determined by the method as the query result and mask the cell type of the rest part.",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/main-subgraph.png"
+        },
+        "5": {
+            "figure_path": "2410.10652v1_figure_5.png",
+            "caption": "Figure 5: Visualization of cosine similarity on example niche GL_ONL_100",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/main-pearson.png"
+        },
+        "6": {
+            "figure_path": "2410.10652v1_figure_6.png",
+            "caption": "Figure 6: Visualization of query result on example niche GL_ONL_100",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/main-subgraph.png"
+        },
+        "7": {
+            "figure_path": "2410.10652v1_figure_7.png",
+            "caption": "Figure A.1: ground truth cell type annotation on DLPFC dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/dlpfc-ground-truth-2.png"
+        },
+        "8": {
+            "figure_path": "2410.10652v1_figure_8.png",
+            "caption": "Figure A.2: ground truth cell type annotation on MOBT dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/mobt-ground-truth-2.png"
+        },
+        "9": {
+            "figure_path": "2410.10652v1_figure_9.png",
+            "caption": "Figure A.3: Query niches of the DLPFC dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/dlpfc-query-niche.png"
+        },
+        "10": {
+            "figure_path": "2410.10652v1_figure_10.png",
+            "caption": "Figure A.4: Query niches of the MOBT dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/mobt-query-niche.png"
+        },
+        "11": {
+            "figure_path": "2410.10652v1_figure_11.png",
+            "caption": "Figure A.5: Pearson Correlation of Ground Truth on the DLPFC dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/supp/pearson/supp-pearson-Layer5_Layer6_100-Ground_Truth.png"
+        },
+        "12": {
+            "figure_path": "2410.10652v1_figure_12.png",
+            "caption": "Figure A.6: Pearson Correlation of GraphST on the DLPFC dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/supp/pearson/supp-pearson-Layer5_Layer6_100-GraphST.png"
+        },
+        "13": {
+            "figure_path": "2410.10652v1_figure_13.png",
+            "caption": "Figure A.7: Pearson Correlation of SLAT on the DLPFC dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/supp/pearson/supp-pearson-Layer5_Layer6_100-SLAT.png"
+        },
+        "14": {
+            "figure_path": "2410.10652v1_figure_14.png",
+            "caption": "Figure A.8: Pearson Correlation of STAGATE on the DLPFC dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/supp/pearson/supp-pearson-Layer5_Layer6_100-STAGATE.png"
+        },
+        "15": {
+            "figure_path": "2410.10652v1_figure_15.png",
+            "caption": "Figure A.9: Pearson Correlation of QUEST on the DLPFC dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/DLPFC/supp/pearson/supp-pearson-Layer5_Layer6_100-QUEST.png"
+        },
+        "16": {
+            "figure_path": "2410.10652v1_figure_16.png",
+            "caption": "Figure A.10: Pearson Correlation of Ground Truth on the MOBT dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/supp/pearson/supp-pearson-GL_ONL_100-Ground_Truth.png"
+        },
+        "17": {
+            "figure_path": "2410.10652v1_figure_17.png",
+            "caption": "Figure A.11: Pearson Correlation of GraphST on the MOBT dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/supp/pearson/supp-pearson-GL_ONL_100-GraphST.png"
+        },
+        "18": {
+            "figure_path": "2410.10652v1_figure_18.png",
+            "caption": "Figure A.12: Pearson Correlation of SLAT on the MOBT dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/supp/pearson/supp-pearson-GL_ONL_100-SLAT.png"
+        },
+        "19": {
+            "figure_path": "2410.10652v1_figure_19.png",
+            "caption": "Figure A.13: Pearson Correlation of STAGATE on the MOBT dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/supp/pearson/supp-pearson-GL_ONL_100-STAGATE.png"
+        },
+        "20": {
+            "figure_path": "2410.10652v1_figure_20.png",
+            "caption": "Figure A.14: Pearson Correlation of QUEST on the MOBT dataset",
+            "url": "http://arxiv.org/html/2410.10652v1/extracted/5925561/figure/MouseOlfactoryBulbTissue/supp/pearson/supp-pearson-GL_ONL_100-QUEST.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Spatiotemporal transcriptomic atlas of mouse organogenesis using dna\nnanoball-patterned arrays.",
+                "author": "Ao Chen, Sha Liao, Mengnan Cheng, Kailong Ma, Liang Wu, Yiwei Lai, Xiaojie Qiu,\nJin Yang, Jiangshan Xu, Shijie Hao, et al.",
+                "venue": "Cell, 185(10):1777–1792, 2022.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Deciphering spatial domains from spatially resolved transcriptomics\nwith an adaptive graph attention auto-encoder.",
+                "author": "Kangning Dong and Shihua Zhang.",
+                "venue": "Nature communications, 13(1):1739, 2022.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Transcriptome-scale super-resolved imaging in tissues by rna\nseqfish+.",
+                "author": "Chee-Huat Linus Eng, Michael Lawson, Qian Zhu, Ruben Dries, Noushin Koulena,\nYodai Takei, Jina Yun, Christopher Cronin, Christoph Karp, Guo-Cheng Yuan,\net al.",
+                "venue": "Nature, 568(7751):235–239, 2019.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Graph neural networks learn emergent tissue properties from spatial\nmolecular profiles.",
+                "author": "David S Fischer, Mayar Ali, Sabrina Richter, Ali Ertürk, and Fabian Theis.",
+                "venue": "bioRxiv, pp.  2022–12, 2022.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Domain-adversarial training of neural networks.",
+                "author": "Yaroslav Ganin, Evgeniya Ustinova, Hana Ajakan, Pascal Germain, Hugo\nLarochelle, François Laviolette, Mario March, and Victor Lempitsky.",
+                "venue": "Journal of machine learning research, 17(59):1–35, 2016.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Spiral: integrating and aligning spatially resolved transcriptomics\ndata across different experiments, conditions, and technologies.",
+                "author": "Tiantian Guo, Zhiyuan Yuan, Yan Pan, Jiakang Wang, Fengling Chen, Michael Q\nZhang, and Xiangyu Li.",
+                "venue": "Genome Biology, 24(1):241, 2023.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Spagcn: Integrating gene expression, spatial location and histology\nto identify spatial domains and spatially variable genes by graph\nconvolutional network.",
+                "author": "Jian Hu, Xiangjie Li, Kyle Coleman, Amelia Schroeder, Nan Ma, David J Irwin,\nEdward B Lee, Russell T Shinohara, and Mingyao Li.",
+                "venue": "Nature methods, 18(11):1342–1351, 2021.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Semi-supervised classification with graph convolutional networks.",
+                "author": "Thomas N Kipf and Max Welling.",
+                "venue": "arXiv preprint arXiv:1609.02907, 2016.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Fast, sensitive and accurate integration of single-cell data with\nharmony.",
+                "author": "Ilya Korsunsky, Nghia Millard, Jean Fan, Kamil Slowikowski, Fan Zhang, Kevin\nWei, Yuriy Baglaenko, Michael Brenner, Po-ru Loh, and Soumya Raychaudhuri.",
+                "venue": "Nature methods, 16(12):1289–1296, 2019.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Spatially informed clustering, integration, and deconvolution of\nspatial transcriptomics with graphst.",
+                "author": "Yahui Long, Kok Siong Ang, Mengwei Li, Kian Long Kelvin Chong, Raman Sethi,\nChengwei Zhong, Hang Xu, Zhiwei Ong, Karishma Sachaphibulkij, Ao Chen, et al.",
+                "venue": "Nature Communications, 14(1):1155, 2023.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Adversarial autoencoders.",
+                "author": "Alireza Makhzani, Jonathon Shlens, Navdeep Jaitly, Ian Goodfellow, and Brendan\nFrey.",
+                "venue": "arXiv preprint arXiv:1511.05644, 2015.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Transcriptome-scale spatial gene expression in the human dorsolateral\nprefrontal cortex.",
+                "author": "Kristen R Maynard, Leonardo Collado-Torres, Lukas M Weber, Cedric Uytingco,\nBrianna K Barry, Stephen R Williams, Joseph L Catallini, Matthew N Tran,\nZachary Besich, Madhavi Tippani, et al.",
+                "venue": "Nature neuroscience, 24(3):425–436, 2021.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Tertiary lymphoid structures generate and propagate anti-tumor\nantibody-producing plasma cells in renal cell cancer.",
+                "author": "Maxime Meylan, Florent Petitprez, Etienne Becht, Antoine Bougoüin, Guilhem\nPupier, Anne Calvez, Ilenia Giglioli, Virginie Verkarre, Guillaume Lacroix,\nJohanna Verneau, et al.",
+                "venue": "Immunity, 55(3):527–541, 2022.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Spatial components of molecular tissue biology.",
+                "author": "Giovanni Palla, David S Fischer, Aviv Regev, and Fabian J Theis.",
+                "venue": "Nature Biotechnology, 40(3):308–318,\n2022.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Bridging genomics and tissue pathology: 10x genomics explores new\nfrontiers with the visium spatial gene expression solution.",
+                "author": "Nikhil Rao, Sheila Clark, and Olivia Habern.",
+                "venue": "Genetic Engineering & Biotechnology News, 40(2):50–51, 2020.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Slide-seq: A scalable technology for measuring genome-wide expression\nat high spatial resolution.",
+                "author": "Samuel G Rodriques, Robert R Stickels, Aleksandrina Goeva, Carly A Martin, Evan\nMurray, Charles R Vanderburg, Joshua Welch, Linlin M Chen, Fei Chen, and\nEvan Z Macosko.",
+                "venue": "Science, 363(6434):1463–1467, 2019.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Highly sensitive spatial transcriptomics at near-cellular resolution\nwith slide-seqv2.",
+                "author": "Robert R Stickels, Evan Murray, Pawan Kumar, Jilong Li, Jamie L Marshall,\nDaniela J Di Bella, Paola Arlotta, Evan Z Macosko, and Fei Chen.",
+                "venue": "Nature biotechnology, 39(3):313–319,\n2021.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Wasserstein weisfeiler-lehman graph kernels.",
+                "author": "Matteo Togninalli, Elisabetta Ghisu, Felipe Llinares-López, Bastian Rieck,\nand Karsten Borgwardt.",
+                "venue": "Advances in neural information processing systems, 32, 2019.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Graph attention networks.",
+                "author": "Petar Veličković, Guillem Cucurull, Arantxa Casanova, Adriana Romero,\nPietro Lio, and Yoshua Bengio.",
+                "venue": "arXiv preprint arXiv:1710.10903, 2017.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Deep graph infomax.",
+                "author": "Petar Velickovic, William Fedus, William L Hamilton, Pietro Liò, Yoshua\nBengio, and R Devon Hjelm.",
+                "venue": "ICLR (Poster), 2(3):4, 2019.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Revealing the vectors of cellular identity with single-cell genomics.",
+                "author": "Allon Wagner, Aviv Regev, and Nir Yosef.",
+                "venue": "Nature biotechnology, 34(11):1145–1160,\n2016.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Neural similarity search on supergraph containment.",
+                "author": "Hanchen Wang, Jianke Yu, Xiaoyang Wang, Chen Chen, Wenjie Zhang, and Xuemin\nLin.",
+                "venue": "IEEE Transactions on Knowledge and Data Engineering,\n36(1):281–295, 2023.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Comprehensive analysis of spatial architecture in primary liver\ncancer.",
+                "author": "Rui Wu, Wenbo Guo, Xinyao Qiu, Shicheng Wang, Chengjun Sui, Qiuyu Lian, Jianmin\nWu, Yiran Shan, Zhao Yang, Shuai Yang, et al.",
+                "venue": "Science Advances, 7(51):eabg3750, 2021.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Space-gm: geometric deep learning of disease-associated\nmicroenvironments from multiplex spatial protein profiles.",
+                "author": "Zhenqin Wu, Alexandro E Trevino, Eric Wu, Kyle Swanson, Honesty J Kim, H Blaize\nD’Angio, Ryan Preska, Gregory W Charville, Piero D Dalerba, Ann Marie\nEgloff, et al.",
+                "venue": "bioRxiv, pp.  2022–05, 2022.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Spatial-linked alignment tool (slat) for aligning heterogenous\nslices.",
+                "author": "Chen-Rui Xia, Zhi-Jie Cao, Xin-Ming Tu, and Ge Gao.",
+                "venue": "Nature Communications, 14(1):7236, 2023.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Spatial transcriptome profiling by merfish reveals subcellular rna\ncompartmentalization and cell cycle-dependent gene expression.",
+                "author": "Chenglong Xia, Jean Fan, George Emanuel, Junjie Hao, and Xiaowei Zhuang.",
+                "venue": "Proceedings of the National Academy of Sciences, 116(39):19490–19499, 2019.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "How powerful are graph neural networks?",
+                "author": "Keyulu Xu, Weihua Hu, Jure Leskovec, and Stefanie Jegelka.",
+                "venue": "arXiv preprint arXiv:1810.00826, 2018.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Alignment and integration of spatial transcriptomics data.",
+                "author": "Ron Zeira, Max Land, Alexander Strzalkowski, and Benjamin J Raphael.",
+                "venue": "Nature Methods, 19(5):567–575, 2022.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Integrating spatial transcriptomics data across different conditions,\ntechnologies and developmental stages.",
+                "author": "Xiang Zhou, Kangning Dong, and Shihua Zhang.",
+                "venue": "Nature Computational Science, 3(10):894–906, 2023.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.10652v1",
+    "Chart": [
+        "3",
+        "5",
+        "6",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "2": [
+                "Consider a spatial transcriptomics dataset that includes gene expression measurements for cells, genes, and samples.",
+                "For each cell , we have access to the gene expression vector , its spatial location , and a one-hot batch annotation indicating the sample from which cell originates.",
+                "We construct a spatial graph based on the spatial proximity relationship among cells within each sample, where each node has node features that correspond to a cell’s gene expression vector.",
+                "We define the -hop subgraph centered at cell as its corresponding spatial niche, denoted as .",
+                "Consequently, the dataset will contain up to niches in total.",
+                "We categorize these niches into two sets: Query niche set : a small set of niches that are well studied, possessing known properties of interest, such as specific cell type patterns.",
+                "Reference niche set : a larger set of niches where the properties of interest remain largely unknown and are worth exploration.",
+                "Now we introduce the main objective of this paper: Niche Query Problem: What is the most similarity niche in to a query niche in ?",
+                "Figure 1 provides a schematic illustration of this problem.",
+                "Each query niche corresponds to a ”similar niche(s)” area on a reference sample, where a series of niches will all serve as the correct answers to the Niche Query Problem.",
+                "We aim for the model not only to identify a single correct niche within the ”similar niche(s)” area but also to reveal this entire area.",
+                "Assume is a given query niche and is an arbitrary niche from the reference set.",
+                "The objective of the niche query problem is: where is a pairwise similarity function defined by the model .",
+                "We then define several metrics to evaluate ’s performance from the following two aspects: Best Niche Match Accuracy: This perspective examines whether is accurate, requiring a ground truth metric for pairwise niche similarity.",
+                "Since no existing niche similarity measurement is available, we derive this metric from ground truth cell type annotations, transforming the niche similarity problem into a subgraph similarity problem.",
+                "We adopt the Wasserstein Weisfeiler-Lehman (WWL) Graph Kernel method (Togninalli et al., 2019 ) to calculate the similarity value between two arbitrary subgraphs.",
+                "This method involves multiple information aggregation iterations, where each vertex aggregates the node embeddings (initialized with cell type labels) from its neighbors and hashes the aggregated label into a new embedding for itself.",
+                "This process can be defined as: After these iterations, we compute the Wasserstein distance between the node embedding matrices of the two niches, reversing it to establish the ground truth similarity measure: Overall Similarity Accuracy: This perspective assesses the accuracy of , which in essence reflects the model’s ability to reveal the entire ”similar niche(s)” region in Figure 1 .",
+                "We compare the similarity results between and across the entire sample.",
+                "Given a query niche and a reference sample with its corresponding niche set , each similarity function sim generates a similarity vector , with each entry representing the similarity value: We then evaluate the agreements between and using the Pearson correlation metric:"
+            ]
+        },
+        "2": {
+            "3": [
+                "In this section, we present QueST, the self-supervised graph auto-encoder framework, to query niches on multi-sample spatial transcriptomics data based on graph neural networks.",
+                "Besides the main graph auto-encoder architecture, QueST has a contrastive learning module and an adversarial training module, which are two critical components that distinguish QueST from previous approaches.",
+                "The contrastive learning module enables the model to discriminate between niches with different cell type compositions and topological structures, while the adversarial training module removes the batch effect from the latent niche representation.",
+                "We present a schematic illustration of QueST model architecture in Figure 2 ."
+            ]
+        },
+        "3": {
+            "4.2": [
+                "We first evaluate QueST’s performance on the DLPFC datasets.",
+                "Table 1 presents the performance of GraphST, STAGATE, SLAT, and QueST on the DLPFC dataset, measured by the Overall Similarity Accuracy.",
+                "As shown, the niche similarity results generated by QueST closely resemble the ground truth, achieving the highest Pearson correlation for 7 out of the 9 query niches.",
+                "SLAT, utilizing its LGCN and batch correction module, also performs well, attaining the best results for the remaining 2 query niches.",
+                "In contrast, the representation learning methods designed for single samples, including GraphST and STAGATE, perform poorly on this niche query task.",
+                "Figure 3 and Figure A.5 -A.9 showcase the spatial distribution of cosine similarity for the example query niche Layer5_Layer6_100.",
+                "As shown in these figures, QueST visually aligns most closely with the ground truth, with the high-similarity regions closely following the ground truth patterns, exhibiting fewer noisy artifacts and a smoother gradient across the reference sample.",
+                "This indicates that QueST excels at reproducing the similarity structure of the ground truth.",
+                "In contrast, the other methods capture the general spatial similarity pattern but lack niche embedding learning, making their latent spaces unsuitable for accurately measuring niche similarity.",
+                "Table 2 presents the performance of these methods based on Best Niche Match Accuracy.",
+                "From this table, it is evident that QueST achieves the best results for nearly all query niches.",
+                "These results are consistent with those from the Overall Similarity Accuracy, as a more reasonable similarity measurement is more likely to accurately address the Niche Query Problem.",
+                "Figure 4 visualizes the niche query results for sample 151675, highlighting only the queried region’s cell types.",
+                "We observe that QueST generates results that most closely match the results generated by ground truth similarity measurement, accurately capturing both the correct cell types and their adjacency relationships within the marked region.",
+                "We also observe that alignment methods based on OT, such as SLAT, can find regions with cell type largely correct, but fail to produce a concentrated query area that corresponds to a local neighborhood or niche.",
+                "This limitation arises because OT-based methods focus on computing cell-cell similarity rather than niche-niche similarity, mapping each cell in the query niche to its most similar counterpart in the reference niche.",
+                "Therefore, while popular in multi-sample integration, these methods are not well-suited for the niche query task."
+            ]
+        },
+        "4": {
+            "4.2": [
+                "We first evaluate QueST’s performance on the DLPFC datasets.",
+                "Table 1 presents the performance of GraphST, STAGATE, SLAT, and QueST on the DLPFC dataset, measured by the Overall Similarity Accuracy.",
+                "As shown, the niche similarity results generated by QueST closely resemble the ground truth, achieving the highest Pearson correlation for 7 out of the 9 query niches.",
+                "SLAT, utilizing its LGCN and batch correction module, also performs well, attaining the best results for the remaining 2 query niches.",
+                "In contrast, the representation learning methods designed for single samples, including GraphST and STAGATE, perform poorly on this niche query task.",
+                "Figure 3 and Figure A.5 -A.9 showcase the spatial distribution of cosine similarity for the example query niche Layer5_Layer6_100.",
+                "As shown in these figures, QueST visually aligns most closely with the ground truth, with the high-similarity regions closely following the ground truth patterns, exhibiting fewer noisy artifacts and a smoother gradient across the reference sample.",
+                "This indicates that QueST excels at reproducing the similarity structure of the ground truth.",
+                "In contrast, the other methods capture the general spatial similarity pattern but lack niche embedding learning, making their latent spaces unsuitable for accurately measuring niche similarity.",
+                "Table 2 presents the performance of these methods based on Best Niche Match Accuracy.",
+                "From this table, it is evident that QueST achieves the best results for nearly all query niches.",
+                "These results are consistent with those from the Overall Similarity Accuracy, as a more reasonable similarity measurement is more likely to accurately address the Niche Query Problem.",
+                "Figure 4 visualizes the niche query results for sample 151675, highlighting only the queried region’s cell types.",
+                "We observe that QueST generates results that most closely match the results generated by ground truth similarity measurement, accurately capturing both the correct cell types and their adjacency relationships within the marked region.",
+                "We also observe that alignment methods based on OT, such as SLAT, can find regions with cell type largely correct, but fail to produce a concentrated query area that corresponds to a local neighborhood or niche.",
+                "This limitation arises because OT-based methods focus on computing cell-cell similarity rather than niche-niche similarity, mapping each cell in the query niche to its most similar counterpart in the reference niche.",
+                "Therefore, while popular in multi-sample integration, these methods are not well-suited for the niche query task."
+            ]
+        },
+        "5": {
+            "4.3": [
+                "Next, we evaluate QueST’s performance on the Mouse Olfactory Bulb Tissue dataset.",
+                "Table 3 shows the performance on the MOBT dataset in terms of the Overall Similarity Accuracy.",
+                "Again, QueST achieves the highest Pearson correlation value on most of the query niches, demonstrating QueST’s superiority for querying niches across samples with varying sequencing technologies.",
+                "Figure 5 and Figure A.10 -A.14 showcase the spatial distribution of cosine similarity of an example query niche GL_ONL_100.",
+                "We observe that most of the results degrade significantly compared to those on DLPFC datasets, largely due to the substantial variations between samples introduced by the difference in sequencing technology.",
+                "Nevertheless, QueST successfully retains most of the underlying similarity structure.",
+                "In contrast, other methods suffer badly from this technical challenge, producing cosine similarity that almost spreads uniformly across the entire tissue, with low contrast between the target regions and the others.",
+                "Similar trends are observed when assessing these methods on the MOBT dataset using Best Niche Match Accuracy.",
+                "Table 4 summarizes the mean performance of the nine query niches across two reference samples, with QueST consistently delivering the best results for most query niches.",
+                "Figure 6 visualizes the query results for the example niche GL_ONL_100, again showing that QueST’s outputs most closely resemble the ground truth."
+            ]
+        },
+        "6": {
+            "4.3": [
+                "Next, we evaluate QueST’s performance on the Mouse Olfactory Bulb Tissue dataset.",
+                "Table 3 shows the performance on the MOBT dataset in terms of the Overall Similarity Accuracy.",
+                "Again, QueST achieves the highest Pearson correlation value on most of the query niches, demonstrating QueST’s superiority for querying niches across samples with varying sequencing technologies.",
+                "Figure 5 and Figure A.10 -A.14 showcase the spatial distribution of cosine similarity of an example query niche GL_ONL_100.",
+                "We observe that most of the results degrade significantly compared to those on DLPFC datasets, largely due to the substantial variations between samples introduced by the difference in sequencing technology.",
+                "Nevertheless, QueST successfully retains most of the underlying similarity structure.",
+                "In contrast, other methods suffer badly from this technical challenge, producing cosine similarity that almost spreads uniformly across the entire tissue, with low contrast between the target regions and the others.",
+                "Similar trends are observed when assessing these methods on the MOBT dataset using Best Niche Match Accuracy.",
+                "Table 4 summarizes the mean performance of the nine query niches across two reference samples, with QueST consistently delivering the best results for most query niches.",
+                "Figure 6 visualizes the query results for the example niche GL_ONL_100, again showing that QueST’s outputs most closely resemble the ground truth."
+            ]
+        },
+        "7": {},
+        "8": {},
+        "9": {},
+        "10": {},
+        "11": {},
+        "12": {},
+        "13": {},
+        "14": {},
+        "15": {},
+        "16": {},
+        "17": {},
+        "18": {},
+        "19": {},
+        "20": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "4.2": [
+                "We first evaluate QueST’s performance on the DLPFC datasets.",
+                "Table 1 presents the performance of GraphST, STAGATE, SLAT, and QueST on the DLPFC dataset, measured by the Overall Similarity Accuracy.",
+                "As shown, the niche similarity results generated by QueST closely resemble the ground truth, achieving the highest Pearson correlation for 7 out of the 9 query niches.",
+                "SLAT, utilizing its LGCN and batch correction module, also performs well, attaining the best results for the remaining 2 query niches.",
+                "In contrast, the representation learning methods designed for single samples, including GraphST and STAGATE, perform poorly on this niche query task.",
+                "Figure 3 and Figure A.5 -A.9 showcase the spatial distribution of cosine similarity for the example query niche Layer5_Layer6_100.",
+                "As shown in these figures, QueST visually aligns most closely with the ground truth, with the high-similarity regions closely following the ground truth patterns, exhibiting fewer noisy artifacts and a smoother gradient across the reference sample.",
+                "This indicates that QueST excels at reproducing the similarity structure of the ground truth.",
+                "In contrast, the other methods capture the general spatial similarity pattern but lack niche embedding learning, making their latent spaces unsuitable for accurately measuring niche similarity.",
+                "Table 2 presents the performance of these methods based on Best Niche Match Accuracy.",
+                "From this table, it is evident that QueST achieves the best results for nearly all query niches.",
+                "These results are consistent with those from the Overall Similarity Accuracy, as a more reasonable similarity measurement is more likely to accurately address the Niche Query Problem.",
+                "Figure 4 visualizes the niche query results for sample 151675, highlighting only the queried region’s cell types.",
+                "We observe that QueST generates results that most closely match the results generated by ground truth similarity measurement, accurately capturing both the correct cell types and their adjacency relationships within the marked region.",
+                "We also observe that alignment methods based on OT, such as SLAT, can find regions with cell type largely correct, but fail to produce a concentrated query area that corresponds to a local neighborhood or niche.",
+                "This limitation arises because OT-based methods focus on computing cell-cell similarity rather than niche-niche similarity, mapping each cell in the query niche to its most similar counterpart in the reference niche.",
+                "Therefore, while popular in multi-sample integration, these methods are not well-suited for the niche query task."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "We first evaluate QueST’s performance on the DLPFC datasets.",
+                "Table 1 presents the performance of GraphST, STAGATE, SLAT, and QueST on the DLPFC dataset, measured by the Overall Similarity Accuracy.",
+                "As shown, the niche similarity results generated by QueST closely resemble the ground truth, achieving the highest Pearson correlation for 7 out of the 9 query niches.",
+                "SLAT, utilizing its LGCN and batch correction module, also performs well, attaining the best results for the remaining 2 query niches.",
+                "In contrast, the representation learning methods designed for single samples, including GraphST and STAGATE, perform poorly on this niche query task.",
+                "Figure 3 and Figure A.5 -A.9 showcase the spatial distribution of cosine similarity for the example query niche Layer5_Layer6_100.",
+                "As shown in these figures, QueST visually aligns most closely with the ground truth, with the high-similarity regions closely following the ground truth patterns, exhibiting fewer noisy artifacts and a smoother gradient across the reference sample.",
+                "This indicates that QueST excels at reproducing the similarity structure of the ground truth.",
+                "In contrast, the other methods capture the general spatial similarity pattern but lack niche embedding learning, making their latent spaces unsuitable for accurately measuring niche similarity.",
+                "Table 2 presents the performance of these methods based on Best Niche Match Accuracy.",
+                "From this table, it is evident that QueST achieves the best results for nearly all query niches.",
+                "These results are consistent with those from the Overall Similarity Accuracy, as a more reasonable similarity measurement is more likely to accurately address the Niche Query Problem.",
+                "Figure 4 visualizes the niche query results for sample 151675, highlighting only the queried region’s cell types.",
+                "We observe that QueST generates results that most closely match the results generated by ground truth similarity measurement, accurately capturing both the correct cell types and their adjacency relationships within the marked region.",
+                "We also observe that alignment methods based on OT, such as SLAT, can find regions with cell type largely correct, but fail to produce a concentrated query area that corresponds to a local neighborhood or niche.",
+                "This limitation arises because OT-based methods focus on computing cell-cell similarity rather than niche-niche similarity, mapping each cell in the query niche to its most similar counterpart in the reference niche.",
+                "Therefore, while popular in multi-sample integration, these methods are not well-suited for the niche query task."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "Next, we evaluate QueST’s performance on the Mouse Olfactory Bulb Tissue dataset.",
+                "Table 3 shows the performance on the MOBT dataset in terms of the Overall Similarity Accuracy.",
+                "Again, QueST achieves the highest Pearson correlation value on most of the query niches, demonstrating QueST’s superiority for querying niches across samples with varying sequencing technologies.",
+                "Figure 5 and Figure A.10 -A.14 showcase the spatial distribution of cosine similarity of an example query niche GL_ONL_100.",
+                "We observe that most of the results degrade significantly compared to those on DLPFC datasets, largely due to the substantial variations between samples introduced by the difference in sequencing technology.",
+                "Nevertheless, QueST successfully retains most of the underlying similarity structure.",
+                "In contrast, other methods suffer badly from this technical challenge, producing cosine similarity that almost spreads uniformly across the entire tissue, with low contrast between the target regions and the others.",
+                "Similar trends are observed when assessing these methods on the MOBT dataset using Best Niche Match Accuracy.",
+                "Table 4 summarizes the mean performance of the nine query niches across two reference samples, with QueST consistently delivering the best results for most query niches.",
+                "Figure 6 visualizes the query results for the example niche GL_ONL_100, again showing that QueST’s outputs most closely resemble the ground truth."
+            ]
+        },
+        "4": {
+            "4.3": [
+                "Next, we evaluate QueST’s performance on the Mouse Olfactory Bulb Tissue dataset.",
+                "Table 3 shows the performance on the MOBT dataset in terms of the Overall Similarity Accuracy.",
+                "Again, QueST achieves the highest Pearson correlation value on most of the query niches, demonstrating QueST’s superiority for querying niches across samples with varying sequencing technologies.",
+                "Figure 5 and Figure A.10 -A.14 showcase the spatial distribution of cosine similarity of an example query niche GL_ONL_100.",
+                "We observe that most of the results degrade significantly compared to those on DLPFC datasets, largely due to the substantial variations between samples introduced by the difference in sequencing technology.",
+                "Nevertheless, QueST successfully retains most of the underlying similarity structure.",
+                "In contrast, other methods suffer badly from this technical challenge, producing cosine similarity that almost spreads uniformly across the entire tissue, with low contrast between the target regions and the others.",
+                "Similar trends are observed when assessing these methods on the MOBT dataset using Best Niche Match Accuracy.",
+                "Table 4 summarizes the mean performance of the nine query niches across two reference samples, with QueST consistently delivering the best results for most query niches.",
+                "Figure 6 visualizes the query results for the example niche GL_ONL_100, again showing that QueST’s outputs most closely resemble the ground truth."
+            ]
+        },
+        "5": {
+            "4.4": [
+                "In this section, we present the results of the ablation experiments, as shown in Table 5 .",
+                "From these results, we can draw several important observations: First, removing the contrastive learning module significantly degrades the model’s performance.",
+                "This finding is intuitive, as the primary purpose of incorporating contrastive learning is to help the model distinguish between potentially similar yet fundamentally different niches (for instance, niches with the same cell type composition but different arrangements are treated as negative pairs) and to recognize identical niches in varying external environments (positive pairs).",
+                "Our model employs subgraph pooling to generate niche embeddings, which can obscure the topological structure within the niche or subgraph.",
+                "The introduction of contrastive learning effectively mitigates this issue.",
+                "Second, the absence of pooling also severely decreases the model’s performance.",
+                "We argue that node embedding methods are ill-suited for the niche query problem.",
+                "This is primarily due to the fact that, while the information aggregated in node embeddings considers the microenvironments surrounding each cell, the signal diminishes with increasing distance from neighboring cells to the central cell.",
+                "Given that a spatial niche comprises dozens of cells, it is challenging to identify a dominant cell.",
+                "Consequently, using the central cell’s node embedding as the representative for the entire niche can introduce significant bias when calculating the similarity between different niches.",
+                "Lastly, the removal of the batch discriminator has a relatively minor impact on the model’s performance.",
+                "This may be attributed to the relatively small batch effects present in the DLPFC dataset.",
+                "Nonetheless, the overall performance indicates that the batch discriminator contributes to more accurate niche similarity measurements across different samples."
+            ]
+        },
+        "6": {},
+        "7": {},
+        "8": {}
+    },
+    "image_result": {
+        "3": {
+            "4.2": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "5": {
+            "4.3": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "6": {
+            "4.3": {
+                "related_sentences_ids": [
+                    9
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "4": {
+            "4.3": {
+                "related_sentences_ids": [
+                    8
+                ]
+            }
+        },
+        "5": {
+            "4.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            }
+        }
+    }
+}

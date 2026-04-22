@@ -1,0 +1,694 @@
+{
+    "title": "Flat-LoRA: Low-Rank Adaption over a Flat Loss Landscape",
+    "abstract": "Fine-tuning large-scale pre-trained models is prohibitively expensive in terms of computational and memory costs. Low-Rank Adaptation (LoRA), a popular Parameter-Efficient Fine-Tuning (PEFT) method, provides an efficient way to fine-tune models by optimizing only a low-rank matrix. Despite recent progress made in improving LoRA’s performance, the connection between the LoRA optimization space and the original full parameter space is often overlooked. A solution that appears flat in the LoRA space may exist sharp directions in the full parameter space, potentially harming generalization performance.\nIn this paper, we propose Flat-LoRA, an efficient approach that seeks a low-rank adaptation located in a flat region of the full parameter space.\nInstead of relying on the well-established sharpness-aware minimization approach, which can incur significant computational and memory burdens, we utilize random weight perturbation with a Bayesian expectation loss objective to maintain training efficiency and design a refined perturbation generation strategy for improved performance.\nExperiments on natural language processing and image classification tasks with various architectures demonstrate the effectiveness of our approach.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Pre-training followed by fine-tuning is a widely adopted training pipeline among modern machine learning practitioners for achieving state-of-the-art (SOTA) performance (Girshick et al., 2014  ###reference_b6###; Kolesnikov et al., 2020  ###reference_b15###; Wortsman et al., 2022  ###reference_b39###; Yu et al., 2024  ###reference_b41###), leveraging the versatile knowledge within the pre-trained models. However, the enormous size of these pre-trained models makes fine-tuning all parameters for downstream tasks resource-intensive, making it impractical to store optimizer states or multiple model weights when dealing with multiple tasks. Recently, Low-Rank Adaptation (LoRA) (Hu et al., 2022  ###reference_b12###) has been proposed to address this resource challenge. In LoRA fine-tuning, only a low-rank matrix is optimized and then added to the pre-trained weights after training, incurring no additional computational or memory costs during inference. This approach significantly reduces the number of trainable parameters, thereby lowering the training cost as well as storage cost when dealing with different tasks.\nMany works have been proposed to enhance the performance of LoRA by introducing more dedicated budgets for rank allocation (Zhang et al., 2023  ###reference_b42###), decomposing optimization for direction and magnitude updates (Liu et al., 2024  ###reference_b29###), or designing better initialization strategy for LoRA parameters (Meng et al., 2024  ###reference_b30###; Wang et al., 2024  ###reference_b36###), etc. These studies demonstrate the significant potential for improving LoRA performance.\nHowever, the connection between the LoRA optimization space and the original full parameter space is often overlooked. Essentially, LoRA restricts training to a much lower-dimensional subspace, and its performance depends on the properties of the solutions within this subspace in relation to the full parameter space, as the merged weights are ultimately used during inference.\nAs illustrated in Figure 1  ###reference_###, a flat minima in the LoRA space (blue) may exhibit sharp direction (red) in the view of the full parameter space, which may degenerate the generation performance.\n###figure_1### It is widely believed that a flatter loss landscape can lead to better generalization performance (Hochreiter & Schmidhuber, 1994  ###reference_b10###, 1997  ###reference_b11###). This idea has given rise to a well-established training strategy called Sharpness-Aware Minimization (SAM), which has shown great generalization improvement in training neural networks. Applying SAM to large language models (LLMs)’ training together with LoRA is certainly promising, but there are several issues should be discussed. First, unlike the existing attempts that flatten the landscape in a LoRA subspace (Li et al., 2024a  ###reference_b19###), which is not aware of the sharpness outside the LoRA space,\nwe pursue a solution that aligns with a flatter loss landscape in the full weight space. Second, the original SAM doubles the training time cost, which is impractical for fine-tuning large models.\nAdditionally, to capture the sharpness in the full parameter space, we need to calculate the gradients of the full weight parameters, which contradicts the principles of parameter-efficient fine-tuning (PEFT). To cope with these challenges, we propose using random weight perturbations to maintain time and memory efficiency and design effective generation strategies to improve generalization performance.\nOur main contribution can be summarized as follows:\nWe propose Flat-LoRA that firstly aims to optimize the sharpness of the loss landscape within the full parameter space where the low-rank adaptation resides. It incurs minimal additional computational and memory costs and can be easily integrated with existing techniques to enhance LoRA performance, delivering consistent improvements.\nWe propose to use expected Bayesian loss to optimize the sharpness for keeping the training efficiency and design effective generation strategy to generate random weight perturbation to enhance the generalization performance, making it easy for practical usage.\nExperiments on natural language processing and computer vision tasks with various architectures to demonstrate that our approach can achieve state-of-the-art performance."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": "Flat minima and generalization.\nThe connection between the flatness of local minima and generalization has received much attention (Hochreiter & Schmidhuber, 1997  ###reference_b11###; Chaudhari et al., 2017  ###reference_b2###; Keskar et al., 2017  ###reference_b14###; Dinh et al., 2017  ###reference_b4###; Izmailov et al., 2018  ###reference_b13###; Li et al., 2018b  ###reference_b21###; Zhou et al., 2020  ###reference_b44###; Li et al., 2022a  ###reference_b22###; Li & Giannakis, 2023  ###reference_b18###; Li et al., 2024d  ###reference_b28###, b  ###reference_b26###).\nRecently, many works have tried to improve the model generalization by seeking flat minima (Tsuzuku et al., 2020  ###reference_b34###; Zheng et al., 2021  ###reference_b43###; Bisla et al., 2022  ###reference_b1###; Li et al., 2022d  ###reference_b25###). For example, Chaudhari et al. (2017  ###reference_b2###) proposed Entropy-SGD to search for flat regions by minimizing local entropy.\nWen et al. (2018  ###reference_b38###) designed SmoothOut framework to smooth out the sharp minima.\nNotably, Sharpness-Aware Minimization (SAM) (Foret et al., 2020  ###reference_b5###) established a generic training scheme for seeking flat minima by formulating the optimization as a min-max problem and encouraged parameters sitting in neighborhoods with uniformly low loss, achieving state-of-the-art generalization improvements across various tasks.\nHowever, it requires twice the training time as regular training, limiting its application to large model training.\nAnother promising branch of methods recovers flat minima by minimizing the expected Bayesian training loss under random weight perturbation (RWP) (Bisla et al., 2022  ###reference_b1###), which is efficient as no additional gradient step is required. Li et al. (2024c  ###reference_b27###) further enhance generalization performance by introducing an adaptive random perturbation generation strategy and a mixed loss objective. However, when applying these approaches to PEFT training, we must be mindful of the additional memory and time costs they may introduce.\nLow-rank adaption. Recent works have indicated that the intrinsic dimension for optimizing deep neural networks (DNNs) may be much lower than the number of parameters (Li et al., 2018a  ###reference_b20###; Gur-Ari et al., 2018  ###reference_b7###; Wu et al., 2024  ###reference_b40###). Li et al. (2022b  ###reference_b23###) demonstrated that the training trajectory of DNNs can be low-dimensional and propose subspace optimization to enhance training efficiency and robustness (Li et al., 2022c  ###reference_b24###).\nLow-Rank Adaptation (LoRA) was proposed to model the weight changes for each layer during fine-tuning, aiming to reduce training costs. It effectively decreases the number of trainable parameters, thereby lowering the memory burden for training and storage. This approach is currently mainstream because it avoids adding any overhead during inference while often demonstrating strong performance. Many works have been proposed to enhance the performance of LoRA by introducing more dedicated budgets for rank allocation (Zhang et al., 2023  ###reference_b42###), decomposing optimization for direction and magnitude updates (Liu et al., 2024  ###reference_b29###), designing better initialization strategy for LoRA parameters (Meng et al., 2024  ###reference_b30###; Wang et al., 2024  ###reference_b36###), or better aligning each gradient step to the full fine-tuning  (Wang & Liang, 2024  ###reference_b37###), etc."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": "In this section, we first give a brief review on the low-rank adaption (LoRA). We then introduce our LoRA optimization objective considering the flatness of the landscape. We finally describe our random perturbation generation strategy for effectively improving the generalization performance."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "LoRA: Low-Rank Adaption",
+            "text": "Based on the finding that DNNs’ optimization happens in a subspace with much smaller dimensions than the number of parameters (Li et al., 2018a  ###reference_b20###, 2022b  ###reference_b23###), LoRA utilizes low-rank matrices to model the weight change for each layers’ weights  during the fine-tuning as , where  is a scaling factor,  and  with the rank  to achieve parameter efficiency.\nFor the original output , the modified forward pass is\nDuring the initialization of LoRA, matrix  is commonly initialized with Kaiming distribution (He et al., 2015  ###reference_b9###) and matrix  is set to zeros. During the training, only the low-rank matrices  and  are optimized with the pre-trained weight  being frozen. During the inference, the low-rank matrices  are merged to the pre-trained weight , and in this way there is no additional computational or memory costs."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "LoRA with a Flat Landscape",
+            "text": "Despite recent works have made great efforts for improving LoRA performance, most works focus solely on finding a solution performing well within the LoRA solution space, specifically the rank  matrix space . For example, Li et al. (2024a  ###reference_b19###) consider applying SAM to LoRA parameters and study the properties of LoRA parameters with SAM:\nHowever, solely considering the properties of the optimization subspace defined by LoRA parameters may present several limitations.\nDuring inference, the low-rank matrices  are merged into the pre-trained weights .\nA solution that performs well within the LoRA subspace may reside in a sharp region of the full parameter space, as illustrated in Figure 1  ###reference_###, potentially harming overall generalization performance.\nTherefore, it is crucial to consider the loss landscape of , where  denotes the loss objective. In other words, we need to find a low rank adaption  that positions the merged weights in a flat region of the full parameter space.\nFollowing the well-established sharpness-aware minimization (SAM) objective (Foret et al., 2020  ###reference_b5###), we can formulate the flat loss objective as follows:\nHowever, directly applying SAM to optimize the sharpness of the merged weight space has several disadvantages: 1) it doubles the training cost, which is less desirable with large models, and 2) it requires storing an additional copy of weights for perturbation, which contradicts the principle of parameter-efficient fine-tuning. To achieve a flatter loss landscape while maintaining time and memory efficiency, we propose relaxing the maximization problem in Eq. (3  ###reference_###) to an expectation, resulting in the following Bayesian expected loss objective:\nwhere  controls the variance of the noise, which we will describe in the next section. This expected loss can be seen as applying a smoothing filter over the loss landscape within the full parameter space, and optimizing it can help recover flatter minima. (Bisla et al., 2022  ###reference_b1###).\nFor each optimization step, we would sample a noise  and calculate the perturbed gradient to optimize the low-rank matrices  and . Note that the noise is generated based on the model weights, thus incurring no additional gradient steps as SAM does."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Effective Random Perturbation Generation",
+            "text": "We then describe how to effectively generate random weight perturbation, which is the core for improving the generalization performance. Let . In this paper, we have experimented with various schemes for noise generation and hope to find the most effective one for random weight perturbation generation that could benefit the community. For the merged weight  that represents a linear layer with input dimension  and output dimension , our design considers the following two perspectives:\nFilter structure: we aim to generate the weight noise by filter (Bisla et al., 2022  ###reference_b1###). There contains  filters  that process the input . Elements within a filter of larger norm should receive a larger strength of perturbation.\nInput dimension: we hope that the variance introduced to the forward pass by the added random weight perturbation is independent of the input dimension. Given an input dimension , the magnitude of noise added to each element should be scaled by a factor of .\nFinally, our new weight noise generation scheme is formulated as follows:\nwhere  denotes a matrix of size  with all ones. Here  is the hyper-parameter that needs to be chosen for controlling the perturbation strength.\nWe then interpret adding random weight perturbation as variance injection during the forward propagation.\nConsider the hypothesis that the variance of the input  is .\nThen we have:\nThus, by injecting weight perturbations, we introduce variance with a rate of  into the forward pass. It is important to note that since we introduce a magnitude of\n for noise generation (see Equ. (5  ###reference_###)), this variance ratio is independent of the input dimension. Additionally, we note that this variance will not increase exponentially during the forward propagation of the network due to the presence of layer normalization.\nMemory is an important factor to consider to PEFT training.\nTo optimize Eqn. (4  ###reference_###), we first generate random perturbation  and then perform gradient descent with . Thus, we need to store the weight perturbation for recovering the weight after obtaining the perturbed gradient. When model is large, storing a copy of weight perturbation is prohibitive. Luckily, for random weight perturbation, we only need to store the seed for random generator and corresponding norms for each filter , allowing us to recover the random perturbation  when necessary. This approach incurs minimal additional memory and offers significant advantages over SAM, which requires calculating the full gradient, thereby necessitating a hard copy of the perturbation that cannot be reduced.\nFinally, we note that the noise injection step can be seamlessly integrated into mixed-precision training even without the need to store the filter norms, which is commonly used in large-scale training. Specifically, in mixed-precision training, we maintain two copies of the weights: the full-precision FP32 weights and the half-precision BF16 weights in memory. We can inject noise during the half-precision auto-cast step, thus eliminating the need to store a copy of the weight perturbation or the filter norms."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "In this section, we evaluate the performance of Flat-LoRA on various benchmark datasets. We first conduct experiments on Natural Language Understanding tasks using a subset of GLUE datasets (Wang et al., 2019  ###reference_b35###) with T5-base model (Raffel et al., 2020  ###reference_b33###). We then experiment over image classification tasks with CLIP ViT-B/32 model (Radford et al., 2021  ###reference_b32###). We finally give ablation studies and discussions on our method. The code will be released."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experiments on Natural Language Understanding",
+            "text": "Setting.\nWe finetune the T5-Base model on several datasets from GLUE benchmark, including MNLI, SST, CoLA, QNLI, and MRPC. Performance is evaluated on the development set using accuracy as the primary metric. We use lora with rank 8 and 16 with lora alpha 16. We finetune the models with 10 epochs with a cosine learning rate schedule, except for MNLI and QNLI we use 1 epochs. We use learning rate of 0.0005 for LoRA fine-tuning and 0.0001 for full fine-tuning with weight decay 0.1. The random perturbation strength  is set to 0.05 with an cosine increasing strategy. Mean and standard deviations are calculated over 3 independent trials.\nResults.\nAs shown in Table 1  ###reference_###, Flat-LoRA consistently outperforms LoRA for ranks 8 and 16, achieving average performance gains of 0.38% and 0.56%, respectively. In some cases, the performance of LoRA deteriorates when increasing the rank from 8 to 16, as seen with the MRPC dataset, which is relatively small and susceptible to overfitting. Flat-LoRA effectively addresses the overfitting issue and achieves greater improvements with increasing LoRA rank, demonstrating the advantages of our flat loss objective."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Experiments on Image Classification",
+            "text": "Setting. We finetune the CLIP-ViT-B/32 model on five image classification tasks, including CIFAR-10/100 (Krizhevsky & Hinton, 2009  ###reference_b17###), Cars (Krause et al., 2013  ###reference_b16###), SVHN (Netzer et al., 2011  ###reference_b31###), and DTD (Cimpoi et al., 2014  ###reference_b3###).\nWe resize all input image to a size of 224x224 and freeze the classification head. We try LoRA with rank 8 and 16 and finetune the models with 10 epochs with a cosine annealing schedule. The learning rate is set to 0.0005 for LoRA and  for full fine-tuning with weight decay 0.1. The random perturbation strength  is set to 0.15 with an cosine increasing strategy. Mean and standard deviations are calculated over 3 independent trials.\nResults.\nWe measure the performance with classification accuracy and report the results in Table 2  ###reference_###. We observe that Flat-LoRA consistently outperforms LoRA with ranks 8 and 16, showing average improvements of 0.56% and 0.74%, respectively. Notably, Flat-LoRA with rank 8 surpasses both LoRA with rank 16 and full fine-tuning by 0.28%. These results confirm the effectiveness of our flat loss objective on improving LoRA performance.\n###figure_2### ###figure_3###"
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Ablation Study and Discussion",
+            "text": "We then compare our approach with other recently proposed methods for improving LoRA, including initialization-based methods such as PiSSA and LoRA-GA, as well as optimization-based methods like DoRA and LoRA+. Our experiments are conducted on the CoLA and MRPC datasets using the T5-base model with lora rank 8. The results are presented in Table 3  ###reference_###.\nWe observe that Flat-LoRA consistently outperforms previous methods by 0.53%. Furthermore, our flat loss objective can be easily integrated with earlier approaches to yield consistent improvements by 0.31% to 0.93%. This highlights the effectiveness of considering the sharpness of the full parameter space.\nNote that here we adopt a stronger training baseline, including employing a larger learning rate and longer training epochs, which achieves significantly better performance than the results reported in previous work (Wang et al., 2024  ###reference_b36###).\nIn fact, CoLA and MRPC are two datasets that achieve that most significant improvement by LoRA-GA reported in the original paper (Wang et al., 2024  ###reference_b36###).\nUnder our experimental settings, LoRA-GA does not demonstrate advantages over vanilla LoRA and may even perform worse. This may be because LoRA-GA provides a smart initialization strategy by maximizing gradient alignment with full parameter training, allowing for quicker convergence to a good local optimum (e.g., achieved in just one epoch as noted in Wang et al. (2024  ###reference_b36###)). However, this approach may not be optimal for reaching a better global optimum.\nFollowing the settings in Section 4.1  ###reference_### and 4.2  ###reference_###,\nwe test the performance of Flat-LoRA under different lora ranks. The results are shown in Figure 2  ###reference_###. We observe that Flat-LoRA consistently outperforms LoRA across different LoRA ranks. Even with low rank 1, which is typically underfit and the performance is not the best, Flat-LoRA still brings significant performance improvement over LoRA, by +1.10% on MRPC and +1.15% on CIFAR-100. This highlights the importance of considering the sharpness of the full parameter space. Additionally, as the LoRA rank increases, LoRA’s performance can degrade due to overfitting, such as on MRPC with T5-Base. Flat-LoRA helps mitigate overfitting by finding flatter minima that generalize better.\nThus, we conclude that Flat-LoRA can improve the LoRA performance not only in low-rank scenarios where little full parameter space information is considered, but also in high-rank setting for overcoming the overfitting."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we introduce Flat-LoRA, an efficient low-rank adaptation approach that aims to optimize the sharpness of the loss landscape within the full parameter space that LoRA situates in. Deviating from standard sharpness-aware approach that incurs significant computation and memory burdens, we employ a Bayesian expectation loss objective minima and utilize designed random weight perturbations to pursuit flat minima, maintaining the training speed and memory efficiency characteristic of parameter-efficient fine-tuning. Flat-LoRA achieves state-of-the-art performance in LoRA fine-tuning and can be easily integrated with previous methods for consistent improvements. Extensive experiments on natural language processing and computer vision tasks demonstrate the effectiveness of our approach."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Results (%) on fine-tuning T5-base with Full Fine-tuning and LoRA variants on a subset of GLUE datasets.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.25\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.25.26.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T1.25.26.1.1\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.25.26.1.2\">MNLI</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.25.26.1.3\">SST2</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.25.26.1.4\">CoLA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.25.26.1.5\">QNLI</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T1.25.26.1.6\">MRPC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.25.26.1.7\">Avg.</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.5.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T1.5.5.6\">Full FT</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.1.1.1\">86.19<sub class=\"ltx_sub\" id=\"S4.T1.1.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.1.1.1.1.1\">±0.04</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.2.2.2\">94.15<sub class=\"ltx_sub\" id=\"S4.T1.2.2.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.2.2.2.1.1\">±0.09</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.3.3.3\">82.84<sub class=\"ltx_sub\" id=\"S4.T1.3.3.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.3.3.3.1.1\">±0.12</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.4.4\">93.10<sub class=\"ltx_sub\" id=\"S4.T1.4.4.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.4.4.4.1.1\">±0.04</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.5.5.5\">89.22<sub class=\"ltx_sub\" id=\"S4.T1.5.5.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.5.5.5.1.1\">±0.23</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.5.5.7\">89.10</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.10.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T1.10.10.6\">LoRA (r=8)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.6.6.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.6.6.1.1\">86.24<sub class=\"ltx_sub\" id=\"S4.T1.6.6.1.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.6.6.1.1.1.1\">±0.02</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.7.7.2\">94.55<sub class=\"ltx_sub\" id=\"S4.T1.7.7.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.7.7.2.1.1\">±0.07</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.8.8.3\">82.20<sub class=\"ltx_sub\" id=\"S4.T1.8.8.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.8.8.3.1.1\">±0.22</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.9.9.4\">93.06<sub class=\"ltx_sub\" id=\"S4.T1.9.9.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.9.9.4.1.1\">±0.03</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.10.10.5\">88.97<sub class=\"ltx_sub\" id=\"S4.T1.10.10.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.10.10.5.1.1\">±0.42</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.10.10.7\">89.00</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.15.15\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T1.15.15.6\">Flat-LoRA (r=8)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.11.11.1\">86.20<sub class=\"ltx_sub\" id=\"S4.T1.11.11.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.11.11.1.1.1\">±0.04</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.12.12.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.12.12.2.1\">94.75<sub class=\"ltx_sub\" id=\"S4.T1.12.12.2.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.12.12.2.1.1.1\">±0.20</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.13.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.13.3.1\">83.19<sub class=\"ltx_sub\" id=\"S4.T1.13.13.3.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.13.13.3.1.1.1\">±0.38</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.14.14.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.14.14.4.1\">93.16<sub class=\"ltx_sub\" id=\"S4.T1.14.14.4.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.14.14.4.1.1.1\">±0.09</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.15.15.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.15.15.5.1\">89.59<sub class=\"ltx_sub\" id=\"S4.T1.15.15.5.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.15.15.5.1.1.1\">±0.37</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.15.15.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.15.15.7.1\">89.38</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.20.20\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T1.20.20.6\">LoRA (r=16)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.16.16.1\">86.49<sub class=\"ltx_sub\" id=\"S4.T1.16.16.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.16.16.1.1.1\">±0.06</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.17.17.2\">94.52<sub class=\"ltx_sub\" id=\"S4.T1.17.17.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.17.17.2.1.1\">±0.21</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.18.18.3\">82.89<sub class=\"ltx_sub\" id=\"S4.T1.18.18.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.18.18.3.1.1\">±0.44</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.19.19.4\">92.97<sub class=\"ltx_sub\" id=\"S4.T1.19.19.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.19.19.4.1.1\">±0.05</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.20.20.5\">88.89<sub class=\"ltx_sub\" id=\"S4.T1.20.20.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.20.20.5.1.1\">±0.64</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.20.20.7\">89.15</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.25.25\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T1.25.25.6\">Flat-LoRA (r=16)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.21.21.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.21.21.1.1\">86.51<sub class=\"ltx_sub\" id=\"S4.T1.21.21.1.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.21.21.1.1.1.1\">±0.01</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.22.22.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.22.22.2.1\">94.84<sub class=\"ltx_sub\" id=\"S4.T1.22.22.2.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.22.22.2.1.1.1\">±0.02</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.23.23.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.23.23.3.1\">84.08<sub class=\"ltx_sub\" id=\"S4.T1.23.23.3.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.23.23.3.1.1.1\">±0.31</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.24.24.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.24.24.4.1\">93.28<sub class=\"ltx_sub\" id=\"S4.T1.24.24.4.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.24.24.4.1.1.1\">±0.03</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T1.25.25.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.25.25.5.1\">89.83<sub class=\"ltx_sub\" id=\"S4.T1.25.25.5.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T1.25.25.5.1.1.1\">±0.64</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.25.25.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.25.25.7.1\">89.71</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: Results (%) on fine-tuning T5-base with Full Fine-tuning and LoRA variants on a subset of GLUE datasets."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Results (%) on fine-tuning CLIP ViT-B/32 with full fine-tuning and LoRA variants on image classification datasets.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.25\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.25.26.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T2.25.26.1.1\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.25.26.1.2\">CIFAR-10</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.25.26.1.3\">CIFAR-100</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.25.26.1.4\">Cars</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.25.26.1.5\">SVHN</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T2.25.26.1.6\">DTD</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.25.26.1.7\">Avg.</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.6\">Full FT</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.1.1.1\">97.99<sub class=\"ltx_sub\" id=\"S4.T2.1.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.1.1.1.1.1\">±0.01</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.2.2.2\">89.06<sub class=\"ltx_sub\" id=\"S4.T2.2.2.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.2.2.2.1.1\">±0.11</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.3.3.3\">73.30<sub class=\"ltx_sub\" id=\"S4.T2.3.3.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.3.3.3.1.1\">±0.43</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.4.4.4\">97.44<sub class=\"ltx_sub\" id=\"S4.T2.4.4.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.4.4.4.1.1\">±0.03</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.5\">76.80<sub class=\"ltx_sub\" id=\"S4.T2.5.5.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.5.5.5.1.1\">±0.25</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.5.5.7\">86.92</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.10.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.10.10.6\">LoRA (r=8)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.6.6.1\">97.90<sub class=\"ltx_sub\" id=\"S4.T2.6.6.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.6.6.1.1.1\">±0.02</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.7.7.2\">87.74<sub class=\"ltx_sub\" id=\"S4.T2.7.7.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.7.7.2.1.1\">±0.13</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.8.8.3\">73.22<sub class=\"ltx_sub\" id=\"S4.T2.8.8.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.8.8.3.1.1\">±0.53</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.9.9.4\">97.49<sub class=\"ltx_sub\" id=\"S4.T2.9.9.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.9.9.4.1.1\">±0.08</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.10.10.5\">76.86<sub class=\"ltx_sub\" id=\"S4.T2.10.10.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.10.10.5.1.1\">±0.34</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.10.10.7\">86.64</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.15.15\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.15.15.6\">Flat-LoRA (r=8)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.11.11.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.11.11.1.1\">98.09<sub class=\"ltx_sub\" id=\"S4.T2.11.11.1.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.11.11.1.1.1.1\">±0.04</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.12.12.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.12.12.2.1\">88.64<sub class=\"ltx_sub\" id=\"S4.T2.12.12.2.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.12.12.2.1.1.1\">±0.23</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.13.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.13.3.1\">74.17<sub class=\"ltx_sub\" id=\"S4.T2.13.13.3.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.13.13.3.1.1.1\">±0.71</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.14.14.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.14.14.4.1\">97.59<sub class=\"ltx_sub\" id=\"S4.T2.14.14.4.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.14.14.4.1.1.1\">±0.04</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.15.15.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.15.15.5.1\">77.51<sub class=\"ltx_sub\" id=\"S4.T2.15.15.5.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.15.15.5.1.1.1\">±0.28</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.15.15.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.15.15.7.1\">87.20</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.20.20\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.20.20.6\">LoRA (r=16)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.16.16.1\">97.99<sub class=\"ltx_sub\" id=\"S4.T2.16.16.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.16.16.1.1.1\">±0.03</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.17.17.2\">88.12<sub class=\"ltx_sub\" id=\"S4.T2.17.17.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.17.17.2.1.1\">±0.23</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.18.18.3\">73.80<sub class=\"ltx_sub\" id=\"S4.T2.18.18.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.18.18.3.1.1\">±0.42</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.19.19.4\">97.56<sub class=\"ltx_sub\" id=\"S4.T2.19.19.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.19.19.4.1.1\">±0.08</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.20.20.5\">77.34<sub class=\"ltx_sub\" id=\"S4.T2.20.20.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.20.20.5.1.1\">±0.32</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.20.20.7\">86.92</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.25.25\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T2.25.25.6\">Flat-LoRA (r=16)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.21.21.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.21.21.1.1\">98.21<sub class=\"ltx_sub\" id=\"S4.T2.21.21.1.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.21.21.1.1.1.1\">±0.04</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.22.22.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.22.22.2.1\">89.27<sub class=\"ltx_sub\" id=\"S4.T2.22.22.2.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.22.22.2.1.1.1\">±0.07</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.23.23.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.23.23.3.1\">74.89<sub class=\"ltx_sub\" id=\"S4.T2.23.23.3.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.23.23.3.1.1.1\">±0.52</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.24.24.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.24.24.4.1\">97.71<sub class=\"ltx_sub\" id=\"S4.T2.24.24.4.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.24.24.4.1.1.1\">±0.10</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T2.25.25.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.25.25.5.1\">78.24<sub class=\"ltx_sub\" id=\"S4.T2.25.25.5.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T2.25.25.5.1.1.1\">±0.44</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.25.25.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.25.25.7.1\">87.66</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Results (%) on fine-tuning CLIP ViT-B/32 with full fine-tuning and LoRA variants on image classification datasets."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Comparison with other methods on GLUE subsets with T5-Base.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.20\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.20.21.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S4.T3.20.21.1.1\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.20.21.1.2\">CoLA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.20.21.1.3\">MRPC</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T3.2.2.3\">LoRA <cite class=\"ltx_cite ltx_citemacro_cite\">Hu et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14396v1#bib.bib12\" title=\"\">2022</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.1\">82.20<sub class=\"ltx_sub\" id=\"S4.T3.1.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.1.1.1.1.1\">±0.22</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.2\">88.03<sub class=\"ltx_sub\" id=\"S4.T3.2.2.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.2.2.2.1.1\">±0.14</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T3.4.4.3\">PiSSA <cite class=\"ltx_cite ltx_citemacro_citep\">(Meng et al., <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14396v1#bib.bib30\" title=\"\">2024</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.3.3.1\">82.44<sub class=\"ltx_sub\" id=\"S4.T3.3.3.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.3.3.1.1.1\">±0.14</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.2\">88.96<sub class=\"ltx_sub\" id=\"S4.T3.4.4.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.4.4.2.1.1\">±0.44</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.6.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T3.6.6.3\">LoRA-GA <cite class=\"ltx_cite ltx_citemacro_citep\">(Wang et al., <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14396v1#bib.bib36\" title=\"\">2024</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.5.5.1\">81.83<sub class=\"ltx_sub\" id=\"S4.T3.5.5.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.5.5.1.1.1\">±0.21</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.6.2\">87.58<sub class=\"ltx_sub\" id=\"S4.T3.6.6.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.6.6.2.1.1\">±0.41</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.8.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T3.8.8.3\">DoRA <cite class=\"ltx_cite ltx_citemacro_cite\">Liu et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14396v1#bib.bib29\" title=\"\">2024</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.7.7.1\">83.16<sub class=\"ltx_sub\" id=\"S4.T3.7.7.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.7.7.1.1.1\">±0.15</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.8.8.2\">89.46<sub class=\"ltx_sub\" id=\"S4.T3.8.8.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.8.8.2.1.1\">±0.37</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.10.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T3.10.10.3\">LoRA+ <cite class=\"ltx_cite ltx_citemacro_cite\">Hayou et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14396v1#bib.bib8\" title=\"\">2024</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.1\">81.65<sub class=\"ltx_sub\" id=\"S4.T3.9.9.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.9.1.1.1\">±0.34</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.10.10.2\">89.30<sub class=\"ltx_sub\" id=\"S4.T3.10.10.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.10.10.2.1.1\">±0.47</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.12.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T3.12.12.3\">Flat-LoRA (ours)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.11.11.1\">83.19<sub class=\"ltx_sub\" id=\"S4.T3.11.11.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.11.11.1.1.1\">±0.38</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.12.12.2\">89.59<sub class=\"ltx_sub\" id=\"S4.T3.12.12.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.12.12.2.1.1\">±0.37</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.14.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T3.14.14.3\">Flat-PiSSA (ours)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.13.13.1\">83.35<sub class=\"ltx_sub\" id=\"S4.T3.13.13.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.13.13.1.1.1\">±0.48</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.14.14.2\">89.89<sub class=\"ltx_sub\" id=\"S4.T3.14.14.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.14.14.2.1.1\">±0.71</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.16.16\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T3.16.16.3\">Flat-LoRA-GA (ours)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.15.15.1\">82.23<sub class=\"ltx_sub\" id=\"S4.T3.15.15.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.15.15.1.1.1\">±0.34</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.16.16.2\">88.15<sub class=\"ltx_sub\" id=\"S4.T3.16.16.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.16.16.2.1.1\">±0.54</span></sub>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.18.18\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T3.18.18.3\">Flat-DoRA (ours)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.17.17.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.17.1.1\">83.56<sub class=\"ltx_sub\" id=\"S4.T3.17.17.1.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T3.17.17.1.1.1.1\">±0.27</span></sub></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.18.18.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.18.18.2.1\">89.99<sub class=\"ltx_sub\" id=\"S4.T3.18.18.2.1.1\"><span class=\"ltx_text ltx_font_medium ltx_font_italic\" id=\"S4.T3.18.18.2.1.1.1\">±0.47</span></sub></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.20.20\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T3.20.20.3\">Flat-LoRA+ (ours)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.19.19.1\">82.56<sub class=\"ltx_sub\" id=\"S4.T3.19.19.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.19.19.1.1.1\">±0.23</span></sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.20.20.2\">89.61<sub class=\"ltx_sub\" id=\"S4.T3.20.20.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.20.20.2.1.1\">±0.44</span></sub>\n</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Comparison with other methods on GLUE subsets with T5-Base."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.14396v1_figure_1.png",
+            "caption": "Figure 1: Illustration of LoRA optimization. LoRA constrains training in a lower-dimensional subspace (blue). A flat minima in LoRA subspace (blue curve) may exhibit sharp direction in full parameter space (red curve).",
+            "url": "http://arxiv.org/html/2409.14396v1/x1.png"
+        },
+        "2(a)": {
+            "figure_path": "2409.14396v1_figure_2(a).png",
+            "caption": "(a) MRPC with T5-Base\nFigure 2: Performance comparison under different lora ranks. We keep lora alpha to 16 and vary the lora ranks among {1,4,16,64}141664\\{1,4,16,64\\}{ 1 , 4 , 16 , 64 }. Experiments are conducted with three independent trials.",
+            "url": "http://arxiv.org/html/2409.14396v1/x2.png"
+        },
+        "2(b)": {
+            "figure_path": "2409.14396v1_figure_2(b).png",
+            "caption": "(b) CIFAR-100 with ViT-B/32\nFigure 2: Performance comparison under different lora ranks. We keep lora alpha to 16 and vary the lora ranks among {1,4,16,64}141664\\{1,4,16,64\\}{ 1 , 4 , 16 , 64 }. Experiments are conducted with three independent trials.",
+            "url": "http://arxiv.org/html/2409.14396v1/x3.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Low-pass filtering sgd for recovering flat optima in the deep\nlearning optimization landscape.",
+                "author": "Devansh Bisla, Jing Wang, and Anna Choromanska.",
+                "venue": "In International Conference on Artificial Intelligence and\nStatistics, pp.  8299–8339. PMLR, 2022.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Entropy-sgd: Biasing gradient descent into wide valleys.",
+                "author": "Pratik Chaudhari, Anna Choromanska, Stefano Soatto, Yann LeCun, Carlo Baldassi,\nChristian Borgs, Jennifer Chayes, Levent Sagun, and Riccardo Zecchina.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2017.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Describing textures in the wild.",
+                "author": "Mircea Cimpoi, Subhransu Maji, Iasonas Kokkinos, Sammy Mohamed, and Andrea\nVedaldi.",
+                "venue": "In Proceedings of the IEEE Conference on Computer Vision and\nPattern Recognition (CVPR), 2014.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Sharp minima can generalize for deep nets.",
+                "author": "Laurent Dinh, Razvan Pascanu, Samy Bengio, and Yoshua Bengio.",
+                "venue": "In International Conference on Machine Learning (ICML), 2017.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Sharpness-aware minimization for efficiently improving\ngeneralization.",
+                "author": "Pierre Foret, Ariel Kleiner, Hossein Mobahi, and Behnam Neyshabur.",
+                "venue": "arXiv preprint arXiv:2010.01412, 2020.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Rich feature hierarchies for accurate object detection and semantic\nsegmentation.",
+                "author": "Ross Girshick, Jeff Donahue, Trevor Darrell, and Jitendra Malik.",
+                "venue": "In Proceedings of the IEEE Conference on Computer Vision and\nPattern Recognition (CVPR), 2014.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Gradient descent happens in a tiny subspace.",
+                "author": "Guy Gur-Ari, Daniel A Roberts, and Ethan Dyer.",
+                "venue": "arXiv preprint arXiv:1812.04754, 2018.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Lora+: Efficient low rank adaptation of large models.",
+                "author": "Soufiane Hayou, Nikhil Ghosh, and Bin Yu.",
+                "venue": "In International Conference on Machine Learning (ICML), 2024.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Delving deep into rectifiers: Surpassing human-level performance on\nimagenet classification.",
+                "author": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.",
+                "venue": "In Proceedings of the IEEE international conference on computer\nvision, pp.  1026–1034, 2015.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Simplifying neural nets by discovering flat minima.",
+                "author": "Sepp Hochreiter and Jürgen Schmidhuber.",
+                "venue": "In Advances in Neural Information Processing Systems\n(NeurIPS), 1994.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Flat minima.",
+                "author": "Sepp Hochreiter and Jürgen Schmidhuber.",
+                "venue": "Neural computation, 1997.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Lora: Low-rank adaptation of large language models.",
+                "author": "Edward J Hu, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang,\nWeizhu Chen, et al.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2022.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Averaging weights leads to wider optima and better generalization.",
+                "author": "Pavel Izmailov, Dmitrii Podoprikhin, Timur Garipov, Dmitry Vetrov, and\nAndrew Gordon Wilson.",
+                "venue": "arXiv preprint arXiv:1803.05407, 2018.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "On large-batch training for deep learning: Generalization gap and\nsharp minima.",
+                "author": "Nitish Shirish Keskar, Dheevatsa Mudigere, Jorge Nocedal, Mikhail Smelyanskiy,\nand Ping Tak Peter Tang.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2017.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Big transfer (bit): General visual representation learning.",
+                "author": "Alexander Kolesnikov, Lucas Beyer, Xiaohua Zhai, Joan Puigcerver, Jessica Yung,\nSylvain Gelly, and Neil Houlsby.",
+                "venue": "In European conference on computer vision (ECCV), 2020.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "3d object representations for fine-grained categorization.",
+                "author": "Jonathan Krause, Michael Stark, Jia Deng, and Li Fei-Fei.",
+                "venue": "In Proceedings of the IEEE international conference on computer\nvision workshops (CVPRW), 2013.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Learning multiple layers of features from tiny images.",
+                "author": "Alex Krizhevsky and Geoffrey Hinton.",
+                "venue": "Technical Report, 2009.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Enhancing sharpness-aware optimization through variance suppression.",
+                "author": "Bingcong Li and Georgios B Giannakis.",
+                "venue": "arXiv preprint arXiv:2309.15639, 2023.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Implicit regularization of sharpness-aware minimization for\nscale-invariant problems.",
+                "author": "Bingcong Li, Liang Zhang, and Niao He.",
+                "venue": "In ICML 2024 Workshop on Theoretical Foundations of Foundation\nModels, 2024a.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Measuring the intrinsic dimension of objective landscapes.",
+                "author": "Chunyuan Li, Heerad Farkhoor, Rosanne Liu, and Jason Yosinski.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2018a.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Visualizing the loss landscape of neural nets.",
+                "author": "Hao Li, Zheng Xu, Gavin Taylor, Christoph Studer, and Tom Goldstein.",
+                "venue": "In Advances in Neural Information Processing Systems\n(NeurIPS), 2018b.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Trainable weight averaging: Efficient training by optimizing\nhistorical solutions.",
+                "author": "Tao Li, Zhehao Huang, Qinghua Tao, Yingwen Wu, and Xiaolin Huang.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2022a.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Low dimensional trajectory hypothesis is true: Dnns can be trained in\ntiny subspaces.",
+                "author": "Tao Li, Lei Tan, Zhehao Huang, Qinghua Tao, Yipeng Liu, and Xiaolin Huang.",
+                "venue": "IEEE Transactions on Pattern Analysis and Machine\nIntelligence, 45(3):3411–3420, 2022b.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Subspace adversarial training.",
+                "author": "Tao Li, Yingwen Wu, Sizhe Chen, Kun Fang, and Xiaolin Huang.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision\nand Pattern Recognition, pp.  13409–13418, 2022c.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Efficient generalization improvement guided by random weight\nperturbation.",
+                "author": "Tao Li, Weihao Yan, Zehao Lei, Yingwen Wu, Kun Fang, Ming Yang, and Xiaolin\nHuang.",
+                "venue": "arXiv preprint arXiv:2211.11489, 2022d.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Scalable learned model soup on a single gpu: An efficient subspace\ntraining strategy.",
+                "author": "Tao Li, Weisen Jiang, Fanghui Liu, Xiaolin Huang, and James T Kwok.",
+                "venue": "2024b.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Revisiting random weight perturbation for efficiently improving\ngeneralization.",
+                "author": "Tao Li, Qinghua Tao, Weihao Yan, Yingwen Wu, Zehao Lei, Kun Fang, Mingzhen He,\nand Xiaolin Huang.",
+                "venue": "Transactions on Machine Learning Research, 2024c.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Friendly sharpness-aware minimization.",
+                "author": "Tao Li, Pan Zhou, Zhengbao He, Xinwen Cheng, and Xiaolin Huang.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision\nand Pattern Recognition, pp.  5631–5640, 2024d.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Dora: Weight-decomposed low-rank adaptation.",
+                "author": "Shih-yang Liu, Chien-Yi Wang, Hongxu Yin, Pavlo Molchanov, Yu-Chiang Frank\nWang, Kwang-Ting Cheng, and Min-Hung Chen.",
+                "venue": "In International Conference on Machine Learning (ICML), 2024.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Pissa: Principal singular values and singular vectors adaptation of\nlarge language models.",
+                "author": "Fanxu Meng, Zhaohui Wang, and Muhan Zhang.",
+                "venue": "arXiv preprint arXiv:2404.02948, 2024.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Reading digits in natural images with unsupervised feature learning.",
+                "author": "Yuval Netzer, Tao Wang, Adam Coates, Alessandro Bissacco, Baolin Wu, Andrew Y\nNg, et al.",
+                "venue": "In NIPS workshop on deep learning and unsupervised feature\nlearning. Granada, 2011.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Learning transferable visual models from natural language\nsupervision.",
+                "author": "Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh,\nSandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark,\net al.",
+                "venue": "In International Conference on Machine Learning (ICML), 2021.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Exploring the limits of transfer learning with a unified text-to-text\ntransformer.",
+                "author": "Colin Raffel, Noam Shazeer, Adam Roberts, Katherine Lee, Sharan Narang, Michael\nMatena, Yanqi Zhou, Wei Li, and Peter J Liu.",
+                "venue": "Journal of Machine Learning Research (JMLR), 21(140):1–67, 2020.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Normalized flat minima: Exploring scale invariant definition of flat\nminima for neural networks using pac-bayesian analysis.",
+                "author": "Yusuke Tsuzuku, Issei Sato, and Masashi Sugiyama.",
+                "venue": "In International Conference on Machine Learning, pp. 9636–9647. PMLR, 2020.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "GLUE: A multi-task benchmark and analysis platform for natural\nlanguage understanding.",
+                "author": "Alex Wang, Amanpreet Singh, Julian Michael, Felix Hill, Omer Levy, and\nSamuel R. Bowman.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2019.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Lora-ga: Low-rank adaptation with gradient approximation.",
+                "author": "Shaowen Wang, Linxi Yu, and Jian Li.",
+                "venue": "arXiv preprint arXiv:2407.05000, 2024.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Lora-pro: Are low-rank adapters properly optimized?",
+                "author": "Zhengbo Wang and Jian Liang.",
+                "venue": "arXiv preprint arXiv:2407.18242, 2024.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Smoothout: Smoothing out sharp minima to improve generalization in\ndeep learning.",
+                "author": "Wei Wen, Yandan Wang, Feng Yan, Cong Xu, Chunpeng Wu, Yiran Chen, and Hai Li.",
+                "venue": "arXiv preprint arXiv:1805.07898, 2018.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Model soups: averaging weights of multiple fine-tuned models improves\naccuracy without increasing inference time.",
+                "author": "Mitchell Wortsman, Gabriel Ilharco, Samir Ya Gadre, Rebecca Roelofs, Raphael\nGontijo-Lopes, Ari S Morcos, Hongseok Namkoong, Ali Farhadi, Yair Carmon,\nSimon Kornblith, et al.",
+                "venue": "In International Conference on Machine Learning (ICML), 2022.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Low-dimensional gradient helps out-of-distribution detection.",
+                "author": "Yingwen Wu, Tao Li, Xinwen Cheng, Jie Yang, and Xiaolin Huang.",
+                "venue": "IEEE Transactions on Pattern Analysis and Machine\nIntelligence, 2024.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Metamath: Bootstrap your own mathematical questions for large\nlanguage models.",
+                "author": "Longhui Yu, Weisen Jiang, Han Shi, Jincheng Yu, Zhengying Liu, Yu Zhang,\nJames T Kwok, Zhenguo Li, Adrian Weller, and Weiyang Liu.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2024.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Adaptive budget allocation for parameter-efficient fine-tuning.",
+                "author": "Qingru Zhang, Minshuo Chen, Alexander Bukharin, Pengcheng He, Yu Cheng, Weizhu\nChen, and Tuo Zhao.",
+                "venue": "In International Conference on Learning Representations\n(ICLR), 2023.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Regularizing neural networks via adversarial model perturbation.",
+                "author": "Yaowei Zheng, Richong Zhang, and Yongyi Mao.",
+                "venue": "In Proceedings of the IEEE Conference on Computer Vision and\nPattern Recognition (CVPR), 2021.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Towards theoretically understanding why sgd generalizes better than\nadam in deep learning.",
+                "author": "Pan Zhou, Jiashi Feng, Chao Ma, Caiming Xiong, Steven Chu Hong Hoi, et al.",
+                "venue": "Advances in Neural Information Processing Systems,\n33:21285–21296, 2020.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.14396v1",
+    "Chart": [
+        "1",
+        "2(a)",
+        "2(b)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Pre-training followed by fine-tuning is a widely adopted training pipeline among modern machine learning practitioners for achieving state-of-the-art (SOTA) performance (Girshick et al., 2014 ; Kolesnikov et al., 2020 ; Wortsman et al., 2022 ; Yu et al., 2024 ), leveraging the versatile knowledge within the pre-trained models.",
+                "However, the enormous size of these pre-trained models makes fine-tuning all parameters for downstream tasks resource-intensive, making it impractical to store optimizer states or multiple model weights when dealing with multiple tasks.",
+                "Recently, Low-Rank Adaptation (LoRA) (Hu et al., 2022 ) has been proposed to address this resource challenge.",
+                "In LoRA fine-tuning, only a low-rank matrix is optimized and then added to the pre-trained weights after training, incurring no additional computational or memory costs during inference.",
+                "This approach significantly reduces the number of trainable parameters, thereby lowering the training cost as well as storage cost when dealing with different tasks.",
+                "Many works have been proposed to enhance the performance of LoRA by introducing more dedicated budgets for rank allocation (Zhang et al., 2023 ), decomposing optimization for direction and magnitude updates (Liu et al., 2024 ), or designing better initialization strategy for LoRA parameters (Meng et al., 2024 ; Wang et al., 2024 ), etc.",
+                "These studies demonstrate the significant potential for improving LoRA performance.",
+                "However, the connection between the LoRA optimization space and the original full parameter space is often overlooked.",
+                "Essentially, LoRA restricts training to a much lower-dimensional subspace, and its performance depends on the properties of the solutions within this subspace in relation to the full parameter space, as the merged weights are ultimately used during inference.",
+                "As illustrated in Figure 1 , a flat minima in the LoRA space (blue) may exhibit sharp direction (red) in the view of the full parameter space, which may degenerate the generation performance.",
+                "It is widely believed that a flatter loss landscape can lead to better generalization performance (Hochreiter & Schmidhuber, 1994 , 1997 ).",
+                "This idea has given rise to a well-established training strategy called Sharpness-Aware Minimization (SAM), which has shown great generalization improvement in training neural networks.",
+                "Applying SAM to large language models (LLMs)’ training together with LoRA is certainly promising, but there are several issues should be discussed.",
+                "First, unlike the existing attempts that flatten the landscape in a LoRA subspace (Li et al., 2024a ), which is not aware of the sharpness outside the LoRA space, we pursue a solution that aligns with a flatter loss landscape in the full weight space.",
+                "Second, the original SAM doubles the training time cost, which is impractical for fine-tuning large models.",
+                "Additionally, to capture the sharpness in the full parameter space, we need to calculate the gradients of the full weight parameters, which contradicts the principles of parameter-efficient fine-tuning (PEFT).",
+                "To cope with these challenges, we propose using random weight perturbations to maintain time and memory efficiency and design effective generation strategies to improve generalization performance.",
+                "Our main contribution can be summarized as follows: We propose Flat-LoRA that firstly aims to optimize the sharpness of the loss landscape within the full parameter space where the low-rank adaptation resides.",
+                "It incurs minimal additional computational and memory costs and can be easily integrated with existing techniques to enhance LoRA performance, delivering consistent improvements.",
+                "We propose to use expected Bayesian loss to optimize the sharpness for keeping the training efficiency and design effective generation strategy to generate random weight perturbation to enhance the generalization performance, making it easy for practical usage.",
+                "Experiments on natural language processing and computer vision tasks with various architectures to demonstrate that our approach can achieve state-of-the-art performance."
+            ],
+            "3.2": [
+                "Despite recent works have made great efforts for improving LoRA performance, most works focus solely on finding a solution performing well within the LoRA solution space, specifically the rank matrix space .",
+                "For example, Li et al.",
+                "(2024a ) consider applying SAM to LoRA parameters and study the properties of LoRA parameters with SAM: However, solely considering the properties of the optimization subspace defined by LoRA parameters may present several limitations.",
+                "During inference, the low-rank matrices are merged into the pre-trained weights .",
+                "A solution that performs well within the LoRA subspace may reside in a sharp region of the full parameter space, as illustrated in Figure 1 , potentially harming overall generalization performance.",
+                "Therefore, it is crucial to consider the loss landscape of , where denotes the loss objective.",
+                "In other words, we need to find a low rank adaption that positions the merged weights in a flat region of the full parameter space.",
+                "Following the well-established sharpness-aware minimization (SAM) objective (Foret et al., 2020 ), we can formulate the flat loss objective as follows: However, directly applying SAM to optimize the sharpness of the merged weight space has several disadvantages: 1) it doubles the training cost, which is less desirable with large models, and 2) it requires storing an additional copy of weights for perturbation, which contradicts the principle of parameter-efficient fine-tuning.",
+                "To achieve a flatter loss landscape while maintaining time and memory efficiency, we propose relaxing the maximization problem in Eq.",
+                "(3 ) to an expectation, resulting in the following Bayesian expected loss objective: where controls the variance of the noise, which we will describe in the next section.",
+                "This expected loss can be seen as applying a smoothing filter over the loss landscape within the full parameter space, and optimizing it can help recover flatter minima.",
+                "(Bisla et al., 2022 ).",
+                "For each optimization step, we would sample a noise and calculate the perturbed gradient to optimize the low-rank matrices and .",
+                "Note that the noise is generated based on the model weights, thus incurring no additional gradient steps as SAM does."
+            ]
+        },
+        "2(a)": {
+            "4.3": [
+                "We then compare our approach with other recently proposed methods for improving LoRA, including initialization-based methods such as PiSSA and LoRA-GA, as well as optimization-based methods like DoRA and LoRA+.",
+                "Our experiments are conducted on the CoLA and MRPC datasets using the T5-base model with lora rank 8.",
+                "The results are presented in Table 3 .",
+                "We observe that Flat-LoRA consistently outperforms previous methods by 0.53%.",
+                "Furthermore, our flat loss objective can be easily integrated with earlier approaches to yield consistent improvements by 0.31% to 0.93%.",
+                "This highlights the effectiveness of considering the sharpness of the full parameter space.",
+                "Note that here we adopt a stronger training baseline, including employing a larger learning rate and longer training epochs, which achieves significantly better performance than the results reported in previous work (Wang et al., 2024 ).",
+                "In fact, CoLA and MRPC are two datasets that achieve that most significant improvement by LoRA-GA reported in the original paper (Wang et al., 2024 ).",
+                "Under our experimental settings, LoRA-GA does not demonstrate advantages over vanilla LoRA and may even perform worse.",
+                "This may be because LoRA-GA provides a smart initialization strategy by maximizing gradient alignment with full parameter training, allowing for quicker convergence to a good local optimum (e.g., achieved in just one epoch as noted in Wang et al.",
+                "(2024 )).",
+                "However, this approach may not be optimal for reaching a better global optimum.",
+                "Following the settings in Section 4.1 and 4.2 , we test the performance of Flat-LoRA under different lora ranks.",
+                "The results are shown in Figure 2 .",
+                "We observe that Flat-LoRA consistently outperforms LoRA across different LoRA ranks.",
+                "Even with low rank 1, which is typically underfit and the performance is not the best, Flat-LoRA still brings significant performance improvement over LoRA, by +1.10% on MRPC and +1.15% on CIFAR-100.",
+                "This highlights the importance of considering the sharpness of the full parameter space.",
+                "Additionally, as the LoRA rank increases, LoRA’s performance can degrade due to overfitting, such as on MRPC with T5-Base.",
+                "Flat-LoRA helps mitigate overfitting by finding flatter minima that generalize better.",
+                "Thus, we conclude that Flat-LoRA can improve the LoRA performance not only in low-rank scenarios where little full parameter space information is considered, but also in high-rank setting for overcoming the overfitting."
+            ]
+        },
+        "2(b)": {
+            "4.3": [
+                "We then compare our approach with other recently proposed methods for improving LoRA, including initialization-based methods such as PiSSA and LoRA-GA, as well as optimization-based methods like DoRA and LoRA+.",
+                "Our experiments are conducted on the CoLA and MRPC datasets using the T5-base model with lora rank 8.",
+                "The results are presented in Table 3 .",
+                "We observe that Flat-LoRA consistently outperforms previous methods by 0.53%.",
+                "Furthermore, our flat loss objective can be easily integrated with earlier approaches to yield consistent improvements by 0.31% to 0.93%.",
+                "This highlights the effectiveness of considering the sharpness of the full parameter space.",
+                "Note that here we adopt a stronger training baseline, including employing a larger learning rate and longer training epochs, which achieves significantly better performance than the results reported in previous work (Wang et al., 2024 ).",
+                "In fact, CoLA and MRPC are two datasets that achieve that most significant improvement by LoRA-GA reported in the original paper (Wang et al., 2024 ).",
+                "Under our experimental settings, LoRA-GA does not demonstrate advantages over vanilla LoRA and may even perform worse.",
+                "This may be because LoRA-GA provides a smart initialization strategy by maximizing gradient alignment with full parameter training, allowing for quicker convergence to a good local optimum (e.g., achieved in just one epoch as noted in Wang et al.",
+                "(2024 )).",
+                "However, this approach may not be optimal for reaching a better global optimum.",
+                "Following the settings in Section 4.1 and 4.2 , we test the performance of Flat-LoRA under different lora ranks.",
+                "The results are shown in Figure 2 .",
+                "We observe that Flat-LoRA consistently outperforms LoRA across different LoRA ranks.",
+                "Even with low rank 1, which is typically underfit and the performance is not the best, Flat-LoRA still brings significant performance improvement over LoRA, by +1.10% on MRPC and +1.15% on CIFAR-100.",
+                "This highlights the importance of considering the sharpness of the full parameter space.",
+                "Additionally, as the LoRA rank increases, LoRA’s performance can degrade due to overfitting, such as on MRPC with T5-Base.",
+                "Flat-LoRA helps mitigate overfitting by finding flatter minima that generalize better.",
+                "Thus, we conclude that Flat-LoRA can improve the LoRA performance not only in low-rank scenarios where little full parameter space information is considered, but also in high-rank setting for overcoming the overfitting."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1": [
+                "Setting.",
+                "We finetune the T5-Base model on several datasets from GLUE benchmark, including MNLI, SST, CoLA, QNLI, and MRPC.",
+                "Performance is evaluated on the development set using accuracy as the primary metric.",
+                "We use lora with rank 8 and 16 with lora alpha 16.",
+                "We finetune the models with 10 epochs with a cosine learning rate schedule, except for MNLI and QNLI we use 1 epochs.",
+                "We use learning rate of 0.0005 for LoRA fine-tuning and 0.0001 for full fine-tuning with weight decay 0.1.",
+                "The random perturbation strength is set to 0.05 with an cosine increasing strategy.",
+                "Mean and standard deviations are calculated over 3 independent trials.",
+                "Results.",
+                "As shown in Table 1 , Flat-LoRA consistently outperforms LoRA for ranks 8 and 16, achieving average performance gains of 0.38% and 0.56%, respectively.",
+                "In some cases, the performance of LoRA deteriorates when increasing the rank from 8 to 16, as seen with the MRPC dataset, which is relatively small and susceptible to overfitting.",
+                "Flat-LoRA effectively addresses the overfitting issue and achieves greater improvements with increasing LoRA rank, demonstrating the advantages of our flat loss objective."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "Setting.",
+                "We finetune the CLIP-ViT-B/32 model on five image classification tasks, including CIFAR-10/100 (Krizhevsky & Hinton, 2009 ), Cars (Krause et al., 2013 ), SVHN (Netzer et al., 2011 ), and DTD (Cimpoi et al., 2014 ).",
+                "We resize all input image to a size of 224x224 and freeze the classification head.",
+                "We try LoRA with rank 8 and 16 and finetune the models with 10 epochs with a cosine annealing schedule.",
+                "The learning rate is set to 0.0005 for LoRA and for full fine-tuning with weight decay 0.1.",
+                "The random perturbation strength is set to 0.15 with an cosine increasing strategy.",
+                "Mean and standard deviations are calculated over 3 independent trials.",
+                "Results.",
+                "We measure the performance with classification accuracy and report the results in Table 2 .",
+                "We observe that Flat-LoRA consistently outperforms LoRA with ranks 8 and 16, showing average improvements of 0.56% and 0.74%, respectively.",
+                "Notably, Flat-LoRA with rank 8 surpasses both LoRA with rank 16 and full fine-tuning by 0.28%.",
+                "These results confirm the effectiveness of our flat loss objective on improving LoRA performance."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "We then compare our approach with other recently proposed methods for improving LoRA, including initialization-based methods such as PiSSA and LoRA-GA, as well as optimization-based methods like DoRA and LoRA+.",
+                "Our experiments are conducted on the CoLA and MRPC datasets using the T5-base model with lora rank 8.",
+                "The results are presented in Table 3 .",
+                "We observe that Flat-LoRA consistently outperforms previous methods by 0.53%.",
+                "Furthermore, our flat loss objective can be easily integrated with earlier approaches to yield consistent improvements by 0.31% to 0.93%.",
+                "This highlights the effectiveness of considering the sharpness of the full parameter space.",
+                "Note that here we adopt a stronger training baseline, including employing a larger learning rate and longer training epochs, which achieves significantly better performance than the results reported in previous work (Wang et al., 2024 ).",
+                "In fact, CoLA and MRPC are two datasets that achieve that most significant improvement by LoRA-GA reported in the original paper (Wang et al., 2024 ).",
+                "Under our experimental settings, LoRA-GA does not demonstrate advantages over vanilla LoRA and may even perform worse.",
+                "This may be because LoRA-GA provides a smart initialization strategy by maximizing gradient alignment with full parameter training, allowing for quicker convergence to a good local optimum (e.g., achieved in just one epoch as noted in Wang et al.",
+                "(2024 )).",
+                "However, this approach may not be optimal for reaching a better global optimum.",
+                "Following the settings in Section 4.1 and 4.2 , we test the performance of Flat-LoRA under different lora ranks.",
+                "The results are shown in Figure 2 .",
+                "We observe that Flat-LoRA consistently outperforms LoRA across different LoRA ranks.",
+                "Even with low rank 1, which is typically underfit and the performance is not the best, Flat-LoRA still brings significant performance improvement over LoRA, by +1.10% on MRPC and +1.15% on CIFAR-100.",
+                "This highlights the importance of considering the sharpness of the full parameter space.",
+                "Additionally, as the LoRA rank increases, LoRA’s performance can degrade due to overfitting, such as on MRPC with T5-Base.",
+                "Flat-LoRA helps mitigate overfitting by finding flatter minima that generalize better.",
+                "Thus, we conclude that Flat-LoRA can improve the LoRA performance not only in low-rank scenarios where little full parameter space information is considered, but also in high-rank setting for overcoming the overfitting."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10
+                ]
+            },
+            "3.2": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "2(a)": {
+            "4.3": {
+                "related_sentences_ids": [
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        },
+        "2(b)": {
+            "4.3": {
+                "related_sentences_ids": [
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        }
+    }
+}

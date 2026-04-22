@@ -1,0 +1,882 @@
+{
+    "title": "Fusion Matrix Prompt Enhanced Self-Attention Spatial-Temporal Interactive Traffic Forecasting Framework",
+    "abstract": "Recently, spatial-temporal forecasting technology has been rapidly developed due to the increasing demand for traffic management and travel planning. However, existing traffic forecasting models still face the following limitations. On one hand, most previous studies either focus too much on real-world geographic information, neglecting the potential traffic correlation between different regions, or overlook geographical position and only model the traffic flow relationship. On the other hand, the importance of different time slices is ignored in time modeling. Therefore, we propose a Fusion Matrix Prompt Enhanced Self-Attention Spatial-Temporal Interactive Traffic Forecasting Framework (FMPESTF), which is composed of spatial and temporal modules for down-sampling traffic data. The network is designed to establish a traffic fusion matrix considering spatial-temporal heterogeneity as a query to reconstruct a data-driven dynamic traffic data structure, which accurately reveal the flow relationship of nodes in the traffic network. In addition, we introduce attention mechanism in time modeling, and design hierarchical spatial-temporal interactive learning to help the model adapt to various traffic scenarios. Through extensive experimental on six real-world traffic datasets, our method is significantly superior to other baseline models, demonstrating its efficiency and accuracy in dealing with traffic forecasting problems.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "###figure_1### As a crucial branch of spatial-temporal prediction, traffic forecasting plays a pivotal role in numerous vital practical applications, including intelligent transportation systems and road network management (Rahmani et al., 2023  ###reference_b27###; Xiao et al., 2020  ###reference_b39###). With the rapid evolution of machine learning, deep learning techniques, particularly Convolutional Neural Networks (CNNs) (Nebauer, 1998  ###reference_b26###) and Recurrent Neural Networks (RNNs) (Zaremba et al., 2014  ###reference_b43###; Mensio et al., 2018  ###reference_b25###), have been extensively employed in the field of traffic prediction. Recently, the emergence of Graph Neural Networks (GNNs) (Scarselli et al., 2009  ###reference_b28###; Chen et al., 2024  ###reference_b4###) has garnered significant attention for their application in traffic prediction tasks, resulting in remarkable achievements. Most recent research endeavors aim to harness the intricate network structure to mine abundant information from traffic data, explore complex spatial-temporal relationship patterns within it, and ultimately achieve precise and efficient forecasting. However, despite these advancements, existing methods still encounter several limitations that hinder their effectiveness in practical applications.\nLimitation1 (Spatial Dependency): In the intricate urban road network, the traffic flow of a particular road segment is inherently influenced by the flow of other interconnected segments. This spatial dependency serves as a foundational premise for the modeling of accurate traffic forecasting. However, there are limitations in current research. Some studies narrowly focus on the influence of physical geographical locations, failing to capture the nuanced patterns of flow relationships. Conversely, others excessively prioritize potential flow impacts, neglecting the intricate dynamics of real-world road traffic conditions.\nLimitation2 (Temporal Dependency): The traffic flow information within a designated region often exhibits analogous patterns across varying timeframes, including the morning and evening rush hours on diverse weekdays. This can be illustrated in Figure 1  ###reference_###, demonstrating the traffic flow of three observation points on three consecutive days. This temporal correlation constitutes a pivotal basis for the development of time series modeling in the realm of traffic forecasting. While current research predominantly centers on the influence of specific time periods or potential regularities, there remains a notable shortcoming in effectively integrating both long-term and short-term traffic patterns.\nTherefore, we propose Fusion Matrix Prompt Enhanced self-attention Spatial-Temporal interactive traffic forecasting Framework FMPESTF, which integrates three Spatial-Temporal Complex modules (ST-Comp) consisting of the Fusion-Graph components and Att-Conv components to achieve more effective and generalizable traffic flow forecasting.\nTo address the first limitation, we propose a Fusion-Graph module based on a fusion matrix which is formulated by the integration of a dynamic graph generation matrix and an adjacency matrix containing real traffic information. We model the dynamic traffic from two dimensions of long and short term respectively, where the long-term node pattern is stored by a special database, and the input is used as a query to calculate the spatial similarity between input representations and the node pattern, thereby facilitating the generation of the dynamic matrix. By amalgamating the dynamic and static matrices, the fusion matrix realizes the spatial information modeling of dynamic traffic and static geographic information, which enhance the capture of spatial information.\nTo address the second limitation, we propose a Temporal Attention module based on Attention mechanism enhanced Convolutional neural networks (Att-Conv). In the Att-Conv modules, We use attention scores for prompt learning from raw time series data to make the model pay more attention to valuable historical data for forecasting.\nOur contributions are mainly summarized as follows:\nWe propose a fusion matrix to capture intricate interaction patterns across various spatial levels in spatial-temporal data, and leverage the adjacency matrix as a prompt to enhance the modeling efficiency of spatial-temporal data.\nWe integrate an attention mechanism into the time information convolution module, so that the traffic forecasting model can pay attention to more important data information, and then effectively utilize more valuable data.\nWe conduct extensive experiments on six real-world datasets and the experimental results are significantly better than many baseline models, demonstrating the effectiveness of our model."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Related Work",
+            "text": "Traffic Forecasting. Traffic Forecasting is the process of predicting traffic conditions at a specific time and location in the future (Jiang et al., 2023  ###reference_b14###; Zhao et al., 2023  ###reference_b44###), utilizing observed historical traffic data to model the complex spatial-temporal dependencies inherent in the system (Jin et al., 2023  ###reference_b15###; Guo et al., 2022  ###reference_b12###). Recent research has shifted towards the utilization of more advanced techniques, specifically deep learning (Li and Zhu, 2021  ###reference_b20###) methods and graph neural networks (Lei et al., 2022  ###reference_b18###). These methods have exhibited excellent results in modeling the intricate spatial-temporal relationships within traffic forecasting.\nGraph Neural Networks. GNNs aim to aggregate neighboring information of nodes via a message passing mechanism and update the feature representations of these nodes (Zhou et al., 2020  ###reference_b46###). The application of GNNs in traffic forecasting predominantly centers on accurately predicting future traffic flow, congestion conditions, and travel demand (Kong et al., 2024  ###reference_b16###). Its ability to capture the spatial-temporal characteristics of traffic flow data allows for more precise predictions of future traffic situations.\nGraph Prompt Learning. Graph Prompt Learning aims to provide context and clues for the model’s reasoning process by supplying additional prompt information (Yang et al., 2024  ###reference_b40###; Liu et al., 2024  ###reference_b24###; Fang et al., 2023  ###reference_b9###; Zhu et al., 2023  ###reference_b47###). These prompts can be additional nodes, edges, or attributes in the form of graph structures, or they can be rules or strategies that guide the model’s behavior. Graph Prompt Learning first proposes the use of a task token prompt and a structural symbol prompt to bridge the gap between pre-training tasks and downstream task objectives. Additionally, Sun et al. proposed a general multi-task prompt learning method that unified the format of graphics and languages by introducing prompt graphs (Sun et al., 2022  ###reference_b32###). By integrating the prompt information with the input of the graph neural network model, Graph Prompt Learning can assist the model in more accurately understanding the background and objectives of the task, and extracting key information relevant to the task.\n###figure_2###"
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Preliminary",
+            "text": "In this section, we introduce the relevant definitions of traffic network information and the formalization of traffic forecasting task.\nDefinition 1 (Spatial Region) According to the specific traffic pattern and road structure under the given traffic scene, we divide the scene into several geographical areas, which are defined as follows:\nwhere  denotes spatial region set, denotes the region number, each element indenotes a spatial region.\nDefinition 2 (Traffic Network) Real-world traffic networks can be described using a network of traffic sensors or through the transport links provided between stations and road segments.A traffic network can be defined as an undirected graph , where  denotes the set of nodes with the size of  , and each of node denotes an observation point in the traffic network, and  is the set of edges.  is the adjacency matrix of the traffic network graph , which represents the connection relationship between nodes.\nDefinition 3 (Traffic Information) Traffic Information  denotes the data collected from various observation points in our planned traffic network  at time step , where  denotes the number of observation points,  denotes the number of feature channels(e.g., the demand, flow or speed).\nProblem Description (Traffic Forecasting) The problem that traffic forecasting needs to solve is to predict the future traffic information sequence  using the historical sequence , where  denotes the length of a defined sequence of historical time,  denotes the length of the time series to be predicted. The traffic forecasting task can be defined as follows:\nwhere  denotes the time series prediction function."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Methodology",
+            "text": "###figure_3### In this section, we will introduce our fusion matrix prompt enhanced self-attention spatial-temporal interactive traffic forecasting framework and its interactive learning strategy as well as two modules: the fusion-graph module and the temporal attention module. The learning process and the overall optimization goals of our framework are as follows.\n###figure_4###"
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Overall framework",
+            "text": "The framework of the proposed FMPESTF is shown in the Figure 2  ###reference_###. which represents a meticulous approach to modeling complex spatial-temporal data. We leverage an intricate framework of interactive learning strategies to analyze the amassed data, subsequently fusing the distilled spatial-temporal representations for the purpose of predicting future traffic information through regression analysis. Our model embraces an encoder-decoder architecture in its entirety, ensuring a structured and comprehensive approach to the traffic forecasting task.\nFirst, the data embedding layer, while obtaining the representation of the data collected by the sensor, integrates the periodicity and trend into it, so as to achieve the enhanced representation of the original spatial-temporal data. The high-dimensional data is then passed through multiple layers of ST-Comp modules. Each ST-Comp module contains four Att-Conv modules to learn complex temporal dependencies, and a Fusion-Graph module that introduces prompt learning technique to capture spatial dependencies and implement spatial-temporal interactive learning strategies for spatial-temporal representation interactions.\nAs shown in Figure 3  ###reference_###, each ST-Comp module processes input data separately to achieve interactive learning in spatial and temporal. We use an interval sampling method to divide the input data into two subsequences of equal length. Next, the two subsequences are processed by the Att-Conv module and the Fusion-Graph module respectively, and the interaction of the two subsequences is realized in this process. In the Att-Conv module, the attention mechanism is introduced to realize the time correlation modeling, so that the model pays attention to the time slice with greater influence on the current time. In Fusion-Graph module, a learnable matrix is used to reconstruct the dynamic spatial association between nodes in the traffic network in the current period, and the adjacency matrix is introduced as the prompt learning matrix to realize the static spatial association, so as to realize the modeling of spatial information at two dimensions.\nAfter being processed by a multi-level St module, the network generates multiple output subsequences that reintegrate these data to form a complete spatial-temporal representation. Finally, in the decoder section, the Gated Linear Unit (GLU) (Dauphin et al., 2017  ###reference_b6###) transmits these spatial-temporal representations to the regression layer to make the final prediction."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Data Embedding Layer",
+            "text": "In order to excavate the deep spatial-temporal features inside the data, the original traffic data needs to be processed by the data embedding layer, and then its high-dimensional representation is obtained. First, the raw data is transformed through the fully connected layer:\nwhere , ,  denotes the number of expended future channels. Subsequently, in order to better learn the periodicity of data, we introduce an embedded representation with periodic information (Shao et al., 2022a  ###reference_b29###) to incorporate prior knowledge into the model.\nTraffic data exhibits periodicity and trend, such as a road section shows similar traffic conditions at the same time every week. Therefore, we embed the ”day” and ”week” information for each piece of data, denoted as  and  which contains a prior knowledge of the periodicity and trend of the data. Finally,  is obtained by concatenating  and  with the high-dimensional representation of the raw data output of the data embedding layer:\nwhere  denotes the number of feature channels."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "4.3. Spatial-Temporal Component",
+            "text": "As a kind of time series data, traffic data is characterized by its periodicity and trend pattern in time dimension. These periodic and trend information play a key role in understanding the intrinsic time series correlation and its deep structure of the transportation system. Given this characteristic of traffic data, current traffic conditions are not only closely related to historical data, but also play an important role in predicting future traffic flows, reflecting the overall correlation of the time dimension. In the pursuit of efficient capture of temporal correlations, some approaches focus on using causal relationships between sequences for analysis, such as RNN-based and TCN-based temporal modules. However, this methodology is often limited to considering only local dependencies between current and past data, ignoring the broader global coherence of the data across the timeline. In fact, in order to capture time correlation in traffic data more comprehensively and accurately, an analytical framework that can integrate the global relationship of the series should be adopted to enhance the panoramic understanding of time dynamics, so as to achieve more accurate prediction and analysis of traffic flow changes. Inspired by previous work (Wang et al., 2018  ###reference_b35###; Liu et al., 2022  ###reference_b23###; Liu and Zhang, 2024  ###reference_b22###), we propose the ST- Comp module, which consists of four temporal modules that capture temporal correlation and spatial modules that capture spatial correlation, while using spatial-temporal interaction to achieve positive feedback learning between temporal modeling and spatial modeling.\nAs shown in Figure 4  ###reference_###, we visualized the original data collected by a sensor from the PEMS08 dataset in a certain period of time and the segmented data. The subsequences retain the same periodicity and trend as the original data. As shown in Figure 3  ###reference_###, in the ST-Comp module, we conduct spatial-temporal interactive learning of the two subsequences, in which the model maximizes the use of global relationships in the original data. In multi-level ST-Comp structures, FMPESTF can capture spatial-temporal correlations ranging from global to local perception granularity.\nAttention Convolution. In the ST-Comp module, we propose the Att-Conv module as the temporal module to capture temporal correlation. As shown in Figure 3  ###reference_###, each ST-Comp module uses four Att-Conv modules to capture temporal correlation. Att-Conv introduces the attention mechanism (Vaswani et al., 2017  ###reference_b34###) and uses two layers of 2D-CNNs, each using kernel sizes of  and , where  and  represent the set kernel sizes. Att-Conv processes only the time dimension of traffic data. The operation can be defined as follows:\nwhere  and  denote hidden representations in Att-Conv. Through the prompt processing of attention mechanism and the two-layer convolution operation, the temporal correlation of a single sequence is effectively modeled in parallel. Combined with the periodic information incorporated in the data embedding layer, the model pays more attention to the influence of important time slices.\nFusion Graph Generation Network. In order to capture spatial correlation, we design a Fusion-Graph module as the spatial module. Fusion-Graph realizes two main functions of fusion graph construction and spatial association capture. In order to realize the above functions, Fusion-Graph includes a fusion matrix generator based on graph prompt and a diffusion-based GCN.\nDifferent from the previous graph construction methods, the graph construction method adopted in fusion matrix generator not only considers the different flow patterns of each node and the dynamic correlation between nodes, but also uses the adjacency matrix as the prompt learning information. Specially, as shown in Figure 3  ###reference_###, we define a learnable matrix , which can adaptively store the traffic pattern of each node during training due to spatial heterogeneity. The fusion matrix generator utilizes the hidden representation  input to the Fusion-Graph, combined with the suggestion of the adjacency matrix, to construct a fusion matrix that dynamically evolves over time. This matrix not only simulates the internal relationship pattern among the nodes involved in the flow change, but also includes the real world geographical adjacency relationship.\nThe representation  obtained after processing by ts module is firstly nonlinear mapped by the fully connected layer in the fusion matrix generator to eliminate the hidden representation  of temporal dimension, which can be defined as follows:\nNext, the representation  is used as a query, and the similarity calculation is performed with the learnable matrix and itself respectively to generate two dynamic matrices,  and . The generation process can be defined as:\nwhere  denotes the row index. The construction of  overcomes the limitation of node association in the local period, including the potential spatial association between nodes.  is the flow representation obtained by performing the similarity calculation with itself, and represents the dynamic association between nodes in the current time period. The generation of these two dynamic matrices reflects the dynamic spatial correlation among nodes from different perspectives.\nConsidering the potential dynamic association between nodes, static geographic information association is also an important part that cannot be ignored. Therefore, we propose to use the real world adjacency matrix  as a prompt to fuse the static node association information. The fusion matrix is obtained by connecting with the two dynamic matrices  and  generated above, and then fusing with the full connection layer. The generation process can be defined as follows:\nwhere  means to re-model the connection relationship of nodes in the traffic network. This optimized road network can improve the computational efficiency and robustness (Wu et al., 2020  ###reference_b37###) of the model. In order to achieve this better, we will sparsely process the existing fusion matrix as follows:\nwhere  denotes the max number of neighbors.\nFinally, we use  as an auxiliary information for diffusion-based GCN in the process of capturing dynamic spatial correlations. The process of aggregation of neighbor information between nodes is as follows:\nwhere  is the output of the Fusion-Graph module and  denotes the diffusion steps.\nFusion-Graph first considers the potential traffic patterns and the dynamic correlation between nodes caused by spatial heterogeneity, and constructs two dynamic matrices from different perspectives. Then, considering the static geographic information of the real world, it adopts the adjacency matrix as the graph prompt information to jointly construct the fusion matrix, and uses the fusion matrix to model the spatial correlation. Moreover, in order to capture spatial features from global and local dimensions and explore the spatial correlation between nodes in a deeper level, FMPESTF performs the construction of fusion matrix in each ST-Comp module.\nSpatial-Temporal Interactive Learning.\nIn order to make the model more efficient in capturing spatial-temporal correlations, we conduct spatial-temporal interactive learning in two subsequences  and  which are divided by :\nAfter data segmentation is completed, as shown in the Figure 3  ###reference_###, the specific interaction process is divided into two rounds. The first round of interaction is as follows:\nwhere  denotes Hadamard product,  and  denote the Fusion-Graph module and the Att-Conv module, and the activation function is omitted. The second round of interactive learning takes the output of the first round of interactive learning as the input, the operation can be defined as follows:\nThrough the above spatial-temporal interactive learning strategy, the model allows sub-sequences to learn each other’s spatial-temporal features, so as to achieve positive feedback of spatial-temporal correlation mining. By stacking multi-layer ST-Comp modules, FMPESTF can learn the representation of sequences at different granularity levels. Finally, the output subsequences are rearranged into a complete spatial-temporal representation according to the time sequence, and the output is fused with the original input sequence through residual connection to get the output  of the whole encoder."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "4.4. Decoder",
+            "text": "As shown in Figure 2  ###reference_###, GLU receives the output  from the encoder part of the model as its input. Compared with traditional Multi-Layer Perceptron (MLP) (Tolstikhin et al., 2021  ###reference_b33###), the GLU can control the flow of information more flexibly by introducing a gating mechanism to select and fuse spatial-temporal representations (Hua et al., 2022  ###reference_b13###), thus enhancing the nonlinear capability of the network.The regression layer uses a fully connected network to further process the output of GLU and get the final forecasting results . The overall process is as follows:\nIn order to improve computational efficiency and reduce error accumulation, we use a non-autoregressive method to generate forecasting results."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Experiment",
+            "text": "In this section, we evaluate the performance of FMPESTF on a series of experiments over six real-world datasets. In order to verify the effectiveness of FMPESTF, we try to answer the following questions:\nQ1: How effective of FMPESTF on traffic forecasting task?\nQ2: How FMPESTF performs compared to baseline methods on the datasets?\nQ3: How do the different variants of FMPESTF perform?\nQ4: How do hyperparameters affect the experimenyal results?"
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "5.1. Experimental Settings",
+            "text": "Datasets: We conducted extensive experiments on four highway traffic flow datasets (PEMS03, PEMS04, PEMS07, PEMS08) (Song et al., 2020  ###reference_b31###) and two traffic demand datasets (NYCBike and NYCTaxi) (Ye et al., 2021  ###reference_b41###) including drop-off and pick-up, a total of six real traffic datasets. Table 1  ###reference_### provides detailed statics for these datasets. The highway traffic flow dataset was collected by Caltrans’s Performance Measurement System (PEMS) (Chen et al., 2000  ###reference_b3###) and summarized into 5 minutes of observations. Traffic demand data set is derived from urban traffic data. The NYCBike dataset contains daily bike-sharing demand data from New York City bike station residents, while the NYCTaxi dataset contains data from New York City taxi ride records. The two datasets were summarized at 30-minute observation intervals. We use data from the past 12 time horizons to predict data from the future 12 time horizons which can achieve multi-step prediction and divide them into training sets, validation sets, and test sets in a ratio of 6:2:2 to maintain consistency with the previous studies (Liu and Zhang, 2024  ###reference_b22###).\nImplementations and Metrics: We construct all the experiments with PyTorch, which are trained and tested on one NVIDIA 4090 GPU with 24G memory. We train our model using Ranger optimizer (Wright and Demeure, 2021  ###reference_b36###), and the initial learning rate  is set to 0.001. The batch size is set to 64 for the highway traffic flow datasets and 16 for the traffic demand datasets. The training epoch is set to 300, and we use an early stop mechanism during training to ensure the model is over-optimized.\nWe employ three popular metric methods to evaluate our traffic flow forecasting framework FMPESTF: the Mean Average Error (MAE) Root Mean Square Error (RMSE) and Mean Average Percentage Error (MAPE)."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "5.2. Baseline",
+            "text": "To evaluate our structure prompt enhanced adaptive traffic flow forecasting framework FMPESTF, we compare with state-of-the-art baseline methods, which are listed as follows:\nHA, VAR (E.Zivot and Wang, 2006  ###reference_b8###), SVR (Drucker et al., 1996  ###reference_b7###) are methods based on statistics and simple machine learning.\nDCRNN (Li et al., 2018  ###reference_b21###), GWN (Wu et al., 2019  ###reference_b38###), AGCRN (Bai et al., 2020  ###reference_b2###) are methods based on simple GNN and RNN.\nASTGCN (Guo et al., 2019  ###reference_b11###), GMAN (Zheng et al., 2020  ###reference_b45###), ASTGNN (Guo et al., 2022  ###reference_b12###), DSTAGNN (Lan et al., 2022  ###reference_b17###) are attention-based methods.\nSTGCN (Yu et al., 2018  ###reference_b42###), MTGNN (Wu et al., 2020  ###reference_b37###), DGCRN (Li et al., 2023  ###reference_b19###), MegaCRN (Jiang et al., 2023  ###reference_b14###) are methods based on graph convolutions.\nSTSGCN (Song et al., 2020  ###reference_b31###), STFGNN (Li and Zhu, 2021  ###reference_b20###) ,STGGODE (Fang et al., 2021  ###reference_b10###) ,STG-NCDE (Choi et al., 2022  ###reference_b5###), D2STGNN (Shao et al., 2022b  ###reference_b30###) are methods based on spatial-temporal graphs and differential equations.\nSTIDGCN (Liu and Zhang, 2024  ###reference_b22###) processes the input data using interactive learning strategies."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "5.3. Comparison and Analysis of Results",
+            "text": "To answer the research questions Q1 and Q2, we list the main traffic forecast results on the six datasets in Table 2  ###reference_### and Table 3  ###reference_### and make the following observations:\n❶ Our proposed FMPESTF has excellent performance for the following reasons:  FMPESTF constructs a fusion matrix from dynamic dimension and static dimension to simulate the dynamic change of traffic and combine real geospatial information. This method, which combines the dynamic graph structure with the predefined static graph structure, enables FMPESTF to capture the complex spatial correlation within the traffic data.  The time module introduces the attention mechanism, which enables the model to explore the deeper temporal correlation.\n❷ Although the traditional methods HA, VAR and SVR processe the temporal information of the data, it does not consider the spatial correlation of the data, so the performance is not ideal. The first proposed STGNNs, such as DCRNN and STGCN, modeled spatially correlated rows and were pioneers in the use of predefined graph structures to enhance spatial correlation capture. The adaptive graph structure methods introduced by GWN, MTGNN and AGCRN improve the model performance by using trainable adaptive embedding to model dynamic spatial correlation. However, these methods cannot adapt to changes in the input data. Data-driven dynamic graph construction methods such as DGCRN, D2STGNN, and MegaCRN are superior to statistical modeling methods for spatial correlations.\n❸ Models based on attention mechanisms, such as GMAN and ASTGNN, also show strong performance. This is due to the fact that the attention mechanism efficiently calculates the correlation between different time steps and nodes, thus better capturing short - and long-time spatial-temporal dependencies. Therefore, our FMPESTF introduces attention mechanism, which improves the performance of the model on the traffic forecasting task.\n###figure_5###"
+        },
+        {
+            "section_id": "5.4",
+            "parent_section_id": "5",
+            "section_name": "5.4. Ablation Studies",
+            "text": "Each module of variants is essential for effective traffic forecasting. In order to answer research question Q3, we conduct an ablation study on the PEMS04, PEMS08, Bike-drop, and Bike-Pick datasets. The variants of our framework variants are listed as follows:\nFMPESTF w/o (adj): This variant removes the adjacency matrix from the Fusion-Graph module and uses only dynamically generated matrix to diffusion convolution.\nFMPESTF w/o (dyn): This variant removes the dynamically generated matrix from the Fusion-Graph module and uses only adjacency matrix to diffusion convolution.\nFMPESTF w/o (att): This variant removes the attention mechanism from the ST-Comp module and uses only 2D convolution.\nPartial results on four datasets are shown in Figure 5  ###reference_###, and we draw the folloewing observation:\n❶ All the components had positive effects on FMPESTF. The removal of different components of FMPESTF has different effects on the model performance. Each component in the FMPESTF model has a unique purpose and contributes positively to its overall effectiveness. By combining the strengths of each component, FMPESTF is able to deliver better results and improve its performance in downstream tasks. When evaluating the effects of removing different components from the model, it becomes clear that these effects are inconsistent. Although certain components may have a more significant impact on performance than others, and the removal of different components can lead to varying impacts on the effectiveness. However, the experimental results shown in Figure 5  ###reference_### indicate that all components within the FMPESTF contribute positively to its performance.\n❷ According to the comparison of FMPESTF w/o (dyn), FMPESTF w/o (adj) and FMPESTF experimental results, Fusion-Graph module plays a crucial role in the model. This module introduces the method of prompt learning to combine real geographic information with dynamic traffic information, thus improving the ability of the model to capture spatial correlation."
+        },
+        {
+            "section_id": "5.5",
+            "parent_section_id": "5",
+            "section_name": "5.5. Hyperparameter Analysis",
+            "text": "###figure_6### ###figure_7### In order to answer research question Q4, we conducted hyperparameter studies on the Bike-Drop, Bike-Pick, Taxi-Drop and Taxi-Pick datasets. We select the kernel size of the 2D convolution layer in the Att-Conv module and the number of diffusion steps in Fusion-Graph, to study their effects on the model performance. Among these, the kernel size ”[7,1]” indicates that the kernel sizes of the two 2D convolution layers in the Att-Conv module are (1,7) and (1,1) respectively. Partial results on four datasets are shown in Figure 6  ###reference_### and Figure 7  ###reference_###, and the following key insights are derived:\n❶ Different kernel size Settings in the convolutional layer enable FMPESTF to sense temporal dependencies at different scales, and the optimal kernel size varies from dataset to dataset.The best choice of kernel size on Bike-Drop and Bike-Pick is [7,1], Taxi-Drop is [5,3], and Taxi-Pick is [4,4].\n❷ Increasing the diffusion step size does not obviously improve the performance of FMPESTF, but will increase the calculation cost. The best choice of diffusion steps on Bike-Drop and Bike-Pick is 1, Taxi-Drop and Taxi-Pick is 2. Increasing the diffusion step in diffuse convolutional network allows nodes to sense information from more distant neighbors, thus enhancing the capture of spatial correlations. However, the FMPESTF uses three ST-Comp modules to process the input representation, with each ST-Comp undergoing four rounds of interactive dynamic graph convolution operations. The FMPESTF adds an acceptance domain, similar to increasing the diffusion step, so that nodes can also aggregate information from multi-order neighbors. Therefore, the FMPESTF hyperparameter settings vary across different datasets."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "6. Conclusion",
+            "text": "We propose a fusion matrix prompt enhanced self-attention spatial-temporal interactive traffic forecasting framework named FMPESTF, which consists of three main modules, which combine attention mechanism and fusion matrix with spatial-temporal interactive learning to achieve effective generalized traffic foresting.\nIn addition, we introduce an effective Fusion-Graph module based on dynamic Graph construction method, and introduce prompt learning based on adjacency matrix to construct Fusion matrix for spatial correlation modeling. The module makes full use of spatial-temporal information obtained through interactive learning and combines different traffic patterns at each node.\nExtensive experiments demonstrate that FMPESTF performs better than baseline on six actual baseline data sets and significantly improves the performance of traffic foresting."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1. </span>Statistics of the traffic datasets. </figcaption>\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S5.T1.1\" style=\"width:208.1pt;height:78.8pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-62.4pt,23.6pt) scale(0.625187556716184,0.625187556716184) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T1.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt ltx_border_t\" id=\"S5.T1.1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.1.1.1\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" id=\"S5.T1.1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.1.2.1\">Nodes</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" id=\"S5.T1.1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.1.3.1\">Time interval</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" id=\"S5.T1.1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.1.4.1\">Samples</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" id=\"S5.T1.1.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.1.1.5.1\">Time range</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.2.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T1.1.1.2.1.1\">PEMS03</th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T1.1.1.2.1.2\">358</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T1.1.1.2.1.3\">5min</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T1.1.1.2.1.4\">26208</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T1.1.1.2.1.5\">09/01/2018-11/30/2018</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.3.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.3.2.1\">PEMS04</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.3.2.2\">307</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.3.2.3\">5min</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.3.2.4\">16992</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.3.2.5\">01/01/2018-02/28/2018</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.4.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.4.3.1\">PEMS07</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.3.2\">883</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.3.3\">5min</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.3.4\">28224</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.3.5\">05/01/2017-08/31/2017</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.5.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.5.4.1\">PEMS08</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.4.2\">170</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.4.3\">5min</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.4.4\">17856</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.4.5\">07/01/2016-08/31/2016</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.6.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.6.5.1\">NYCBike</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.6.5.2\">250</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.6.5.3\">30min</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.6.5.4\">4368</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.6.5.5\">04/01/2016-06/30/2016</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.7.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.7.6.1\">NYCTaxi</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b\" id=\"S5.T1.1.1.7.6.2\">266</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b\" id=\"S5.T1.1.1.7.6.3\">30min</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b\" id=\"S5.T1.1.1.7.6.4\">4368</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b\" id=\"S5.T1.1.1.7.6.5\">04/01/2016-06/30/2016</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1. Statistics of the traffic datasets. "
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2. </span>Performance on highway traffic flow dataset. Bold: Best, Underline: Second best.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T2.2.2\" style=\"width:368.6pt;height:273.5pt;vertical-align:-0.7pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-96.2pt,71.2pt) scale(0.657007217761299,0.657007217761299) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T2.2.2.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt ltx_border_t\" id=\"S5.T2.2.2.2.3.1.1\">Dataset</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T2.2.2.2.3.1.2\">PEMS03</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T2.2.2.2.3.1.3\">PEMS04</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T2.2.2.2.3.1.4\">PEMS07</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T2.2.2.2.3.1.5\">PEMS08</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.1.1\">\n<th class=\"ltx_td ltx_nopad ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.1.1.1.1.1\"><svg height=\"19.07\" overflow=\"visible\" version=\"1.1\" width=\"93.78\"><g transform=\"translate(0,19.07) scale(1,-1)\"><path d=\"M 0,19.07 93.78,0\" stroke=\"#000000\" stroke-width=\"0.4\"></path><g class=\"ltx_svg_fog\" transform=\"translate(0,0)\"><g transform=\"translate(0,9.61) scale(1, -1)\"><foreignobject height=\"9.61\" overflow=\"visible\" width=\"46.89\">\n<span class=\"ltx_inline-block\" id=\"S5.T2.1.1.1.1.1.pic1.1.1\">\n<span class=\"ltx_inline-block ltx_align_left\" id=\"S5.T2.1.1.1.1.1.pic1.1.1.1\">\n<span class=\"ltx_p\" id=\"S5.T2.1.1.1.1.1.pic1.1.1.1.1\">Method</span>\n</span>\n</span></foreignobject></g></g><g class=\"ltx_svg_fog\" transform=\"translate(54.15,9.61)\"><g transform=\"translate(0,9.46) scale(1, -1)\"><foreignobject height=\"9.46\" overflow=\"visible\" width=\"39.63\">\n<span class=\"ltx_inline-block\" id=\"S5.T2.1.1.1.1.1.pic1.2.1\">\n<span class=\"ltx_inline-block ltx_align_right\" id=\"S5.T2.1.1.1.1.1.pic1.2.1.1\">\n<span class=\"ltx_p\" id=\"S5.T2.1.1.1.1.1.pic1.2.1.1.1\">Metric</span>\n</span>\n</span></foreignobject></g></g></g></svg></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.2\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.3\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.1.1.1.1.4\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.5\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.6\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.1.1.1.1.7\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.8\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.9\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.1.1.1.1.10\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.11\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.12\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.1.1.1.1.13\">MAPE</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.1\">HA</th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.2\">30.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.3\">46.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.4\">28.64%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.5\">38.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.6\">55.75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.7\">28.21%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.8\">45.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.9\">65.74</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.10\">21.56%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.11\">31.99</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.12\">46.49</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.2.2.2.4.1.13\">20.28%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.5.2.1\">VAR</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.2\">23.65</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.3\">38.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.5.2.4\">24.51%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.5\">24.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.6\">38.61</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.5.2.7\">17.24%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.8\">50.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.9\">75.63</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.5.2.10\">32.22%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.11\">19.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.12\">29.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.5.2.13\">13.10%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.6.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.6.3.1\">SVR</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.2\">21.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.3\">35.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.6.3.4\">21.51%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.5\">28.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.6\">44.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.6.3.7\">19.20%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.8\">32.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.9\">50.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.6.3.10\">14.26%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.11\">23.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.12\">36.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.6.3.13\">14.64%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.7.4.1\">DCRNN</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.2\">15.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.3\">27.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.7.4.4\">15.62%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.5\">19.63</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.6\">31.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.7.4.7\">13.59%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.8\">21.16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.9\">34.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.7.4.10\">9.02%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.11\">15.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.12\">24.17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.2.2.2.7.4.13\">10.21%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.8.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.8.5.1\">STGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.2\">15.65</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.3\">27.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.8.5.4\">15.39%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.5\">19.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.6\">31.38</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.8.5.7\">13.44%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.8\">21.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.9\">35.27</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.8.5.10\">9.24%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.11\">16.08</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.12\">25.39</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.8.5.13\">10.60%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.9.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.9.6.1\">ASTGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.2\">17.34</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.3\">29.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.9.6.4\">17.21%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.5\">22.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.6\">35.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.9.6.7\">16.56%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.8\">24.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.9\">37.87</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.9.6.10\">10.73%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.11\">18.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.12\">28.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.9.6.13\">11.64%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.10.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.10.7.1\">GWN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.2\">14.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.3\">25.88</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.10.7.4\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.10.7.4.1\">14.92</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.5\">18.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.6\">30.09</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.10.7.7\">12.71%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.8\">19.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.9\">32.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.10.7.10\">8.44%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.11\">14.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.12\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.10.7.12.1\">23.67</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.10.7.13\">9.41%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.11.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.11.8.1\">MTGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.2\">14.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.3\">25.24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.11.8.4\">15.47%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.5\">18.96</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.6\">31.05</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.11.8.7\">13.65%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.8\">20.98</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.9\">34.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.11.8.10\">9.31%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.11\">15.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.12\">24.23</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.11.8.13\">9.65%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.12.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.12.9.1\">AGCRN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.2\">15.29</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.3\">26.95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.12.9.4\">15.15%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.5\">19.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.6\">32.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.12.9.7\">12.97%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.8\">20.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.9\">34.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.12.9.10\">8.74%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.11\">15.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.12\">25.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.12.9.13\">10.09%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.13.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.13.10.1\">GMAN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.2\">16.52</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.3\">27.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.13.10.4\">17.36%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.5\">18.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.6\">30.756</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.13.10.7\">13.25%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.8\">20.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.9\">34.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.13.10.10\">9.05%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.11\">14.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.12\">24.71</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.13.10.13\">9.98%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.14.11\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.14.11.1\">STSGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.2\">17.48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.3\">29.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.14.11.4\">16.78%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.5\">21.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.6\">33.65</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.14.11.7\">13.90%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.8\">24.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.9\">39.03</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.14.11.10\">10.21%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.11\">17.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.12\">26.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.14.11.13\">10.96%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.15.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.15.12.1\">STFGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.2\">16.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.3\">28.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.15.12.4\">16.30%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.5\">19.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.6\">31.88</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.15.12.7\">13.02%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.8\">22.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.9\">35.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.15.12.10\">9.21%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.11\">16.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.12\">26.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.15.12.13\">10.60%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.16.13\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.16.13.1\">STGGODE</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.2\">16.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.3\">27.84</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.16.13.4\">16.69%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.5\">20.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.6\">32.82</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.16.13.7\">13.77%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.8\">22.59</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.9\">37.54</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.16.13.10\">10.14%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.11\">16.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.12\">25.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.16.13.13\">10.62%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.17.14\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.17.14.1\">ASTGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.17.14.2.1\">14.78</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.3\">25.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.17.14.4\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.17.14.4.1\">14.79</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.5\">18.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.6\">30.91</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.17.14.7\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.17.14.7.1\">12.36</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.8\">20.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.9\">34.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.17.14.10\">8.86%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.11\">15.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.12\">24.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.17.14.13\">9.50%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.18.15\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.18.15.1\">DGCRN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.2\">14.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.3\">25.94</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.18.15.4\">15.04%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.5\">18.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.6\">30.65</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.18.15.7\">12.82%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.8\">20.48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.9\">33.25</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.18.15.10\">9.06%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.11\">14.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.12\">24.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.18.15.13\">9.33%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.19.16\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.19.16.1\">STG-NCDE</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.2\">15.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.3\">27.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.19.16.4\">14.68%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.5\">19.30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.6\">31.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.19.16.7\">12.70%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.8\">21.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.9\">34.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.19.16.10\">9.01%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.11\">15.67</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.12\">24.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.19.16.13\">9.94%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.20.17\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.20.17.1\">DSTAGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.2\">15.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.3\">27.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.20.17.4\">14.68%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.5\">19.30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.6\">31.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.20.17.7\">12.70%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.8\">21.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.9\">34.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.20.17.10\">9.01%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.11\">15.67</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.12\">24.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.20.17.13\">9.94%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.2.1\">D<sup class=\"ltx_sup\" id=\"S5.T2.2.2.2.2.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S5.T2.2.2.2.2.1.1.1\">2</span></sup>STGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.2\">14.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.3\">26.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.2.4\">15.12%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.2.5.1\">18.34</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.2.6.1\">29.93</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.2.7\">12.81%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.8\">19.68</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.9\">33.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.2.10\">8.43%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.11\">14.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.12\">24.18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.2.13\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.2.13.1\">9.33</span>%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.21.18\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.21.18.1\">MegaCRN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.2\">14.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.3\">26.25</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.21.18.4\">15.16%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.5\">18.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.6\">30.52</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.21.18.7\">12.76%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.8\">19.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.9\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.21.18.9.1\">33.12</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.21.18.10\">8.47%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.11\">14.68</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.12\">23.68</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.21.18.13\">9.53%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.22.19\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.2.2.2.22.19.1\">STIDGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.2\">14.98</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.22.19.3.1\">24.87</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.22.19.4\">15.45%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.5\">18.44</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.6\">30.02</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.22.19.7\">12.62%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.22.19.8.1\">19.66</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.9\">32.87</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.2.2.2.22.19.10\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.22.19.10.1\">8.33</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.11\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.22.19.11.1\">13.78</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.12\">23.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.2.2.2.22.19.13\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.22.19.13.1\">9.01</span>%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2.23.20\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.23.20.1\">FMPESTF</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.2.1\">14.75</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.3.1\">24.41</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.23.20.4\">15.11%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.5.1\">18.17</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T2.2.2.2.23.20.6.1\">29.96</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.23.20.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.7.1\">12.20%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.8.1\">19.24</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.9.1\">32.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.23.20.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.10.1\">8.01%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.11.1\">13.53</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.12\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.12.1\">23.21</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T2.2.2.2.23.20.13\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.2.2.23.20.13.1\">8.84%</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2. Performance on highway traffic flow dataset. Bold: Best, Underline: Second best."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3. </span>Performance on traffic demand dataset. Bold: Best, Underline: Second best.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.2.2\" style=\"width:368.6pt;height:202.5pt;vertical-align:-0.7pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-96.2pt,52.7pt) scale(0.657007217761299,0.657007217761299) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T3.2.2.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt ltx_border_t\" id=\"S5.T3.2.2.2.3.1.1\">Dataset</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T3.2.2.2.3.1.2\">NYCBike Drop-off</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T3.2.2.2.3.1.3\">NYCBike Pick-up</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T3.2.2.2.3.1.4\">NYCTaxi Drop-off</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_t\" colspan=\"3\" id=\"S5.T3.2.2.2.3.1.5\">NYCTaxi Pick-up</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.1.1.1\">\n<th class=\"ltx_td ltx_nopad ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T3.1.1.1.1.1\"><svg height=\"19.07\" overflow=\"visible\" version=\"1.1\" width=\"93.78\"><g transform=\"translate(0,19.07) scale(1,-1)\"><path d=\"M 0,19.07 93.78,0\" stroke=\"#000000\" stroke-width=\"0.4\"></path><g class=\"ltx_svg_fog\" transform=\"translate(0,0)\"><g transform=\"translate(0,9.61) scale(1, -1)\"><foreignobject height=\"9.61\" overflow=\"visible\" width=\"46.89\">\n<span class=\"ltx_inline-block\" id=\"S5.T3.1.1.1.1.1.pic1.1.1\">\n<span class=\"ltx_inline-block ltx_align_left\" id=\"S5.T3.1.1.1.1.1.pic1.1.1.1\">\n<span class=\"ltx_p\" id=\"S5.T3.1.1.1.1.1.pic1.1.1.1.1\">Method</span>\n</span>\n</span></foreignobject></g></g><g class=\"ltx_svg_fog\" transform=\"translate(54.15,9.61)\"><g transform=\"translate(0,9.46) scale(1, -1)\"><foreignobject height=\"9.46\" overflow=\"visible\" width=\"39.63\">\n<span class=\"ltx_inline-block\" id=\"S5.T3.1.1.1.1.1.pic1.2.1\">\n<span class=\"ltx_inline-block ltx_align_right\" id=\"S5.T3.1.1.1.1.1.pic1.2.1.1\">\n<span class=\"ltx_p\" id=\"S5.T3.1.1.1.1.1.pic1.2.1.1.1\">Metric</span>\n</span>\n</span></foreignobject></g></g></g></svg></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.2\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.3\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.1.1.1.1.4\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.5\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.6\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.1.1.1.1.7\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.8\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.9\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.1.1.1.1.10\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.11\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.12\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.1.1.1.1.13\">MAPE</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.4.1.1\">DCRNN</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.2\">1.96</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.3\">2.94</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.4.1.4\">51.42%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.5\">2.09</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.6\">3.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.4.1.7\">54.22%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.8\">5.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.9\">9.63</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.4.1.10\">37.78%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.11\">5.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.12\">9.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.4.1.13\">35.09%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.5.2.1\">STGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.2\">2.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.3\">3.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.5.2.4\">50.45%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.5\">2.08</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.6\">3.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.5.2.7\">53.12%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.8\">5.38</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.9\">9.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.5.2.10\">39.12%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.11\">5.71</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.12\">10.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.5.2.13\">36.51%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.6.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.6.3.1\">ASTGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.2\">2.79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.3\">4.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.6.3.4\">69.88%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.5\">2.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.6\">4.45</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.6.3.7\">64.23%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.8\">6.98</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.9\">14.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.6.3.10\">45.48%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.11\">7.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.12\">13.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.6.3.13\">47.96%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.7.4.1\">GWN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.2\">1.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.3\">2.98</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.7.4.4\">50.40%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.5\">2.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.6\">3.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.7.4.7\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.7.4.7.1\">53.08</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.8\">5.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.9\">8.78</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.7.4.10\">35.63%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.11\">5.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.12\">9.39</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.7.4.13\">37.79%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.8.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.8.5.1\">MTGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.2\">1.94</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.3\">2.91</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.8.5.4\">50.47%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.5\">2.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.6\">3.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.8.5.7\">53.73%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.8\">5.02</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.9\">8.76</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.8.5.10\">37.62%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.11\">5.39</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.12\">9.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.8.5.13\">37.21%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.9.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.9.6.1\">AGCRN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.2\">2.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.3\">3.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.9.6.4\">51.91%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.5\">2.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.6\">3.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.9.6.7\">56.35%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.8\">5.45</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.9\">9.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.9.6.10\">40.67%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.11\">5.79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.12\">10.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.9.6.13\">40.40%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.10.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.10.7.1\">GMAN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.2\">2.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.3\">3.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.10.7.4\">54.82%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.5\">2.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.6\">3.35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.10.7.7\">57.34%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.8\">5.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.9\">8.95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.10.7.10\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.10.7.10.1\">35.00</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.11\">5.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.12\">9.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.10.7.13\">34.39%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.11.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.11.8.1\">STSGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.2\">2.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.3\">4.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.11.8.4\">57.89%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.5\">2.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.6\">3.73</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.11.8.7\">58.17%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.8\">5.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.9\">10.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.11.8.10\">37.92%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.11\">6.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.12\">11.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.11.8.13\">39.67%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.12.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.12.9.1\">ASTGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.2\">2.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.3\">3.35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.12.9.4\">57.89%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.5\">2.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.6\">3.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.12.9.7\">58.17%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.8\">5.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.9\">10.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.12.9.10\">37.92%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.11\">6.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.12\">11.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.12.9.13\">39.67%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.13.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.13.10.1\">DGCRN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.2\">1.96</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.3\">2.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.13.10.4\">51.99%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.5\">2.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.6\">3.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.13.10.7\">54.06%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.8\">5.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.9\">9.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.13.10.10\">35.09%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.11\">5.44</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.12\">9.82</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.13.10.13\">35.78%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.14.11\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.14.11.1\">STG-NCDE</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.2\">2.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.3\">3.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.14.11.4\">60.96%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.5\">2.15</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.6\">3.97</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.14.11.7\">55.49%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.8\">5.38</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.9\">9.74</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.14.11.10\">40.45%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.11\">6.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.12\">11.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.14.11.13\">43.20%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.2.1\">D<sup class=\"ltx_sup\" id=\"S5.T3.2.2.2.2.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S5.T3.2.2.2.2.1.1.1\">2</span></sup>STGNN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.2.2.1\">1.92</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.3\">2.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.2.4\">51.94%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.2.5.1\">2.02</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.2.6.1\">3.18</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.2.7\">53.60%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.2.8.1\">5.01</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.9\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.2.9.1\">8.74</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.2.10\">35.81%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.11\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.2.11.1\">5.32</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.12\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.2.12.1\">9.12</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.2.13\">35.51%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.15.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.15.12.1\">MegaCRN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.2\">2.18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.3\">3.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.15.12.4\">61.42%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.5\">2.31</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.6\">3.59</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.15.12.7\">67.07%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.8\">5.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.9\">9.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.15.12.10\">35.08%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.11\">5.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.12\">9.96</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.15.12.13\">35.13%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.16.13\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.2.2.2.16.13.1\">STIDGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.2\">1.94</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.16.13.3.1\">2.89</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.16.13.4\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.16.13.4.1\">49.74</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.5\">2.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.6\">3.33</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.16.13.7\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.16.13.7.1\">52.01</span>%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.8\">5.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.9\">8.84</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.2.16.13.10\">35.68%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.11\">5.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.12\">9.30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.2.16.13.13\">\n<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S5.T3.2.2.2.16.13.13.1\">33.98</span>%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2.17.14\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.17.14.1\">FMPESTF</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.2.1\">1.87</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.3.1\">2.76</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.17.14.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.4.1\">48.78%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.5.1\">1.98</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.6.1\">3.06</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.17.14.7\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.7.1\">51.50</span>%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.8.1\">5.01</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.9.1\">8.75</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.2.17.14.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.10.1\">34.58%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.11.1\">5.26</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.12\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.12.1\">9.26</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S5.T3.2.2.2.17.14.13\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.2.17.14.13.1\">33.62%</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3. Performance on traffic demand dataset. Bold: Best, Underline: Second best."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.09356v1_figure_1.png",
+            "caption": "Figure 1. Temporal correlations of traffic data.",
+            "url": "http://arxiv.org/html/2410.09356v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2410.09356v1_figure_2.png",
+            "caption": "Figure 2. The framework of FMPESTF.",
+            "url": "http://arxiv.org/html/2410.09356v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2410.09356v1_figure_3.png",
+            "caption": "Figure 3. The structure of ST-Comp module and its internal Att-Conv, Fusion-Graph components.",
+            "url": "http://arxiv.org/html/2410.09356v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2410.09356v1_figure_4.png",
+            "caption": "Figure 4. Visualization of split traffic flow data. (a) denotes the original data, while (b) corresponds to a subsequence generated by previous exponential division, and (c) corresponds to a subsequence generated by post exponential division.",
+            "url": "http://arxiv.org/html/2410.09356v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2410.09356v1_figure_5.png",
+            "caption": "Figure 5. Ablation study on three datasets.",
+            "url": "http://arxiv.org/html/2410.09356v1/x5.png"
+        },
+        "6": {
+            "figure_path": "2410.09356v1_figure_6.png",
+            "caption": "Figure 6. Hyperparameter kernel size study on four datasets.",
+            "url": "http://arxiv.org/html/2410.09356v1/x6.png"
+        },
+        "7": {
+            "figure_path": "2410.09356v1_figure_7.png",
+            "caption": "Figure 7. Hyperparameter diffusion steps study on four datasets.",
+            "url": "http://arxiv.org/html/2410.09356v1/x7.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Adaptive Graph Convolutional Recurrent Network for Traffic Forecasting. In Advances in Neural Information Processing Systems 33: Annual Conference on Neural Information Processing Systems 2020, NeurIPS 2020, December 6-12, 2020, virtual, Hugo Larochelle, Marc’Aurelio Ranzato, Raia Hadsell, Maria-Florina Balcan, and Hsuan-Tien Lin (Eds.).",
+                "author": "Lei Bai, Lina Yao, Can Li, Xianzhi Wang, and Can Wang. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Freeway performance measurement: Mining loop detector data.",
+                "author": "Chao Chen, Karl Petty, and Alex Skabardonis. 2000.",
+                "venue": "Transportation Research Record Journal of the Transportation Research Board 1748 (2000).",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Macro Graph Neural Networks for Online Billion-Scale Recommender Systems. In Proceedings of the ACM on Web Conference 2024, WWW 2024, Singapore, May 13-17, 2024, Tat-Seng Chua, Chong-Wah Ngo, Ravi Kumar, Hady W. Lauw, and Roy Ka-Wei Lee (Eds.). ACM, 3598–3608.",
+                "author": "Hao Chen, Yuanchen Bei, Qijie Shen, Yue Xu, Sheng Zhou, Wenbing Huang, Feiran Huang, Senzhang Wang, and Xiao Huang. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Graph Neural Controlled Differential Equations for Traffic Forecasting. In Thirty-Sixth AAAI Conference on Artificial Intelligence, AAAI 2022, Thirty-Fourth Conference on Innovative Applications of Artificial Intelligence, IAAI 2022, The Twelveth Symposium on Educational Advances in Artificial Intelligence, EAAI 2022 Virtual Event, February 22 - March 1, 2022. AAAI Press, 6367–6374.",
+                "author": "Jeongwhan Choi, Hwangyong Choi, Jeehyun Hwang, and Noseong Park. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Language Modeling with Gated Convolutional Networks. In Proceedings of the 34th International Conference on Machine Learning, ICML 2017, Sydney, NSW, Australia, 6-11 August 2017 (Proceedings of Machine Learning Research, Vol. 70), Doina Precup and Yee Whye Teh (Eds.). PMLR, 933–941.",
+                "author": "Yann N. Dauphin, Angela Fan, Michael Auli, and David Grangier. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Support vector regression machines. In Proceedings of the 9th International Conference on Neural Information Processing Systems (Denver, Colorado) (NIPS’96). MIT Press, Cambridge, MA, USA, 155–161.",
+                "author": "Harris Drucker, Chris J. C. Burges, Linda Kaufman, Alex Smola, and Vladimir Vapnik. 1996.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Vector Autoregressive Models for Multivariate Time Series.",
+                "author": "E.Zivot and J. Wang. 2006.",
+                "venue": "Springer New York, New York, NY, 385–429.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Universal Prompt Tuning for Graph Neural Networks. In Advances in Neural Information Processing Systems 36: Annual Conference on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans, LA, USA, December 10 - 16, 2023, Alice Oh, Tristan Naumann, Amir Globerson, Kate Saenko, Moritz Hardt, and Sergey Levine (Eds.).",
+                "author": "Taoran Fang, Yunchao Zhang, Yang Yang, Chunping Wang, and Lei Chen. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Spatial-Temporal Graph ODE Networks for Traffic Flow Forecasting. In KDD ’21: The 27th ACM SIGKDD Conference on Knowledge Discovery and Data Mining, Virtual Event, Singapore, August 14-18, 2021, Feida Zhu, Beng Chin Ooi, and Chunyan Miao (Eds.). ACM, 364–373.",
+                "author": "Zheng Fang, Qingqing Long, Guojie Song, and Kunqing Xie. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Attention Based Spatial-Temporal Graph Convolutional Networks for Traffic Flow Forecasting. In The Thirty-Third AAAI Conference on Artificial Intelligence, AAAI 2019, The Thirty-First Innovative Applications of Artificial Intelligence Conference, IAAI 2019, The Ninth AAAI Symposium on Educational Advances in Artificial Intelligence, EAAI 2019, Honolulu, Hawaii, USA, January 27 - February 1, 2019. AAAI Press, 922–929.",
+                "author": "Shengnan Guo, Youfang Lin, Ning Feng, Chao Song, and Huaiyu Wan. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Learning Dynamics and Heterogeneity of Spatial-Temporal Graph Data for Traffic Forecasting.",
+                "author": "Shengnan Guo, Youfang Lin, Huaiyu Wan, Xiucheng Li, and Gao Cong. 2022.",
+                "venue": "IEEE Trans. Knowl. Data Eng. 34, 11 (2022), 5415–5428.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Transformer Quality in Linear Time. In International Conference on Machine Learning, ICML 2022, 17-23 July 2022, Baltimore, Maryland, USA (Proceedings of Machine Learning Research, Vol. 162), Kamalika Chaudhuri, Stefanie Jegelka, Le Song, Csaba Szepesvári, Gang Niu, and Sivan Sabato (Eds.). PMLR, 9099–9117.",
+                "author": "Weizhe Hua, Zihang Dai, Hanxiao Liu, and Quoc V. Le. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Spatio-Temporal Meta-Graph Learning for Traffic Forecasting. In Thirty-Seventh AAAI Conference on Artificial Intelligence, AAAI 2023, Thirty-Fifth Conference on Innovative Applications of Artificial Intelligence, IAAI 2023, Thirteenth Symposium on Educational Advances in Artificial Intelligence, EAAI 2023, Washington, DC, USA, February 7-14, 2023, Brian Williams, Yiling Chen, and Jennifer Neville (Eds.). AAAI Press, 8078–8086.",
+                "author": "Renhe Jiang, Zhaonan Wang, Jiawei Yong, Puneet Jeph, Quanjun Chen, Yasumasa Kobayashi, Xuan Song, Shintaro Fukushima, and Toyotaro Suzumura. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Trafformer: Unify Time and Space in Traffic Prediction. In Thirty-Seventh AAAI Conference on Artificial Intelligence, AAAI 2023, Thirty-Fifth Conference on Innovative Applications of Artificial Intelligence, IAAI 2023, Thirteenth Symposium on Educational Advances in Artificial Intelligence, EAAI 2023, Washington, DC, USA, February 7-14, 2023, Brian Williams, Yiling Chen, and Jennifer Neville (Eds.). AAAI Press, 8114–8122.",
+                "author": "Di Jin, Jiayi Shi, Rui Wang, Yawen Li, Yuxiao Huang, and Yu-Bin Yang. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Spatio-Temporal Pivotal Graph Neural Networks for Traffic Flow Forecasting. In Thirty-Eighth AAAI Conference on Artificial Intelligence, AAAI 2024, Thirty-Sixth Conference on Innovative Applications of Artificial Intelligence, IAAI 2024, Fourteenth Symposium on Educational Advances in Artificial Intelligence, EAAI 2014, February 20-27, 2024, Vancouver, Canada, Michael J. Wooldridge, Jennifer G. Dy, and Sriraam Natarajan (Eds.). AAAI Press, 8627–8635.",
+                "author": "Weiyang Kong, Ziyu Guo, and Yubao Liu. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "DSTAGNN: Dynamic Spatial-Temporal Aware Graph Neural Network for Traffic Flow Forecasting. In International Conference on Machine Learning, ICML 2022, 17-23 July 2022, Baltimore, Maryland, USA (Proceedings of Machine Learning Research, Vol. 162), Kamalika Chaudhuri, Stefanie Jegelka, Le Song, Csaba Szepesvári, Gang Niu, and Sivan Sabato (Eds.). PMLR, 11906–11917.",
+                "author": "Shiyong Lan, Yitong Ma, Weikang Huang, Wenwu Wang, Hongyu Yang, and Pyang Li. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Modeling Network-level Traffic Flow Transitions on Sparse Data. In KDD ’22: The 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining, Washington, DC, USA, August 14 - 18, 2022, Aidong Zhang and Huzefa Rangwala (Eds.). ACM, 835–845.",
+                "author": "Xiaoliang Lei, Hao Mei, Bin Shi, and Hua Wei. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Dynamic Graph Convolutional Recurrent Network for Traffic Prediction: Benchmark and Solution.",
+                "author": "Fuxian Li, Jie Feng, Huan Yan, Guangyin Jin, Fan Yang, Funing Sun, Depeng Jin, and Yong Li. 2023.",
+                "venue": "ACM Trans. Knowl. Discov. Data 17, 1 (2023), 9:1–9:21.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Spatial-Temporal Fusion Graph Neural Networks for Traffic Flow Forecasting. In Thirty-Fifth AAAI Conference on Artificial Intelligence, AAAI 2021, Thirty-Third Conference on Innovative Applications of Artificial Intelligence, IAAI 2021, The Eleventh Symposium on Educational Advances in Artificial Intelligence, EAAI 2021, Virtual Event, February 2-9, 2021. AAAI Press, 4189–4196.",
+                "author": "Mengzhang Li and Zhanxing Zhu. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Diffusion Convolutional Recurrent Neural Network: Data-Driven Traffic Forecasting. In 6th International Conference on Learning Representations, ICLR 2018, Vancouver, BC, Canada, April 30 - May 3, 2018, Conference Track Proceedings. OpenReview.net.",
+                "author": "Yaguang Li, Rose Yu, Cyrus Shahabi, and Yan Liu. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Spatial–Temporal Dynamic Graph Convolutional Network With Interactive Learning for Traffic Forecasting.",
+                "author": "Aoyu Liu and Yaying Zhang. 2024.",
+                "venue": "IEEE Transactions on Intelligent Transportation Systems 25, 7 (2024), 7645–7660.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "SCINet: Time Series Modeling and Forecasting with Sample Convolution and Interaction. In Advances in Neural Information Processing Systems 35: Annual Conference on Neural Information Processing Systems 2022, NeurIPS 2022, New Orleans, LA, USA, November 28 - December 9, 2022, Sanmi Koyejo, S. Mohamed, A. Agarwal, Danielle Belgrave, K. Cho, and A. Oh (Eds.).",
+                "author": "Minhao Liu, Ailing Zeng, Muxi Chen, Zhijian Xu, Qiuxia Lai, Lingna Ma, and Qiang Xu. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Can we Soft Prompt LLMs for Graph Learning Tasks?. In Companion Proceedings of the ACM on Web Conference 2024, WWW 2024, Singapore, Singapore, May 13-17, 2024, Tat-Seng Chua, Chong-Wah Ngo, Roy Ka-Wei Lee, Ravi Kumar, and Hady W. Lauw (Eds.). ACM, 481–484.",
+                "author": "Zheyuan Liu, Xiaoxin He, Yijun Tian, and Nitesh V. Chawla. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Multi-turn QA: A RNN Contextual Approach to Intent Classification for Goal-oriented Systems. In Companion of the The Web Conference 2018 on The Web Conference 2018, WWW 2018, Lyon , France, April 23-27, 2018, Pierre-Antoine Champin, Fabien Gandon, Mounia Lalmas, and Panagiotis G. Ipeirotis (Eds.). ACM, 1075–1080.",
+                "author": "Martino Mensio, Giuseppe Rizzo, and Maurizio Morisio. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Evaluation of convolutional neural networks for visual recognition.",
+                "author": "Claus Nebauer. 1998.",
+                "venue": "IEEE Trans. Neural Networks 9, 4 (1998), 685–696.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Graph Neural Networks for Intelligent Transportation Systems: A Survey.",
+                "author": "Saeed Rahmani, Asiye Baghbani, Nizar Bouguila, and Zachary Patterson. 2023.",
+                "venue": "IEEE Trans. Intell. Transp. Syst. 24, 8 (2023), 8846–8885.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "The Graph Neural Network Model.",
+                "author": "Franco Scarselli, Marco Gori, Ah Chung Tsoi, Markus Hagenbuchner, and Gabriele Monfardini. 2009.",
+                "venue": "IEEE Transactions on Neural Networks (2009).",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Spatial-Temporal Identity: A Simple yet Effective Baseline for Multivariate Time Series Forecasting. In Proceedings of the 31st ACM International Conference on Information & Knowledge Management, Atlanta, GA, USA, October 17-21, 2022, Mohammad Al Hasan and Li Xiong (Eds.). ACM, 4454–4458.",
+                "author": "Zezhi Shao, Zhao Zhang, Fei Wang, Wei Wei, and Yongjun Xu. 2022a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Decoupled Dynamic Spatial-Temporal Graph Neural Network for Traffic Forecasting.",
+                "author": "Zezhi Shao, Zhao Zhang, Wei Wei, Fei Wang, Yongjun Xu, Xin Cao, and Christian S. Jensen. 2022b.",
+                "venue": "Proc. VLDB Endow. 15, 11 (2022), 2733–2746.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Spatial-Temporal Synchronous Graph Convolutional Networks: A New Framework for Spatial-Temporal Network Data Forecasting. In The Thirty-Fourth AAAI Conference on Artificial Intelligence, AAAI 2020, The Thirty-Second Innovative Applications of Artificial Intelligence Conference, IAAI 2020, The Tenth AAAI Symposium on Educational Advances in Artificial Intelligence, EAAI 2020, New York, NY, USA, February 7-12, 2020. AAAI Press, 914–921.",
+                "author": "Chao Song, Youfang Lin, Shengnan Guo, and Huaiyu Wan. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "GPPT: Graph Pre-training and Prompt Tuning to Generalize Graph Neural Networks. In KDD ’22: The 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining, Washington, DC, USA, August 14 - 18, 2022, Aidong Zhang and Huzefa Rangwala (Eds.). ACM, 1717–1727.",
+                "author": "Mingchen Sun, Kaixiong Zhou, Xin He, Ying Wang, and Xin Wang. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "MLP-Mixer: An all-MLP Architecture for Vision. In Advances in Neural Information Processing Systems 34: Annual Conference on Neural Information Processing Systems 2021, NeurIPS 2021, December 6-14, 2021, virtual, Marc’Aurelio Ranzato, Alina Beygelzimer, Yann N. Dauphin, Percy Liang, and Jennifer Wortman Vaughan (Eds.). 24261–24272.",
+                "author": "Ilya O. Tolstikhin, Neil Houlsby, Alexander Kolesnikov, Lucas Beyer, Xiaohua Zhai, Thomas Unterthiner, Jessica Yung, Andreas Steiner, Daniel Keysers, Jakob Uszkoreit, Mario Lucic, and Alexey Dosovitskiy. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Attention is All you Need. In Advances in Neural Information Processing Systems 30: Annual Conference on Neural Information Processing Systems 2017, December 4-9, 2017, Long Beach, CA, USA, Isabelle Guyon, Ulrike von Luxburg, Samy Bengio, Hanna M. Wallach, Rob Fergus, S. V. N. Vishwanathan, and Roman Garnett (Eds.). 5998–6008.",
+                "author": "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser, and Illia Polosukhin. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Multilevel Wavelet Decomposition Network for Interpretable Time Series Analysis. In Proceedings of the 24th ACM SIGKDD International Conference on Knowledge Discovery & Data Mining, KDD 2018, London, UK, August 19-23, 2018, Yike Guo and Faisal Farooq (Eds.). ACM, 2437–2446.",
+                "author": "Jingyuan Wang, Ze Wang, Jianfeng Li, and Junjie Wu. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Ranger21: a synergistic deep learning optimizer.",
+                "author": "Less Wright and Nestor Demeure. 2021.",
+                "venue": "CoRR abs/2106.13731 (2021).",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Connecting the Dots: Multivariate Time Series Forecasting with Graph Neural Networks. In KDD ’20: The 26th ACM SIGKDD Conference on Knowledge Discovery and Data Mining, Virtual Event, CA, USA, August 23-27, 2020, Rajesh Gupta, Yan Liu, Jiliang Tang, and B. Aditya Prakash (Eds.). ACM, 753–763.",
+                "author": "Zonghan Wu, Shirui Pan, Guodong Long, Jing Jiang, Xiaojun Chang, and Chengqi Zhang. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Graph WaveNet for Deep Spatial-Temporal Graph Modeling. In Proceedings of the Twenty-Eighth International Joint Conference on Artificial Intelligence, IJCAI 2019, Macao, China, August 10-16, 2019, Sarit Kraus (Ed.). ijcai.org, 1907–1913.",
+                "author": "Zonghan Wu, Shirui Pan, Guodong Long, Jing Jiang, and Chengqi Zhang. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Traffic Pattern Mining and Forecasting Technologies in Maritime Traffic Service Networks: A Comprehensive Survey.",
+                "author": "Zhe Xiao, Xiuju Fu, Liye Zhang, and Rick Siow Mong Goh. 2020.",
+                "venue": "IEEE Trans. Intell. Transp. Syst. 21, 5 (2020), 1796–1825.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "GraphPro: Graph Pre-training and Prompt Learning for Recommendation. In Proceedings of the ACM on Web Conference 2024, WWW 2024, Singapore, May 13-17, 2024, Tat-Seng Chua, Chong-Wah Ngo, Ravi Kumar, Hady W. Lauw, and Roy Ka-Wei Lee (Eds.). ACM, 3690–3699.",
+                "author": "Yuhao Yang, Lianghao Xia, Da Luo, Kangyi Lin, and Chao Huang. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Coupled Layer-wise Graph Convolution for Transportation Demand Prediction. In Thirty-Fifth AAAI Conference on Artificial Intelligence, AAAI 2021, Thirty-Third Conference on Innovative Applications of Artificial Intelligence, IAAI 2021, The Eleventh Symposium on Educational Advances in Artificial Intelligence, EAAI 2021, Virtual Event, February 2-9, 2021. AAAI Press, 4617–4625.",
+                "author": "Junchen Ye, Leilei Sun, Bowen Du, Yanjie Fu, and Hui Xiong. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Spatio-Temporal Graph Convolutional Networks: A Deep Learning Framework for Traffic Forecasting. In Proceedings of the Twenty-Seventh International Joint Conference on Artificial Intelligence, IJCAI 2018, July 13-19, 2018, Stockholm, Sweden, Jérôme Lang (Ed.). ijcai.org, 3634–3640.",
+                "author": "Bing Yu, Haoteng Yin, and Zhanxing Zhu. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Recurrent Neural Network Regularization.",
+                "author": "Wojciech Zaremba, Ilya Sutskever, and Oriol Vinyals. 2014.",
+                "venue": "CoRR abs/1409.2329 (2014).",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Causal Conditional Hidden Markov Model for Multimodal Traffic Prediction. In Thirty-Seventh AAAI Conference on Artificial Intelligence, AAAI 2023, Thirty-Fifth Conference on Innovative Applications of Artificial Intelligence, IAAI 2023, Thirteenth Symposium on Educational Advances in Artificial Intelligence, EAAI 2023, Washington, DC, USA, February 7-14, 2023, Brian Williams, Yiling Chen, and Jennifer Neville (Eds.). AAAI Press, 4929–4936.",
+                "author": "Yu Zhao, Pan Deng, Junting Liu, Xiaofeng Jia, and Mulan Wang. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "GMAN: A Graph Multi-Attention Network for Traffic Prediction. In The Thirty-Fourth AAAI Conference on Artificial Intelligence, AAAI 2020, The Thirty-Second Innovative Applications of Artificial Intelligence Conference, IAAI 2020, The Tenth AAAI Symposium on Educational Advances in Artificial Intelligence, EAAI 2020, New York, NY, USA, February 7-12, 2020. AAAI Press, 1234–1241.",
+                "author": "Chuanpan Zheng, Xiaoliang Fan, Cheng Wang, and Jianzhong Qi. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Graph neural networks: A review of methods and applications.",
+                "author": "Jie Zhou, Ganqu Cui, Shengding Hu, Zhengyan Zhang, Cheng Yang, Zhiyuan Liu, Lifeng Wang, Changcheng Li, and Maosong Sun. 2020.",
+                "venue": "AI Open 1 (2020), 57–81.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "SGL-PT: A Strong Graph Learner with Graph Prompt Tuning.",
+                "author": "Yun Zhu, Jianhao Guo, and Siliang Tang. 2023.",
+                "venue": "CoRR abs/2302.12449 (2023).",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.09356v1",
+    "Chart": [
+        "1",
+        "4",
+        "5",
+        "6",
+        "7"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "As a crucial branch of spatial-temporal prediction, traffic forecasting plays a pivotal role in numerous vital practical applications, including intelligent transportation systems and road network management (Rahmani et al., 2023 ; Xiao et al., 2020 ).",
+                "With the rapid evolution of machine learning, deep learning techniques, particularly Convolutional Neural Networks (CNNs) (Nebauer, 1998 ) and Recurrent Neural Networks (RNNs) (Zaremba et al., 2014 ; Mensio et al., 2018 ), have been extensively employed in the field of traffic prediction.",
+                "Recently, the emergence of Graph Neural Networks (GNNs) (Scarselli et al., 2009 ; Chen et al., 2024 ) has garnered significant attention for their application in traffic prediction tasks, resulting in remarkable achievements.",
+                "Most recent research endeavors aim to harness the intricate network structure to mine abundant information from traffic data, explore complex spatial-temporal relationship patterns within it, and ultimately achieve precise and efficient forecasting.",
+                "However, despite these advancements, existing methods still encounter several limitations that hinder their effectiveness in practical applications.",
+                "Limitation1 (Spatial Dependency): In the intricate urban road network, the traffic flow of a particular road segment is inherently influenced by the flow of other interconnected segments.",
+                "This spatial dependency serves as a foundational premise for the modeling of accurate traffic forecasting.",
+                "However, there are limitations in current research.",
+                "Some studies narrowly focus on the influence of physical geographical locations, failing to capture the nuanced patterns of flow relationships.",
+                "Conversely, others excessively prioritize potential flow impacts, neglecting the intricate dynamics of real-world road traffic conditions.",
+                "Limitation2 (Temporal Dependency): The traffic flow information within a designated region often exhibits analogous patterns across varying timeframes, including the morning and evening rush hours on diverse weekdays.",
+                "This can be illustrated in Figure 1 , demonstrating the traffic flow of three observation points on three consecutive days.",
+                "This temporal correlation constitutes a pivotal basis for the development of time series modeling in the realm of traffic forecasting.",
+                "While current research predominantly centers on the influence of specific time periods or potential regularities, there remains a notable shortcoming in effectively integrating both long-term and short-term traffic patterns.",
+                "Therefore, we propose Fusion Matrix Prompt Enhanced self-attention Spatial-Temporal interactive traffic forecasting Framework FMPESTF, which integrates three Spatial-Temporal Complex modules (ST-Comp) consisting of the Fusion-Graph components and Att-Conv components to achieve more effective and generalizable traffic flow forecasting.",
+                "To address the first limitation, we propose a Fusion-Graph module based on a fusion matrix which is formulated by the integration of a dynamic graph generation matrix and an adjacency matrix containing real traffic information.",
+                "We model the dynamic traffic from two dimensions of long and short term respectively, where the long-term node pattern is stored by a special database, and the input is used as a query to calculate the spatial similarity between input representations and the node pattern, thereby facilitating the generation of the dynamic matrix.",
+                "By amalgamating the dynamic and static matrices, the fusion matrix realizes the spatial information modeling of dynamic traffic and static geographic information, which enhance the capture of spatial information.",
+                "To address the second limitation, we propose a Temporal Attention module based on Attention mechanism enhanced Convolutional neural networks (Att-Conv).",
+                "In the Att-Conv modules, We use attention scores for prompt learning from raw time series data to make the model pay more attention to valuable historical data for forecasting.",
+                "Our contributions are mainly summarized as follows: We propose a fusion matrix to capture intricate interaction patterns across various spatial levels in spatial-temporal data, and leverage the adjacency matrix as a prompt to enhance the modeling efficiency of spatial-temporal data.",
+                "We integrate an attention mechanism into the time information convolution module, so that the traffic forecasting model can pay attention to more important data information, and then effectively utilize more valuable data.",
+                "We conduct extensive experiments on six real-world datasets and the experimental results are significantly better than many baseline models, demonstrating the effectiveness of our model."
+            ]
+        },
+        "2": {
+            "4.1": [
+                "The framework of the proposed FMPESTF is shown in the Figure 2 .",
+                "which represents a meticulous approach to modeling complex spatial-temporal data.",
+                "We leverage an intricate framework of interactive learning strategies to analyze the amassed data, subsequently fusing the distilled spatial-temporal representations for the purpose of predicting future traffic information through regression analysis.",
+                "Our model embraces an encoder-decoder architecture in its entirety, ensuring a structured and comprehensive approach to the traffic forecasting task.",
+                "First, the data embedding layer, while obtaining the representation of the data collected by the sensor, integrates the periodicity and trend into it, so as to achieve the enhanced representation of the original spatial-temporal data.",
+                "The high-dimensional data is then passed through multiple layers of ST-Comp modules.",
+                "Each ST-Comp module contains four Att-Conv modules to learn complex temporal dependencies, and a Fusion-Graph module that introduces prompt learning technique to capture spatial dependencies and implement spatial-temporal interactive learning strategies for spatial-temporal representation interactions.",
+                "As shown in Figure 3 , each ST-Comp module processes input data separately to achieve interactive learning in spatial and temporal.",
+                "We use an interval sampling method to divide the input data into two subsequences of equal length.",
+                "Next, the two subsequences are processed by the Att-Conv module and the Fusion-Graph module respectively, and the interaction of the two subsequences is realized in this process.",
+                "In the Att-Conv module, the attention mechanism is introduced to realize the time correlation modeling, so that the model pays attention to the time slice with greater influence on the current time.",
+                "In Fusion-Graph module, a learnable matrix is used to reconstruct the dynamic spatial association between nodes in the traffic network in the current period, and the adjacency matrix is introduced as the prompt learning matrix to realize the static spatial association, so as to realize the modeling of spatial information at two dimensions.",
+                "After being processed by a multi-level St module, the network generates multiple output subsequences that reintegrate these data to form a complete spatial-temporal representation.",
+                "Finally, in the decoder section, the Gated Linear Unit (GLU) (Dauphin et al., 2017 ) transmits these spatial-temporal representations to the regression layer to make the final prediction."
+            ],
+            "4.4": [
+                "As shown in Figure 2 , GLU receives the output from the encoder part of the model as its input.",
+                "Compared with traditional Multi-Layer Perceptron (MLP) (Tolstikhin et al., 2021 ), the GLU can control the flow of information more flexibly by introducing a gating mechanism to select and fuse spatial-temporal representations (Hua et al., 2022 ), thus enhancing the nonlinear capability of the network.The regression layer uses a fully connected network to further process the output of GLU and get the final forecasting results .",
+                "The overall process is as follows: In order to improve computational efficiency and reduce error accumulation, we use a non-autoregressive method to generate forecasting results."
+            ]
+        },
+        "3": {
+            "4.1": [
+                "The framework of the proposed FMPESTF is shown in the Figure 2 .",
+                "which represents a meticulous approach to modeling complex spatial-temporal data.",
+                "We leverage an intricate framework of interactive learning strategies to analyze the amassed data, subsequently fusing the distilled spatial-temporal representations for the purpose of predicting future traffic information through regression analysis.",
+                "Our model embraces an encoder-decoder architecture in its entirety, ensuring a structured and comprehensive approach to the traffic forecasting task.",
+                "First, the data embedding layer, while obtaining the representation of the data collected by the sensor, integrates the periodicity and trend into it, so as to achieve the enhanced representation of the original spatial-temporal data.",
+                "The high-dimensional data is then passed through multiple layers of ST-Comp modules.",
+                "Each ST-Comp module contains four Att-Conv modules to learn complex temporal dependencies, and a Fusion-Graph module that introduces prompt learning technique to capture spatial dependencies and implement spatial-temporal interactive learning strategies for spatial-temporal representation interactions.",
+                "As shown in Figure 3 , each ST-Comp module processes input data separately to achieve interactive learning in spatial and temporal.",
+                "We use an interval sampling method to divide the input data into two subsequences of equal length.",
+                "Next, the two subsequences are processed by the Att-Conv module and the Fusion-Graph module respectively, and the interaction of the two subsequences is realized in this process.",
+                "In the Att-Conv module, the attention mechanism is introduced to realize the time correlation modeling, so that the model pays attention to the time slice with greater influence on the current time.",
+                "In Fusion-Graph module, a learnable matrix is used to reconstruct the dynamic spatial association between nodes in the traffic network in the current period, and the adjacency matrix is introduced as the prompt learning matrix to realize the static spatial association, so as to realize the modeling of spatial information at two dimensions.",
+                "After being processed by a multi-level St module, the network generates multiple output subsequences that reintegrate these data to form a complete spatial-temporal representation.",
+                "Finally, in the decoder section, the Gated Linear Unit (GLU) (Dauphin et al., 2017 ) transmits these spatial-temporal representations to the regression layer to make the final prediction."
+            ],
+            "4.3": [
+                "As a kind of time series data, traffic data is characterized by its periodicity and trend pattern in time dimension.",
+                "These periodic and trend information play a key role in understanding the intrinsic time series correlation and its deep structure of the transportation system.",
+                "Given this characteristic of traffic data, current traffic conditions are not only closely related to historical data, but also play an important role in predicting future traffic flows, reflecting the overall correlation of the time dimension.",
+                "In the pursuit of efficient capture of temporal correlations, some approaches focus on using causal relationships between sequences for analysis, such as RNN-based and TCN-based temporal modules.",
+                "However, this methodology is often limited to considering only local dependencies between current and past data, ignoring the broader global coherence of the data across the timeline.",
+                "In fact, in order to capture time correlation in traffic data more comprehensively and accurately, an analytical framework that can integrate the global relationship of the series should be adopted to enhance the panoramic understanding of time dynamics, so as to achieve more accurate prediction and analysis of traffic flow changes.",
+                "Inspired by previous work (Wang et al., 2018 ; Liu et al., 2022 ; Liu and Zhang, 2024 ), we propose the ST- Comp module, which consists of four temporal modules that capture temporal correlation and spatial modules that capture spatial correlation, while using spatial-temporal interaction to achieve positive feedback learning between temporal modeling and spatial modeling.",
+                "As shown in Figure 4 , we visualized the original data collected by a sensor from the PEMS08 dataset in a certain period of time and the segmented data.",
+                "The subsequences retain the same periodicity and trend as the original data.",
+                "As shown in Figure 3 , in the ST-Comp module, we conduct spatial-temporal interactive learning of the two subsequences, in which the model maximizes the use of global relationships in the original data.",
+                "In multi-level ST-Comp structures, FMPESTF can capture spatial-temporal correlations ranging from global to local perception granularity.",
+                "Attention Convolution.",
+                "In the ST-Comp module, we propose the Att-Conv module as the temporal module to capture temporal correlation.",
+                "As shown in Figure 3 , each ST-Comp module uses four Att-Conv modules to capture temporal correlation.",
+                "Att-Conv introduces the attention mechanism (Vaswani et al., 2017 ) and uses two layers of 2D-CNNs, each using kernel sizes of and , where and represent the set kernel sizes.",
+                "Att-Conv processes only the time dimension of traffic data.",
+                "The operation can be defined as follows: where and denote hidden representations in Att-Conv.",
+                "Through the prompt processing of attention mechanism and the two-layer convolution operation, the temporal correlation of a single sequence is effectively modeled in parallel.",
+                "Combined with the periodic information incorporated in the data embedding layer, the model pays more attention to the influence of important time slices.",
+                "Fusion Graph Generation Network.",
+                "In order to capture spatial correlation, we design a Fusion-Graph module as the spatial module.",
+                "Fusion-Graph realizes two main functions of fusion graph construction and spatial association capture.",
+                "In order to realize the above functions, Fusion-Graph includes a fusion matrix generator based on graph prompt and a diffusion-based GCN.",
+                "Different from the previous graph construction methods, the graph construction method adopted in fusion matrix generator not only considers the different flow patterns of each node and the dynamic correlation between nodes, but also uses the adjacency matrix as the prompt learning information.",
+                "Specially, as shown in Figure 3 , we define a learnable matrix , which can adaptively store the traffic pattern of each node during training due to spatial heterogeneity.",
+                "The fusion matrix generator utilizes the hidden representation input to the Fusion-Graph, combined with the suggestion of the adjacency matrix, to construct a fusion matrix that dynamically evolves over time.",
+                "This matrix not only simulates the internal relationship pattern among the nodes involved in the flow change, but also includes the real world geographical adjacency relationship.",
+                "The representation obtained after processing by ts module is firstly nonlinear mapped by the fully connected layer in the fusion matrix generator to eliminate the hidden representation of temporal dimension, which can be defined as follows: Next, the representation is used as a query, and the similarity calculation is performed with the learnable matrix and itself respectively to generate two dynamic matrices, and .",
+                "The generation process can be defined as: where denotes the row index.",
+                "The construction of overcomes the limitation of node association in the local period, including the potential spatial association between nodes.",
+                "is the flow representation obtained by performing the similarity calculation with itself, and represents the dynamic association between nodes in the current time period.",
+                "The generation of these two dynamic matrices reflects the dynamic spatial correlation among nodes from different perspectives.",
+                "Considering the potential dynamic association between nodes, static geographic information association is also an important part that cannot be ignored.",
+                "Therefore, we propose to use the real world adjacency matrix as a prompt to fuse the static node association information.",
+                "The fusion matrix is obtained by connecting with the two dynamic matrices and generated above, and then fusing with the full connection layer.",
+                "The generation process can be defined as follows: where means to re-model the connection relationship of nodes in the traffic network.",
+                "This optimized road network can improve the computational efficiency and robustness (Wu et al., 2020 ) of the model.",
+                "In order to achieve this better, we will sparsely process the existing fusion matrix as follows: where denotes the max number of neighbors.",
+                "Finally, we use as an auxiliary information for diffusion-based GCN in the process of capturing dynamic spatial correlations.",
+                "The process of aggregation of neighbor information between nodes is as follows: where is the output of the Fusion-Graph module and denotes the diffusion steps.",
+                "Fusion-Graph first considers the potential traffic patterns and the dynamic correlation between nodes caused by spatial heterogeneity, and constructs two dynamic matrices from different perspectives.",
+                "Then, considering the static geographic information of the real world, it adopts the adjacency matrix as the graph prompt information to jointly construct the fusion matrix, and uses the fusion matrix to model the spatial correlation.",
+                "Moreover, in order to capture spatial features from global and local dimensions and explore the spatial correlation between nodes in a deeper level, FMPESTF performs the construction of fusion matrix in each ST-Comp module.",
+                "Spatial-Temporal Interactive Learning.",
+                "In order to make the model more efficient in capturing spatial-temporal correlations, we conduct spatial-temporal interactive learning in two subsequences and which are divided by : After data segmentation is completed, as shown in the Figure 3 , the specific interaction process is divided into two rounds.",
+                "The first round of interaction is as follows: where denotes Hadamard product, and denote the Fusion-Graph module and the Att-Conv module, and the activation function is omitted.",
+                "The second round of interactive learning takes the output of the first round of interactive learning as the input, the operation can be defined as follows: Through the above spatial-temporal interactive learning strategy, the model allows sub-sequences to learn each other’s spatial-temporal features, so as to achieve positive feedback of spatial-temporal correlation mining.",
+                "By stacking multi-layer ST-Comp modules, FMPESTF can learn the representation of sequences at different granularity levels.",
+                "Finally, the output subsequences are rearranged into a complete spatial-temporal representation according to the time sequence, and the output is fused with the original input sequence through residual connection to get the output of the whole encoder."
+            ]
+        },
+        "4": {
+            "4.3": [
+                "As a kind of time series data, traffic data is characterized by its periodicity and trend pattern in time dimension.",
+                "These periodic and trend information play a key role in understanding the intrinsic time series correlation and its deep structure of the transportation system.",
+                "Given this characteristic of traffic data, current traffic conditions are not only closely related to historical data, but also play an important role in predicting future traffic flows, reflecting the overall correlation of the time dimension.",
+                "In the pursuit of efficient capture of temporal correlations, some approaches focus on using causal relationships between sequences for analysis, such as RNN-based and TCN-based temporal modules.",
+                "However, this methodology is often limited to considering only local dependencies between current and past data, ignoring the broader global coherence of the data across the timeline.",
+                "In fact, in order to capture time correlation in traffic data more comprehensively and accurately, an analytical framework that can integrate the global relationship of the series should be adopted to enhance the panoramic understanding of time dynamics, so as to achieve more accurate prediction and analysis of traffic flow changes.",
+                "Inspired by previous work (Wang et al., 2018 ; Liu et al., 2022 ; Liu and Zhang, 2024 ), we propose the ST- Comp module, which consists of four temporal modules that capture temporal correlation and spatial modules that capture spatial correlation, while using spatial-temporal interaction to achieve positive feedback learning between temporal modeling and spatial modeling.",
+                "As shown in Figure 4 , we visualized the original data collected by a sensor from the PEMS08 dataset in a certain period of time and the segmented data.",
+                "The subsequences retain the same periodicity and trend as the original data.",
+                "As shown in Figure 3 , in the ST-Comp module, we conduct spatial-temporal interactive learning of the two subsequences, in which the model maximizes the use of global relationships in the original data.",
+                "In multi-level ST-Comp structures, FMPESTF can capture spatial-temporal correlations ranging from global to local perception granularity.",
+                "Attention Convolution.",
+                "In the ST-Comp module, we propose the Att-Conv module as the temporal module to capture temporal correlation.",
+                "As shown in Figure 3 , each ST-Comp module uses four Att-Conv modules to capture temporal correlation.",
+                "Att-Conv introduces the attention mechanism (Vaswani et al., 2017 ) and uses two layers of 2D-CNNs, each using kernel sizes of and , where and represent the set kernel sizes.",
+                "Att-Conv processes only the time dimension of traffic data.",
+                "The operation can be defined as follows: where and denote hidden representations in Att-Conv.",
+                "Through the prompt processing of attention mechanism and the two-layer convolution operation, the temporal correlation of a single sequence is effectively modeled in parallel.",
+                "Combined with the periodic information incorporated in the data embedding layer, the model pays more attention to the influence of important time slices.",
+                "Fusion Graph Generation Network.",
+                "In order to capture spatial correlation, we design a Fusion-Graph module as the spatial module.",
+                "Fusion-Graph realizes two main functions of fusion graph construction and spatial association capture.",
+                "In order to realize the above functions, Fusion-Graph includes a fusion matrix generator based on graph prompt and a diffusion-based GCN.",
+                "Different from the previous graph construction methods, the graph construction method adopted in fusion matrix generator not only considers the different flow patterns of each node and the dynamic correlation between nodes, but also uses the adjacency matrix as the prompt learning information.",
+                "Specially, as shown in Figure 3 , we define a learnable matrix , which can adaptively store the traffic pattern of each node during training due to spatial heterogeneity.",
+                "The fusion matrix generator utilizes the hidden representation input to the Fusion-Graph, combined with the suggestion of the adjacency matrix, to construct a fusion matrix that dynamically evolves over time.",
+                "This matrix not only simulates the internal relationship pattern among the nodes involved in the flow change, but also includes the real world geographical adjacency relationship.",
+                "The representation obtained after processing by ts module is firstly nonlinear mapped by the fully connected layer in the fusion matrix generator to eliminate the hidden representation of temporal dimension, which can be defined as follows: Next, the representation is used as a query, and the similarity calculation is performed with the learnable matrix and itself respectively to generate two dynamic matrices, and .",
+                "The generation process can be defined as: where denotes the row index.",
+                "The construction of overcomes the limitation of node association in the local period, including the potential spatial association between nodes.",
+                "is the flow representation obtained by performing the similarity calculation with itself, and represents the dynamic association between nodes in the current time period.",
+                "The generation of these two dynamic matrices reflects the dynamic spatial correlation among nodes from different perspectives.",
+                "Considering the potential dynamic association between nodes, static geographic information association is also an important part that cannot be ignored.",
+                "Therefore, we propose to use the real world adjacency matrix as a prompt to fuse the static node association information.",
+                "The fusion matrix is obtained by connecting with the two dynamic matrices and generated above, and then fusing with the full connection layer.",
+                "The generation process can be defined as follows: where means to re-model the connection relationship of nodes in the traffic network.",
+                "This optimized road network can improve the computational efficiency and robustness (Wu et al., 2020 ) of the model.",
+                "In order to achieve this better, we will sparsely process the existing fusion matrix as follows: where denotes the max number of neighbors.",
+                "Finally, we use as an auxiliary information for diffusion-based GCN in the process of capturing dynamic spatial correlations.",
+                "The process of aggregation of neighbor information between nodes is as follows: where is the output of the Fusion-Graph module and denotes the diffusion steps.",
+                "Fusion-Graph first considers the potential traffic patterns and the dynamic correlation between nodes caused by spatial heterogeneity, and constructs two dynamic matrices from different perspectives.",
+                "Then, considering the static geographic information of the real world, it adopts the adjacency matrix as the graph prompt information to jointly construct the fusion matrix, and uses the fusion matrix to model the spatial correlation.",
+                "Moreover, in order to capture spatial features from global and local dimensions and explore the spatial correlation between nodes in a deeper level, FMPESTF performs the construction of fusion matrix in each ST-Comp module.",
+                "Spatial-Temporal Interactive Learning.",
+                "In order to make the model more efficient in capturing spatial-temporal correlations, we conduct spatial-temporal interactive learning in two subsequences and which are divided by : After data segmentation is completed, as shown in the Figure 3 , the specific interaction process is divided into two rounds.",
+                "The first round of interaction is as follows: where denotes Hadamard product, and denote the Fusion-Graph module and the Att-Conv module, and the activation function is omitted.",
+                "The second round of interactive learning takes the output of the first round of interactive learning as the input, the operation can be defined as follows: Through the above spatial-temporal interactive learning strategy, the model allows sub-sequences to learn each other’s spatial-temporal features, so as to achieve positive feedback of spatial-temporal correlation mining.",
+                "By stacking multi-layer ST-Comp modules, FMPESTF can learn the representation of sequences at different granularity levels.",
+                "Finally, the output subsequences are rearranged into a complete spatial-temporal representation according to the time sequence, and the output is fused with the original input sequence through residual connection to get the output of the whole encoder."
+            ]
+        },
+        "5": {
+            "5.4": [
+                "Each module of variants is essential for effective traffic forecasting.",
+                "In order to answer research question Q3, we conduct an ablation study on the PEMS04, PEMS08, Bike-drop, and Bike-Pick datasets.",
+                "The variants of our framework variants are listed as follows: FMPESTF w/o (adj): This variant removes the adjacency matrix from the Fusion-Graph module and uses only dynamically generated matrix to diffusion convolution.",
+                "FMPESTF w/o (dyn): This variant removes the dynamically generated matrix from the Fusion-Graph module and uses only adjacency matrix to diffusion convolution.",
+                "FMPESTF w/o (att): This variant removes the attention mechanism from the ST-Comp module and uses only 2D convolution.",
+                "Partial results on four datasets are shown in Figure 5 , and we draw the folloewing observation: ❶ All the components had positive effects on FMPESTF.",
+                "The removal of different components of FMPESTF has different effects on the model performance.",
+                "Each component in the FMPESTF model has a unique purpose and contributes positively to its overall effectiveness.",
+                "By combining the strengths of each component, FMPESTF is able to deliver better results and improve its performance in downstream tasks.",
+                "When evaluating the effects of removing different components from the model, it becomes clear that these effects are inconsistent.",
+                "Although certain components may have a more significant impact on performance than others, and the removal of different components can lead to varying impacts on the effectiveness.",
+                "However, the experimental results shown in Figure 5 indicate that all components within the FMPESTF contribute positively to its performance.",
+                "❷ According to the comparison of FMPESTF w/o (dyn), FMPESTF w/o (adj) and FMPESTF experimental results, Fusion-Graph module plays a crucial role in the model.",
+                "This module introduces the method of prompt learning to combine real geographic information with dynamic traffic information, thus improving the ability of the model to capture spatial correlation."
+            ]
+        },
+        "6": {
+            "5.5": [
+                "In order to answer research question Q4, we conducted hyperparameter studies on the Bike-Drop, Bike-Pick, Taxi-Drop and Taxi-Pick datasets.",
+                "We select the kernel size of the 2D convolution layer in the Att-Conv module and the number of diffusion steps in Fusion-Graph, to study their effects on the model performance.",
+                "Among these, the kernel size ”[7,1]” indicates that the kernel sizes of the two 2D convolution layers in the Att-Conv module are (1,7) and (1,1) respectively.",
+                "Partial results on four datasets are shown in Figure 6 and Figure 7 , and the following key insights are derived: ❶ Different kernel size Settings in the convolutional layer enable FMPESTF to sense temporal dependencies at different scales, and the optimal kernel size varies from dataset to dataset.The best choice of kernel size on Bike-Drop and Bike-Pick is [7,1], Taxi-Drop is [5,3], and Taxi-Pick is [4,4].",
+                "❷ Increasing the diffusion step size does not obviously improve the performance of FMPESTF, but will increase the calculation cost.",
+                "The best choice of diffusion steps on Bike-Drop and Bike-Pick is 1, Taxi-Drop and Taxi-Pick is 2.",
+                "Increasing the diffusion step in diffuse convolutional network allows nodes to sense information from more distant neighbors, thus enhancing the capture of spatial correlations.",
+                "However, the FMPESTF uses three ST-Comp modules to process the input representation, with each ST-Comp undergoing four rounds of interactive dynamic graph convolution operations.",
+                "The FMPESTF adds an acceptance domain, similar to increasing the diffusion step, so that nodes can also aggregate information from multi-order neighbors.",
+                "Therefore, the FMPESTF hyperparameter settings vary across different datasets."
+            ]
+        },
+        "7": {
+            "5.5": [
+                "In order to answer research question Q4, we conducted hyperparameter studies on the Bike-Drop, Bike-Pick, Taxi-Drop and Taxi-Pick datasets.",
+                "We select the kernel size of the 2D convolution layer in the Att-Conv module and the number of diffusion steps in Fusion-Graph, to study their effects on the model performance.",
+                "Among these, the kernel size ”[7,1]” indicates that the kernel sizes of the two 2D convolution layers in the Att-Conv module are (1,7) and (1,1) respectively.",
+                "Partial results on four datasets are shown in Figure 6 and Figure 7 , and the following key insights are derived: ❶ Different kernel size Settings in the convolutional layer enable FMPESTF to sense temporal dependencies at different scales, and the optimal kernel size varies from dataset to dataset.The best choice of kernel size on Bike-Drop and Bike-Pick is [7,1], Taxi-Drop is [5,3], and Taxi-Pick is [4,4].",
+                "❷ Increasing the diffusion step size does not obviously improve the performance of FMPESTF, but will increase the calculation cost.",
+                "The best choice of diffusion steps on Bike-Drop and Bike-Pick is 1, Taxi-Drop and Taxi-Pick is 2.",
+                "Increasing the diffusion step in diffuse convolutional network allows nodes to sense information from more distant neighbors, thus enhancing the capture of spatial correlations.",
+                "However, the FMPESTF uses three ST-Comp modules to process the input representation, with each ST-Comp undergoing four rounds of interactive dynamic graph convolution operations.",
+                "The FMPESTF adds an acceptance domain, similar to increasing the diffusion step, so that nodes can also aggregate information from multi-order neighbors.",
+                "Therefore, the FMPESTF hyperparameter settings vary across different datasets."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "5.1": [
+                "Datasets: We conducted extensive experiments on four highway traffic flow datasets (PEMS03, PEMS04, PEMS07, PEMS08) (Song et al., 2020 ) and two traffic demand datasets (NYCBike and NYCTaxi) (Ye et al., 2021 ) including drop-off and pick-up, a total of six real traffic datasets.",
+                "Table 1 provides detailed statics for these datasets.",
+                "The highway traffic flow dataset was collected by Caltrans’s Performance Measurement System (PEMS) (Chen et al., 2000 ) and summarized into 5 minutes of observations.",
+                "Traffic demand data set is derived from urban traffic data.",
+                "The NYCBike dataset contains daily bike-sharing demand data from New York City bike station residents, while the NYCTaxi dataset contains data from New York City taxi ride records.",
+                "The two datasets were summarized at 30-minute observation intervals.",
+                "We use data from the past 12 time horizons to predict data from the future 12 time horizons which can achieve multi-step prediction and divide them into training sets, validation sets, and test sets in a ratio of 6:2:2 to maintain consistency with the previous studies (Liu and Zhang, 2024 ).",
+                "Implementations and Metrics: We construct all the experiments with PyTorch, which are trained and tested on one NVIDIA 4090 GPU with 24G memory.",
+                "We train our model using Ranger optimizer (Wright and Demeure, 2021 ), and the initial learning rate is set to 0.001.",
+                "The batch size is set to 64 for the highway traffic flow datasets and 16 for the traffic demand datasets.",
+                "The training epoch is set to 300, and we use an early stop mechanism during training to ensure the model is over-optimized.",
+                "We employ three popular metric methods to evaluate our traffic flow forecasting framework FMPESTF: the Mean Average Error (MAE) Root Mean Square Error (RMSE) and Mean Average Percentage Error (MAPE)."
+            ]
+        },
+        "2": {
+            "5.3": [
+                "To answer the research questions Q1 and Q2, we list the main traffic forecast results on the six datasets in Table 2 and Table 3 and make the following observations: ❶ Our proposed FMPESTF has excellent performance for the following reasons: FMPESTF constructs a fusion matrix from dynamic dimension and static dimension to simulate the dynamic change of traffic and combine real geospatial information.",
+                "This method, which combines the dynamic graph structure with the predefined static graph structure, enables FMPESTF to capture the complex spatial correlation within the traffic data.",
+                "The time module introduces the attention mechanism, which enables the model to explore the deeper temporal correlation.",
+                "❷ Although the traditional methods HA, VAR and SVR processe the temporal information of the data, it does not consider the spatial correlation of the data, so the performance is not ideal.",
+                "The first proposed STGNNs, such as DCRNN and STGCN, modeled spatially correlated rows and were pioneers in the use of predefined graph structures to enhance spatial correlation capture.",
+                "The adaptive graph structure methods introduced by GWN, MTGNN and AGCRN improve the model performance by using trainable adaptive embedding to model dynamic spatial correlation.",
+                "However, these methods cannot adapt to changes in the input data.",
+                "Data-driven dynamic graph construction methods such as DGCRN, D2STGNN, and MegaCRN are superior to statistical modeling methods for spatial correlations.",
+                "❸ Models based on attention mechanisms, such as GMAN and ASTGNN, also show strong performance.",
+                "This is due to the fact that the attention mechanism efficiently calculates the correlation between different time steps and nodes, thus better capturing short - and long-time spatial-temporal dependencies.",
+                "Therefore, our FMPESTF introduces attention mechanism, which improves the performance of the model on the traffic forecasting task."
+            ]
+        },
+        "3": {
+            "5.3": [
+                "To answer the research questions Q1 and Q2, we list the main traffic forecast results on the six datasets in Table 2 and Table 3 and make the following observations: ❶ Our proposed FMPESTF has excellent performance for the following reasons: FMPESTF constructs a fusion matrix from dynamic dimension and static dimension to simulate the dynamic change of traffic and combine real geospatial information.",
+                "This method, which combines the dynamic graph structure with the predefined static graph structure, enables FMPESTF to capture the complex spatial correlation within the traffic data.",
+                "The time module introduces the attention mechanism, which enables the model to explore the deeper temporal correlation.",
+                "❷ Although the traditional methods HA, VAR and SVR processe the temporal information of the data, it does not consider the spatial correlation of the data, so the performance is not ideal.",
+                "The first proposed STGNNs, such as DCRNN and STGCN, modeled spatially correlated rows and were pioneers in the use of predefined graph structures to enhance spatial correlation capture.",
+                "The adaptive graph structure methods introduced by GWN, MTGNN and AGCRN improve the model performance by using trainable adaptive embedding to model dynamic spatial correlation.",
+                "However, these methods cannot adapt to changes in the input data.",
+                "Data-driven dynamic graph construction methods such as DGCRN, D2STGNN, and MegaCRN are superior to statistical modeling methods for spatial correlations.",
+                "❸ Models based on attention mechanisms, such as GMAN and ASTGNN, also show strong performance.",
+                "This is due to the fact that the attention mechanism efficiently calculates the correlation between different time steps and nodes, thus better capturing short - and long-time spatial-temporal dependencies.",
+                "Therefore, our FMPESTF introduces attention mechanism, which improves the performance of the model on the traffic forecasting task."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    11,
+                    12
+                ]
+            }
+        },
+        "4": {
+            "4.3": {
+                "related_sentences_ids": [
+                    7,
+                    8
+                ]
+            }
+        },
+        "5": {
+            "5.4": {
+                "related_sentences_ids": [
+                    5,
+                    12
+                ]
+            }
+        },
+        "6": {
+            "5.5": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    3,
+                    4,
+                    5,
+                    9
+                ]
+            }
+        },
+        "7": {
+            "5.5": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    3,
+                    4,
+                    5,
+                    6,
+                    9
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5.1": {
+                "related_sentences_ids": [
+                    1
+                ]
+            }
+        },
+        "2": {
+            "5.3": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "3": {
+            "5.3": {
+                "related_sentences_ids": [
+                    0,
+                    7,
+                    8,
+                    10
+                ]
+            }
+        }
+    }
+}

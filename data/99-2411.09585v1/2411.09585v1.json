@@ -1,0 +1,890 @@
+{
+    "title": "Backdoor Mitigation by Distance-Driven Detoxification",
+    "abstract": "Backdoor attacks undermine the integrity of machine learning models by allowing attackers to manipulate predictions using poisoned training data. Such attacks lead to targeted misclassification when specific triggers are present, while the model behaves normally under other conditions. This paper considers a post-training backdoor defense task, aiming to detoxify the backdoors in pre-trained models. We begin by analyzing the underlying issues of vanilla fine-tuning and observe that it is often trapped in regions with low loss for both clean and poisoned samples. Motivated by such observations, we propose Distance-Driven Detoxification (D3), an innovative approach that reformulates backdoor defense as a constrained optimization problem. Specifically, D3 promotes the model’s departure from the vicinity of its initial weights, effectively reducing the influence of backdoors. Extensive experiments on state-of-the-art (SOTA) backdoor attacks across various model architectures and datasets demonstrate that D3 not only matches but often surpasses the performance of existing SOTA post-training defense techniques.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Over the past decades, Deep Neural Networks (DNNs) have achieved conspicuous progress in various domains and applications, such as face recognition, autonomous driving, and healthcare [9  ###reference_b9###, 23  ###reference_b23###, 35  ###reference_b35###, 1  ###reference_b1###]. Despite these advancements, DNNs face significant challenges due to their susceptibility to malicious attacks. A notable threat is the rise of backdoor attacks, where adversaries secretly insert backdoors into DNN models during training by subtly altering a subset of the training data. These alterations ensure that the model performs normally on benign inputs while consistently misclassifying inputs with a specific trigger. To protect machine learning systems, especially in high-stakes applications, it is imperative to develop robust defenses against such threats.\nTo tackle the threats posed by backdoor attacks, researchers have explored a wide range of defense strategies throughout the lifecycle of machine learning systems [40  ###reference_b40###]. This paper specifically focuses on the post-training backdoor defense task, which aims to eliminate backdoors from a given pre-trained models [39  ###reference_b39###, 40  ###reference_b40###, 41  ###reference_b41###]. One prominent strategy in this area is fine-tuning the models, , adjusting model weights on an additional dataset, to reduce the impact of backdoor attacks. However, vanilla fine-tuning, which solely employs classification loss on clean samples, has proven insufficient against sophisticated backdoor attacks [39  ###reference_b39###, 40  ###reference_b40###, 47  ###reference_b47###, 30  ###reference_b30###].\nOne of the primary reasons for the ineffectiveness of vanilla fine-tuning stems from the misalignment between the ideal defense goals and the actual objectives pursued by vanilla fine-tuning. To mitigate backdoor, an ideal objective would aim to minimize the loss of clean data (clean loss) while concurrently increasing the loss of poisoned data (backdoor loss). Due to the inaccessibility of poisoned data to defenders, vanilla fine-tuning focuses solely on minimizing the clean loss, while neglecting the backdoor loss. This oversight renders it ineffective against sophisticated backdoor attacks.\nTo address such misalignment, a promising research direction is to reconstruct the poisoned samples and fine-tune the model to resist them, thereby explicitly reducing backdoor loss [36  ###reference_b36###, 44  ###reference_b44###, 48  ###reference_b48###, 37  ###reference_b37###]. While these methods achieve significant performance improvements, they often come with increased computational complexity. Recently, there has been a shift in focus towards refining the fine-tuning process itself. Techniques like sharpness-aware minimization [47  ###reference_b47###] have been integrated into the fine-tuning procedure to implicitly reduce backdoor loss, thereby improving its effectiveness for backdoor mitigation. However, more recent findings suggest that even these advanced methods can still be vulnerable to attacks when the optimization process is carefully designed [13  ###reference_b13###].\n###figure_1### In this paper, we delve into the inherent issues of vanilla fine-tuning by investigating the trajectory between the backdoored weights and the fine-tuned weights, revealing that vanilla fine-tuning often gets trapped in regions with both low clean loss and low backdoor loss. This phenomenon causes vanilla fine-tuning to converge to bad local solutions, which undermines its defensive efficacy (as illustrated in Figure 1  ###reference_###). To address this challenge, we propose Distance-Driven Detoxification (D3), an innovative strategy for mitigating backdoor attacks. Specifically, we begin by formulating the backdoor defense task as a constrained optimization problem, with the goal of identifying weights that are maximally distant from the initial backdoored model weights while ensuring that the loss for clean data remains within acceptable bounds. Such goal facilitates the model to escape the region of low backdoor loss, and thereby, effectively mitigating the backdoor effect. Considering the practical challenges, this formulation is subsequently converted into a regularized optimization problem, enabling efficient computation with minimal additional overhead compared to vanilla fine-tuning. Furthermore, we benchmark D3 against eight state-of-the-art (SOTA) post-training defense techniques across seven SOTA backdoor attacks, encompassing various model architectures and datasets. Our experimental results demonstrate that D3 not only achieves performance on par with existing baseline approaches but frequently outperforms them.\nOur main contributions are threefold:\n1) Insight into the failure of vanilla fine-tuning: We conduct a deeper analysis of the reasons behind the failure of vanilla fine-tuning, revealing that it often becomes trapped in regions with low backdoor loss, which significantly impedes the mitigation of backdoor effects.\n2) Novel optimization framework: We introduce a new optimization framework designed to address the limitations of vanilla fine-tuning by maximizing the distance from the backdoored model while maintaining low loss on clean data. This approach provides a straightforward yet effective method to mitigate backdoor attacks.\n3) Comprehensive evaluation: We perform extensive experiments to rigorously evaluate the effectiveness of our proposed method, comparing it against eight SOTA defense techniques across seven challenging backdoor attacks, across a diverse set of model architectures and datasets."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related work",
+            "text": ""
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": "In Section 3.1  ###reference_###, we establish the notations and introduce the threat model. In Section 3.2  ###reference_###, we revisit vanilla fine-tuning for backdoor defense to identify the underlying issues. Building on these insights, we present a novel optimization formulation for backdoor mitigation in Section 3.3  ###reference_###. This formulation can be converted into a regularized optimization problem, facilitating practical and efficient solutions."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Problem setting",
+            "text": "In this work, we focus on a classification task aimed at assigning a label  to a sample . Here,  (with ) represents the set of possible labels, and  denotes the sample space. To accomplish this, a model  parametrized by  is trained by solving the following problem:\nwhere  is the training dataset and  is the loss function.\nIn the scenario of backdoor attacks, the trigger is denoted by , and a poisoned sample can be created by planting  to a clean sample , resulting in .\nWe consider a general backdoor attack scenario where an adversary has the capability to alter a fraction of the training dataset and/or influence the training process to embed a backdoor. The backdoored model behaves normally for benign inputs but misclassifies inputs with the malicious trigger  to a specific target label . The proportion of altered samples is referred to as the poisoning ratio of the backdoor attack.\nWe consider a post-training backdoor defense scenario. The defender is provided with a model that may have been compromised by a backdoor attack. The primary objective is to mitigate the backdoor so that the model no longer responds to the malicious trigger  while preserving its performance on the original classification task. We assume the defender has access to a small, clean dataset , which is a common assumption in most post-training defense strategies [22  ###reference_b22###, 19  ###reference_b19###, 36  ###reference_b36###, 44  ###reference_b44###, 48  ###reference_b48###, 37  ###reference_b37###, 47  ###reference_b47###]. This dataset can be obtained through various means, such as purchasing from trusted data providers, generating using advanced generative models [5  ###reference_b5###, 7  ###reference_b7###, 14  ###reference_b14###], collecting from online resources, or employing data cleaning techniques [40  ###reference_b40###, 3  ###reference_b3###, 29  ###reference_b29###, 49  ###reference_b49###]. Additionally, the defender does not have prior knowledge of the specific malicious trigger  or the target label ."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Revisiting fine-tuning for backdoor mitigation",
+            "text": "Given a backdoored model, fine-tuning, which involves adjusting the model weights using an additional dataset, is a promising method for mitigating backdoor effects. Due to its simplicity, vanilla fine-tuning emerges as a natural approach to detoxifying backdoors hidden within the model.\nHowever, previous studies [39  ###reference_b39###, 41  ###reference_b41###, 47  ###reference_b47###, 25  ###reference_b25###] have observed that vanilla fine-tuning often falls short in effectively removing backdoors. To explore the reason, we first revisit the ideal objective for defending against backdoor attacks. Given a clean dataset , trigger , a target label , and a loss function , the ideal fine-tuning objective to purify model  is:\nwhich seeks to preserve the model’s performance on clean data while simultaneously unlearning the backdoor. Therefore, an ideally purified model would exhibit both a low clean loss and a high backdoor loss. In contrast, vanilla fine-tuning aims to minimize only the clean loss, which diverges from the ideal objective for backdoor defense. This discrepancy limits the efficacy of vanilla fine-tuning in addressing backdoor threats.\nTo further understand such discrepancy, we investigate how the backdoor loss evolves along a trajectory connecting the initial model to the fine-tuned model. Starting from a backdoored model with initial weights , we apply vanilla fine-tuning to obtain fine-tuned weights . Then, a trajectory is constructed along the direction , where each point on this path is given by \nWe conduct experiments using four backdoor attacks: BadNets[8  ###reference_b8###], WaNet [28  ###reference_b28###], Input-aware [27  ###reference_b27###] and SSBA [20  ###reference_b20###], employing the PreAct-ResNet18 architecture. Our primary focus is on vanilla fine-tuning itself; therefore, we fine-tune the backdoored models using all accessible clean samples to eliminate the impact of data insufficiency. We then visualize the changes in loss along the trajectory, with  varying from  to .\n###figure_2### The results are shown in Figure 2  ###reference_###, and our key observations are as follows:\nThe initial backddoored model are often trapped in a \"backdoor region\" where vanilla fine-tuning struggles to escape. When moving from the initial weights () to the fine-tuned weights (), we observe a consistent decrease in clean loss, reflecting an improvement in clean accuracy. However, the backdoor loss remains low for most attacks (except for BadNets), indicating that the attack success rate remains high. This implies that vanilla fine-tuning, which focuses solely on clean loss, is insufficient to escape the \"backdoor region\" characterized by low backdoor loss.\nShifting the weights away from the initial weights can help mitigate backdoors while preserving clean performance. By extending the trajectory of the weights slightly beyond the fine-tuned point (), there is a substantial increase in backdoor loss across various attacks, along with a significant decrease in the Attack Success Rate. Importantly, this adjustment has little negative impact on the clean loss. These findings suggest that increasing the separation between the initial backdoored model and the fine-tuned model is a promising strategy to lower ASR without sacrificing performance on clean data.\nHere, we provide a simple theoretical explanation for the observed behavior. As the initial model is optimized to minimize loss over a poisoned dataset, We assume that  is already a local minimum of the backdoor loss , , . Then, we can conduct a second-order Taylor expansion of  about , leading to the following approximation:\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nwhere  is the Hessian matrix of  evaluated at .\nUnder the above assumption, the second-order conditions for a minimum imply that the loss function curves upwards in every direction. This suggests that the Hessian matrix is positive semi-definite [21  ###reference_b21###], meaning that for any direction , the quadratic form . Therefore, as  increases, the difference  grows approximately quadratically with . This relationship demonstrates that the backdoor loss  increases as the weights  move further away from its initial values, as observed in Figure 2  ###reference_###."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Distance-driven detoxification",
+            "text": "Motivated by the above observations, our goal is to design a strategy that enables fine-tuning to escape the \"backdoor region\" around the initial backdoored weights. A straightforward approach is to identify model weights that are significantly distant from the initial backdoored weights, while still maintaining performance on clean samples. This dual objective can be formalized as a constrained optimization problem:\nHere,  denotes the distance metric between the weights  and the initial backdoored weights . The constant  serves as a threshold for the model’s performance on clean data. A smaller  imposes a stricter requirement on the model’s accuracy for clean samples, whereas a larger  allows more flexibility in accuracy to achieve a greater distance from the initial backdoored weights.\nDespite its promise, Problem 3  ###reference_### encounters several practical challenges:\nChallenge 1: Over-fitting. In post-training backdoor defense, we typically have access to only a limited reserved dataset. Unlike vanilla fine-tuning, which converges to weights close to the initial values and thereby retains the pre-trained model’s generalization capabilities, our approach aims to find a solution that significantly diverges from the pre-trained model. However, this divergence can weaken the model’s generalization, causing it to over-fit the reserved dataset. To alleviate such an issue, we propose measuring the distance from the initial weights only on a subset of the model’s parameters , such as those in the final layers. This strategy helps to prevent over-fitting to the reserved dataset, thereby preserving the model’s generalization potential on broader, unseen data.\nChallenge 2: Weights scaling vulnerability. A significant issue arises from the vulnerability to weight scaling. For example, in a fully connected layer, if the distance from the initial weights is measured using the  distance, a large distance could be achieved simply by scaling the initial weights up or down. While this may yield a high distance, it has minimal impact on the model’s predictions, as scaling does not affect the  operation used for classification. To address this, we impose an additional constraint  to regulate the scale of weights, ensuring that any measured distance corresponds to meaningful changes in the model’s decision-making process rather than trivial transformations that leave little impact on the predictions. This constraint can be enforced through a projection operator  that projects the weights onto the space .\nChallenge 3: Complexity of the constraint. Another critical challenge arises from the constraint in Problem 3  ###reference_###. Enforcing this constraint requires evaluating the loss of the DNN model over a dataset, which is inherently non-convex and computationally intensive. To make the optimization problem more tractable, we reformulate the problem as a regularized objective, converting the hard constraint into a penalty term. However, it is important to acknowledge that other methods to tackle this challenge might exist and could be explored in future research.\nBased on the aforementioned analysis, we select a subset of the model’s weights, denoted by , and define a space  to constrain these selected weights. In practice,  is usually chosen as weights of one or a few layer and  is designed to maintain the norm of the selected weights according to specific metrics. We then propose Distance-driven Detoxification (D3), which fine-tunes the model by solving the following optimization problem:\nwhere  represents the loss on clean samples, and the term  acts as a penalty for violating the performance constraint on clean samples: if the clean loss exceeds , the penalty increases linearly with the excess loss. The hyper-parameter  controls the trade-off between moving away from the backdoor weights and maintaining performance on clean data.\nTo solve this optimization problem, we employ a Projected Gradient Descent (PGD) scheme. Specifically, in each iteration, D3 performs an unconstrained gradient descent step with respect to the minimization objective in Equation 4  ###reference_###, followed by a projection operation to ensure that . A detailed pseudo-code of the algorithm can be found in Appendix."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiment",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experiment setting",
+            "text": "To thoroughly assess the effectiveness of our proposed method, we conduct experiments involving seven prominent backdoor attacks: BadNets Attack [8  ###reference_b8###], Blended Attack [4  ###reference_b4###], WaNet Attack [28  ###reference_b28###], Low Frequency (LF) Attack [43  ###reference_b43###], Input-aware Attack [27  ###reference_b27###], Sinusoidal Signal (SIG) Attack [2  ###reference_b2###] and Sample-Specific Backdoor Attack (SSBA) [20  ###reference_b20###]. To ensure a fair and consistent evaluation, we use the checkpoints and configurations provided by BackdoorBench [39  ###reference_b39###, 41  ###reference_b41###], a standardized platform designed for backdoor learning. Specifically, the checkpoints are directly downloaded from the official website 111http://backdoorbench.com/model_zoo  ###reference_### if accessible and generated by the default configuration otherwise. By default, all attacks were executed with a 10% poisoning rate, targeting the  class unless otherwise specified. The effectiveness of these backdoor attacks was evaluated on three benchmark datasets: CIFAR-10 [15  ###reference_b15###], Tiny ImageNet [17  ###reference_b17###], and GTSRB [33  ###reference_b33###]. We used three different neural network architectures to ensure a comprehensive assessment: PreAct-ResNet18 [10  ###reference_b10###], VGG19-BN [32  ###reference_b32###], and ViT-B-16 [6  ###reference_b6###].\nWe evaluate our approach against popular and advanced backdoor defense methods, including vanilla fine-tuning, ANP [42  ###reference_b42###], Fine-pruning (FP) [22  ###reference_b22###], NC [36  ###reference_b36###], NAD [19  ###reference_b19###], i-BAU [44  ###reference_b44###] and FT-SAM [47  ###reference_b47###] and SAU [37  ###reference_b37###]. To ensure a fair comparison, we use the configurations recommended by BackdoorBench [39  ###reference_b39###, 41  ###reference_b41###]. By default, the reserved dataset size is set to 5% of the training dataset unless otherwise specified. For the proposed method, we set  to be weights of the linear layers, as they is shared across all model architectures. We set  and . Moreover, we measure the weight distance by the Frobenius norm of  and constrain the Frobenius norm of . Due to space limitations, more details about the experiment setups can be found in Appendix 6 and more experiment results, including results for different configuration of the proposed methods, are presented in Appendix 8.\nTo evaluate the effectiveness of each defense method, we employ three primary metrics: Accuracy on Clean Data (ACC), Attack Success Rate (ASR), and Defense Effectiveness Rating (DER). The ACC measures the model’s ability to accurately predict clean samples, whereas the ASR indicates the percentage of poisoned samples misclassified to the attacker’s desired target label. Higher ACC and lower ASR values indicate effective backdoor mitigation. The DER, which has been adopted in [47  ###reference_b47###, 37  ###reference_b37###], is a metric that ranges from 0 to 1 and is designed to measure the tradeoff between the preservation of ACC and the reduction of ASR. It is calculated using the formula:\nwhere  and  denote the reductions in ASR and ACC when comparing the defended model to the initial one.\nNote: The most effective defense methods exhibit the highest ACC, lowest ASR, and highest DER. In the subsequent experimental results, the top-performing and second-best methods are highlighted in boldface and underline, respectively."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Main results",
+            "text": "To validate the effectiveness of D3, we first present the experimental results on the CIFAR-10 dataset. Due to space constraints, additional results for other datasets and model architectures are provided in Appendix 8. The results clearly demonstrate that D3 effectively mitigates backdoor attacks across various scenarios. Specifically, D3 achieves a notably lower average ASR compared to other methods, indicating its robustness against backdoor attacks. On the CIFAR-10 dataset, D3 attains the second-lowest ASR in six out of seven different types of attacks, with an ASR lower than 1% for the remaining attack. This consistent performance highlights D3’s ability to defend against a wide range of backdoor threats. Similar exceptional performance is observed on the Tiny ImageNet and GTSRB datasets (see Appendix 8), further emphasizing its effectiveness in reducing the impact of backdoor attacks.\nWhile mitigating backdoor attacks is essential, maintaining high clean accuracy is equally important. Therefore, we also evaluated D3’s performance in terms of ACC and DER. It is worth noting that D3 involves pushing the model away from its initial weights to reduce susceptibility to backdoor attacks. This strategy, however, can have a slight negative impact on clean accuracy. Despite this, D3 still manages to achieve a slightly lower clean accuracy compared to the best-performing baseline. Notably, D3 achieves the best DER in most cases, which measures the balance between ACC and ASR. This indicates that D3 not only effectively reduces the risk of backdoor attacks but also maintains a balanced performance in terms of overall model accuracy.\nTo thoroughly investigate the impact of the poisoning ratio on the effectiveness of the D3, we conduct a series of experiments where the poisoning ratio varies from 1% to 50%. This range is chosen to cover a spectrum from minimal to significant poisoning scenarios, allowing us to understand how D3 performs under different levels of adversarial attack intensity. Our findings, as shown in Table 2  ###reference_###, reveal that D3 maintains a high level of robustness and effectiveness even when confronted with substantial data poisoning (up to poisoning ratio 50%).\nWe examine the influence of the reserved dataset from two angles: the size of the reserved dataset and its source. Regarding the size of the reserved dataset, we assess the performance of the proposed method under varying reserved dataset size, ranging from  to  of the training dataset. The results are presented in Table 3  ###reference_###, from which we can find that D3 remains effective in defending against backdoor attacks even with a small reserved dataset size. However, the ACC declines as the size of the reserved dataset diminishes, a challenge we previously discussed in Section 3.3  ###reference_###.\nTo facilitate the practical application of D3, one potential approach is to leverage advanced generative models for sample collection. To test our method in such a scenario, we conducted experiments using 2,500 samples drawn from the CIFAR-5m dataset [26  ###reference_b26###], which consists of synthetic CIFAR-10-like images created using the Denoising Diffusion Probabilistic Model [11  ###reference_b11###]. The outcomes of these experiments are summarized in Table 4  ###reference_###, indicating that D3 continues to perform effectively when utilizing a generated dataset.\n###figure_3### Compared to vanilla fine-tuning, D3 incorporates the computation of the weight distance, which incurs only a minimal increase in computational cost. To underscore the efficiency of D3, we have benchmarked its execution time against other baselines. The experiments are performed with CIFAR-10, utilizing PreAct-ResNet18. All tests were executed on a server with an RTX 3090 GPU and an AMD EPYC 7543 32-Core Processor, ensuring a consistent number of training epochs across all methods for a fair evaluation. As illustrated in Figure 3  ###reference_###, D3 exhibits faster execution times compared to most other defense strategies."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Understanding D3",
+            "text": "In this section, we delve deeper into the mechanism of D3. Firstly, we present the T-SNE visualization (Figure 4  ###reference_### (a)) of the model after applying D3, which demonstrates that our proposed method can effectively alleviate the backdoor effect, thereby allowing poisoned samples to revert to their original clusters. Additionally, we examine the model from the perspective of weight distances, offering a histogram visualization (Figure 4  ###reference_### (b)) that highlights the differences in weights. This visualization reveals that the weight difference between the model after D3 and the initial model is notably greater than that between the vanilla fine-tuned model and the initial model. This significant increase in weight difference shows that D3 can effectively find a more distant solution, thereby mitigating the backdoor effect.\n###figure_4###"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Resistance to adaptive attack",
+            "text": "In our earlier experiments, we assume that attackers are unaware of the defense method. However, when attackers are aware of the deployment of D3, they could devise adaptive strategies to bypass D3. Given that D3 reduces the impact of backdoors by shifting the model’s weights away from their original values, an intuitive counter-strategy for attackers would be to reinforce the backdoor by refining the backdoored weights towards a flat minimum, thereby making it more challenging for D3 to eliminating the backdoor [13  ###reference_b13###]. To implement this adaptive attack, we adopt Sharpness-aware Minimization (SAM) techniques [34  ###reference_b34###, 16  ###reference_b16###], searching for a flat minimum for the backdoored model as suggested in the work of Huynh et al. [13  ###reference_b13###].\nTo assess the resilience of our method against adaptive attacks, we performed evaluations using backdoor attacks with a range of perturbation budgets for SAM, varying from  to\n. These budgets represent different levels of flatness in the loss landscape that attackers could potentially exploit. As shown in Table 5  ###reference_###, both FT and FT-SAM struggle to escape the backdoor region as the flatness increases, ultimately converging on weights with high ASR. Conversely, D3 effectively counters backdoor attacks at all tested levels of flatness by actively steering the model away from backdoored weights. These findings underscore D3’s robustness in mitigating backdoor threats."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "Ablation Study",
+            "text": "Recall that  represents the constraint on the loss for clean samples. A lower value of  indicates a stricter requirement for clean sample accuracy. Specifically, if the cross-entropy loss is used, a loss lower than  implies a prediction confidence higher than . To understand the effect of , we evaluate D3 with  values ranging from 0 to 0.5. The results are summarized in Table 6  ###reference_###. From the table, we observe that a lower  leads to a higher ACC but also a higher ASR. Notably, even when  is set to 0, D3 still achieves acceptable defense performance.\nAs  is the multiplier for the penalty term, higher  indicates a stronger emphasis on maintaining high clean sample accuracy. To explore the effect of , we evaluated D3 with  values ranging from 1 to 40. The results are presented in Table 7  ###reference_###, which show that a higher  results in a higher ACC but also a higher ASR.\nIn summary, both  and  have significant impacts on the performance of D3. Lowering  and increasing  both enhance the ACC, but they also increase the ASR, showing a trade-off between defense effectiveness and model accuracy.\nNote: Due to space constraints, further ablation studies on other components of D3 are deferred to Appendix 7."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this work, we delve into the limitations of vanilla fine-tuning for mitigating backdoor attacks in a post-training context. Our analysis shows that vanilla fine-tuning frequently becomes trapped in regions with low loss for both clean and poisoned samples, which hinders effective backdoor removal. To address this challenge, we propose Distance-Driven Detoxification, a novel method that formulates backdoor defense as a constrained optimization problem. D3 encourages the model to move away from its initial weight space, thereby diminishing the impact of backdoors. Comprehensive experimental results across SOTA various ackdoor attacks, multiple model architectures, and diverse datasets confirm that D3 not only matches but often outperforms existing SOTA post-training defense methods, rendering it a promising method for backdoor mitigation."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Results (%) on CIFAR-10 with PreAct-ResNet18 and poisoning ratio .</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T1.238\" style=\"width:510.5pt;height:234.6pt;vertical-align:-0.6pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-137.4pt,63.0pt) scale(0.65,0.65) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.238.236\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.3.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T1.3.1.1.1\">Defense \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"3\" id=\"S4.T1.3.1.1.2\">No Defense</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"3\" id=\"S4.T1.3.1.1.3\">FT</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"3\" id=\"S4.T1.3.1.1.4\">ANP <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib42\" title=\"\">42</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"3\" id=\"S4.T1.3.1.1.5\">FP <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib22\" title=\"\">22</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"3\" id=\"S4.T1.3.1.1.6\">NC <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib36\" title=\"\">36</a>]</cite>\n</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.4.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.4.2.2.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.2\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.3\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.4.2.2.4\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.5\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.6\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.4.2.2.7\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.8\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.9\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.4.2.2.10\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.11\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.12\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.4.2.2.13\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.14\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.15\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.4.2.2.16\">DER</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.18.16.16\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.18.16.16.15\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.5.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.6.4.4.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.18.16.16.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.7.5.5.3\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.8.6.6.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.9.7.7.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.10.8.8.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.11.9.9.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.12.10.10.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.11.11.9\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.14.12.12.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.15.13.13.11\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.16.14.14.12\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.17.15.15.13\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.18.16.16.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.32.30.30\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.32.30.30.15\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.19.17.17.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.20.18.18.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.32.30.30.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.21.19.19.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.22.20.20.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.23.21.21.5\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.24.22.22.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.25.23.23.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.26.24.24.8\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.27.25.25.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.28.26.26.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.29.27.27.11\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.30.28.28.12\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.30.28.28.12.1\">93.47</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.31.29.29.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.32.30.30.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.46.44.44\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.46.44.44.15\">WaNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib28\" title=\"\">28</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.33.31.31.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.34.32.32.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.46.44.44.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.35.33.33.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.36.34.34.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.37.35.35.5\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.38.36.36.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.39.37.37.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.40.38.38.8\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.41.39.39.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.42.40.40.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.43.41.41.11\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.44.42.42.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.45.43.43.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.46.44.44.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.60.58.58\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.60.58.58.15\">LF <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib43\" title=\"\">43</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.47.45.45.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.48.46.46.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.60.58.58.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.49.47.47.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.50.48.48.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.51.49.49.5\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.52.50.50.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.53.51.51.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.54.52.52.8\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.55.53.53.9\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.55.53.53.9.1\">92.90</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.56.54.54.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.57.55.55.11\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.58.56.56.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.59.57.57.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.60.58.58.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.74.72.72\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.74.72.72.15\">Input-aware <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib27\" title=\"\">27</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.61.59.59.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.62.60.60.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.74.72.72.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.63.61.61.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.64.62.62.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.65.63.63.5\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.66.64.64.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.67.65.65.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.68.66.66.8\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.69.67.67.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.70.68.68.10\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.70.68.68.10.1\">0.04</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.71.69.69.11\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.71.69.69.11.1\">99.11</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.72.70.70.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.73.71.71.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.74.72.72.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.88.86.86\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.88.86.86.15\">SIG <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib2\" title=\"\">2</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.75.73.73.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.76.74.74.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.88.86.86.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.77.75.75.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.78.76.76.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.79.77.77.5\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.80.78.78.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.81.79.79.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.82.80.80.8\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.83.81.81.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.84.82.82.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.85.83.83.11\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.86.84.84.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.87.85.85.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.88.86.86.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.102.100.100\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.102.100.100.15\">SSBA <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib20\" title=\"\">20</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.89.87.87.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.90.88.88.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.102.100.100.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.91.89.89.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.92.90.90.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.93.91.91.5\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.94.92.92.6\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.94.92.92.6.1\">92.62</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.95.93.93.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.96.94.94.8\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.97.95.95.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.98.96.96.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.99.97.97.11\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.100.98.98.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.101.99.99.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.102.100.100.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.116.114.114\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.116.114.114.15\">Average</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.103.101.101.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.104.102.102.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.116.114.114.16\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.105.103.103.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.106.104.104.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.107.105.105.5\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.108.106.106.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.109.107.107.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.110.108.108.8\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.111.109.109.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.112.110.110.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.113.111.111.11\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.114.112.112.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.115.113.113.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.116.114.114.14\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.117.115.115\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt ltx_border_tt\" id=\"S4.T1.117.115.115.1\">Defense \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt ltx_border_tt\" colspan=\"3\" id=\"S4.T1.117.115.115.2\">NAD <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib19\" title=\"\">19</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt ltx_border_tt\" colspan=\"3\" id=\"S4.T1.117.115.115.3\">i-BAU <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib44\" title=\"\">44</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt ltx_border_tt\" colspan=\"3\" id=\"S4.T1.117.115.115.4\">FT-SAM <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib47\" title=\"\">47</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt ltx_border_tt\" colspan=\"3\" id=\"S4.T1.117.115.115.5\">SAU <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib37\" title=\"\">37</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt ltx_border_tt\" colspan=\"3\" id=\"S4.T1.117.115.115.6\">D3 (<span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.117.115.115.6.1\">Ours</span>)</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.118.116.116\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.118.116.116.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.2\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.3\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.118.116.116.4\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.5\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.6\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.118.116.116.7\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.8\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.9\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.118.116.116.10\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.11\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.12\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.118.116.116.13\">DER</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.14\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.15\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.118.116.116.16\">DER</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.133.131.131\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.133.131.131.16\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.119.117.117.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.120.118.118.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.121.119.119.3\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.122.120.120.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.123.121.121.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.124.122.122.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.125.123.123.7\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.125.123.123.7.1\">91.49</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.126.124.124.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.127.125.125.9\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.128.126.126.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.129.127.127.11\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.130.128.128.12\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.131.129.129.13\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.132.130.130.14\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.132.130.130.14.1\">0.74</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.133.131.131.15\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.133.131.131.15.1\">96.87</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.148.146.146\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.148.146.146.16\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.134.132.132.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.135.133.133.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.136.134.134.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.137.135.135.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.138.136.136.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.139.137.137.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.140.138.138.7\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.141.139.139.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.142.140.140.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.143.141.141.10\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.144.142.142.11\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.145.143.143.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.146.144.144.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.147.145.145.14\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.147.145.145.14.1\">0.22</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.148.146.146.15\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.148.146.146.15.1\">99.26</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.163.161.161\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.163.161.161.16\">WaNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib28\" title=\"\">28</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.149.147.147.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.150.148.148.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.151.149.149.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.152.150.150.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.153.151.151.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.154.152.152.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.155.153.153.7\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.155.153.153.7.1\">93.66</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.156.154.154.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.157.155.155.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.158.156.156.10\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.159.157.157.11\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.160.158.158.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.161.159.159.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.162.160.160.14\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.162.160.160.14.1\">0.04</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.163.161.161.15\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.163.161.161.15.1\">94.84</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.178.176.176\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.178.176.176.16\">LF <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib43\" title=\"\">43</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.164.162.162.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.165.163.163.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.166.164.164.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.167.165.165.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.168.166.166.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.169.167.167.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.170.168.168.7\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.171.169.169.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.172.170.170.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.173.171.171.10\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.174.172.172.11\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.174.172.172.11.1\">0.71</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.175.173.173.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.176.174.174.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.177.175.175.14\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.178.176.176.15\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.178.176.176.15.1\">98.57</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.193.191.191\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.193.191.191.16\">Input-aware <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib27\" title=\"\">27</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.179.177.177.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.180.178.178.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.181.179.179.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.182.180.180.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.183.181.181.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.184.182.182.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.185.183.183.7\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.185.183.183.7.1\">93.50</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.186.184.184.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.187.185.185.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.188.186.186.10\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.189.187.187.11\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.190.188.188.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.191.189.189.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.192.190.190.14\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.193.191.191.15\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.208.206.206\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.208.206.206.16\">SIG <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib2\" title=\"\">2</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.194.192.192.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.195.193.193.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.196.194.194.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.197.195.195.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.198.196.196.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.199.197.197.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.200.198.198.7\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.200.198.198.7.1\">91.13</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.201.199.199.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.202.200.200.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.203.201.201.10\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.204.202.202.11\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.205.203.203.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.206.204.204.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.207.205.205.14\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.207.205.205.14.1\">0.00</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.208.206.206.15\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.208.206.206.15.1\">99.13</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.223.221.221\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.223.221.221.16\">SSBA <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib20\" title=\"\">20</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.209.207.207.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.210.208.208.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.211.209.209.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.212.210.210.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.213.211.211.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.214.212.212.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.215.213.213.7\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.216.214.214.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.217.215.215.9\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.218.216.216.10\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.219.217.217.11\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.219.217.217.11.1\">0.31</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T1.220.218.218.12\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.221.219.219.13\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.222.220.220.14\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.223.221.221.15\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.223.221.221.15.1\">98.01</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.238.236.236\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.238.236.236.16\">Average</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.224.222.222.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.225.223.223.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.226.224.224.3\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.227.225.225.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.228.226.226.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.229.227.227.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.230.228.228.7\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.230.228.228.7.1\">92.46</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.231.229.229.8\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.232.230.230.9\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.233.231.231.10\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.234.232.232.11\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T1.235.233.233.12\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.236.234.234.13\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.237.235.235.14\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.237.235.235.14.1\">0.46</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.238.236.236.15\"><span class=\"ltx_text ltx_markedasmath ltx_font_bold\" id=\"S4.T1.238.236.236.15.1\">97.97</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1: Results (%) on CIFAR-10 with PreAct-ResNet18 and poisoning ratio ."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Results (%) under different poisoning ratio on CIFAR-10 and PreAct-ResNet18.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T2.4\" style=\"width:310.4pt;height:144pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-38.8pt,18.0pt) scale(0.8,0.8) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.4.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T2.1.1.1.1\">Poisoning ratio \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.1.1.1.2\">1.00%</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.1.1.1.3\">10%</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T2.1.1.1.4\">20%</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.2.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.2.2.2.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.2.2.2.2\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.2.2.2.3\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.2.2.2.4\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.2.2.2.5\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.2.2.2.6\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.2.2.2.7\">ASR</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.5.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.5.1.1\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.5.1.2\">92.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.5.1.3\">0.68</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.5.1.4\">90.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.5.1.5\">0.74</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.5.1.6\">89.94</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.5.1.7\">0.77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.6.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.4.6.2.1\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.6.2.2\">92.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.4.6.2.3\">0.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.6.2.4\">92.99</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.4.6.2.5\">0.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.6.2.6\">91.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.6.2.7\">0.02</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.7.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.4.7.3.1\">LF <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib43\" title=\"\">43</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.7.3.2\">92.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.4.7.3.3\">1.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.7.3.4\">92.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.4.7.3.5\">1.31</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.7.3.6\">91.38</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.7.3.7\">0.13</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_tt ltx_border_tt\" id=\"S4.T2.3.3.3.1\">Poisoning ratio \n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt ltx_border_tt\" colspan=\"2\" id=\"S4.T2.3.3.3.2\">30%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt ltx_border_tt\" colspan=\"2\" id=\"S4.T2.3.3.3.3\">40%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt ltx_border_tt\" colspan=\"2\" id=\"S4.T2.3.3.3.4\">50%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.4.1\">Attack \n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.4.2\">ACC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.4.3\">ASR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.4.4\">ACC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.4.5\">ASR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.4.6\">ACC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.4.7\">ASR</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.8.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.8.4.1\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.8.4.2\">88.97</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.8.4.3\">0.99</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.8.4.4\">88.45</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.8.4.5\">1.02</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.8.4.6\">86.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.8.4.7\">1.51</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.9.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.4.4.9.5.1\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.9.5.2\">90.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.4.9.5.3\">0.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.9.5.4\">89.84</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.4.4.9.5.5\">0.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.9.5.6\">89.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.4.9.5.7\">0.03</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4.10.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T2.4.4.10.6.1\">LF <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib43\" title=\"\">43</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.4.10.6.2\">90.67</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T2.4.4.10.6.3\">0.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.4.10.6.4\">90.02</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T2.4.4.10.6.5\">0.61</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.4.10.6.6\">88.91</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.4.10.6.7\">2.10</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2: Results (%) under different poisoning ratio on CIFAR-10 and PreAct-ResNet18."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Results (%) on D3 with different reserved dataset size.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T3.2\" style=\"width:226.9pt;height:72pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-28.4pt,9.0pt) scale(0.8,0.8) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.2.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.1.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T3.1.1.1.2\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T3.1.1.1.3\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T3.1.1.1.4\">WaNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib28\" title=\"\">28</a>]</cite>\n</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.2.1\">Reserved size \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.2.2.2\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.2.3\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.2.2.4\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.2.5\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.2.2.6\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.2.2.2.7\">ASR</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.3.1.1\">1.0%</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.3.1.2\">88.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.3.1.3\">2.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.3.1.4\">90.64</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.2.2.3.1.5\">2.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.3.1.6\">91.96</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.2.2.3.1.7\">1.42</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2.4.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.2.2.4.2.1\">5.0%</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.4.2.2\">90.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.2.2.4.2.3\">0.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.4.2.4\">92.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.2.2.4.2.5\">0.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.4.2.6\">93.31</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.4.2.7\">0.04</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2.5.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T3.2.2.5.3.1\">10.0%</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.2.2.5.3.2\">90.97</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T3.2.2.5.3.3\">0.44</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.2.2.5.3.4\">92.61</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T3.2.2.5.3.5\">0.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.2.2.5.3.6\">93.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.2.2.5.3.7\">0.11</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3: Results (%) on D3 with different reserved dataset size."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Results(%) using generated dataset CIFAR-5m.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T4.2\" style=\"width:211.8pt;height:43.2pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-26.5pt,5.4pt) scale(0.8,0.8) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T4.2.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T4.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T4.1.1.1.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T4.1.1.1.2\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T4.1.1.1.3\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T4.1.1.1.4\">WaNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib28\" title=\"\">28</a>]</cite>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T4.2.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T4.2.2.2.1\">Data \n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.2.2.2.2\">ACC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.2.2.2.3\">ASR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.2.2.2.4\">ACC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T4.2.2.2.5\">ASR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.2.2.2.6\">ACC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.2.2.2.7\">ASR</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.2.2.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T4.2.2.3.1.1\">CIFAR-5m</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T4.2.2.3.1.2\">90.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T4.2.2.3.1.3\">1.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T4.2.2.3.1.4\">92.16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T4.2.2.3.1.5\">0.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T4.2.2.3.1.6\">92.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T4.2.2.3.1.7\">0.04</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 4: Results(%) using generated dataset CIFAR-5m."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Defense results (%) against adaptive attacks on CIFAR-10 and PreAct-ResNet18.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T5.3\" style=\"width:408.5pt;height:176.4pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-87.5pt,37.8pt) scale(0.7,0.7) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T5.3.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T5.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T5.1.1.1.1\">Budget \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T5.1.1.1.2\">1.0</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T5.1.1.1.3\">2.0</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T5.1.1.1.4\">3.0</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T5.2.2.2.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.3.2\">Defense \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T5.3.3.3.3\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.3.4\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T5.3.3.3.5\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.3.6\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T5.3.3.3.7\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T5.3.3.3.8\">ASR</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.4.1.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S4.T5.3.3.4.1.1.1\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.4.1.2\">No Defense</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.4.1.3\">90.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.4.1.4\">96.43</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.4.1.5\">90.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.4.1.6\">96.28</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.4.1.7\">91.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.4.1.8\">95.60</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.5.2.1\">FT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.5.2.2\">92.02</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.5.2.3\">26.30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.5.2.4\">92.64</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.5.2.5\">33.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.5.2.6\">92.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.5.2.7\">71.24</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.6.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.6.3.1\">FT-SAM <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib47\" title=\"\">47</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.6.3.2\">91.28</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.6.3.3\">17.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.6.3.4\">92.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.6.3.5\">36.34</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.6.3.6\">92.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.6.3.7\">54.79</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.7.4.1\">D3 (<span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.3.3.7.4.1.1\">Ours</span>)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.7.4.2\">90.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.7.4.3\">0.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.7.4.4\">91.81</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.7.4.5\">0.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.7.4.6\">91.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.7.4.7\">1.24</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.8.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.8.5.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S4.T5.3.3.8.5.1.1\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.8.5.2\">No Defense</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.8.5.3\">89.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.8.5.4\">99.73</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.8.5.5\">91.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.8.5.6\">99.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.8.5.7\">91.76</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.8.5.8\">99.78</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.9.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.9.6.1\">FT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.9.6.2\">92.02</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.9.6.3\">71.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.9.6.4\">92.68</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.9.6.5\">83.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.9.6.6\">92.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.9.6.7\">82.17</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.10.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.10.7.1\">FT-SAM <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib47\" title=\"\">47</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.10.7.2\">92.17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.10.7.3\">72.71</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.10.7.4\">92.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.10.7.5\">82.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.10.7.6\">92.39</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.10.7.7\">91.93</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.11.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.11.8.1\">D3 (<span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.3.3.11.8.1.1\">Ours</span>)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.11.8.2\">91.13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.11.8.3\">0.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.11.8.4\">91.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.11.8.5\">1.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.11.8.6\">91.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.11.8.7\">2.74</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.12.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.12.9.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S4.T5.3.3.12.9.1.1\">WaNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib28\" title=\"\">28</a>]</cite></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.12.9.2\">No Defense</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.12.9.3\">89.74</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.12.9.4\">91.52</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.12.9.5\">90.49</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T5.3.3.12.9.6\">90.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.12.9.7\">90.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.3.3.12.9.8\">96.13</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.13.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.13.10.1\">FT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.13.10.2\">91.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.13.10.3\">15.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.13.10.4\">92.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.13.10.5\">18.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.13.10.6\">91.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.13.10.7\">21.38</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.14.11\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T5.3.3.14.11.1\">FT-SAM <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib47\" title=\"\">47</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.14.11.2\">91.67</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.14.11.3\">5.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.14.11.4\">92.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T5.3.3.14.11.5\">10.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.14.11.6\">92.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.3.3.14.11.7\">18.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.3.3.15.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T5.3.3.15.12.1\">D3 (<span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.3.3.15.12.1.1\">Ours</span>)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T5.3.3.15.12.2\">90.98</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T5.3.3.15.12.3\">0.84</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T5.3.3.15.12.4\">91.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T5.3.3.15.12.5\">0.99</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T5.3.3.15.12.6\">90.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T5.3.3.15.12.7\">1.48</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 5: Defense results (%) against adaptive attacks on CIFAR-10 and PreAct-ResNet18."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T6\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>Results (%) on D3 with different thresholds .</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T6.5\" style=\"width:241.8pt;height:108pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-40.3pt,18.0pt) scale(0.75,0.75) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T6.5.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T6.3.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T6.3.1.1.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T6.3.1.1.2\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T6.3.1.1.3\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T6.3.1.1.4\">WaNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib28\" title=\"\">28</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T6.3.1.1.5\">Average</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T6.5.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.3.2\">\n \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T6.5.3.3.3\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.3.4\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T6.5.3.3.5\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.3.6\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T6.5.3.3.7\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.3.8\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T6.5.3.3.9\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T6.5.3.3.10\">ASR</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T6.5.3.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.4.1.1\">0</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T6.5.3.4.1.2\">91.06</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.4.1.3\">1.13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T6.5.3.4.1.4\">92.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.4.1.5\">1.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T6.5.3.4.1.6\">93.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T6.5.3.4.1.7\">0.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T6.5.3.4.1.8\">92.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T6.5.3.4.1.9\">0.84</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T6.5.3.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T6.5.3.5.2.1\">0.1</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.5.2.2\">90.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.5.2.3\">0.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.5.2.4\">92.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.5.2.5\">0.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.5.2.6\">93.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.5.2.7\">0.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.5.2.8\">92.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.5.2.9\">0.33</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T6.5.3.6.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T6.5.3.6.3.1\">0.2</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.6.3.2\">90.52</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.6.3.3\">0.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.6.3.4\">92.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.6.3.5\">0.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.6.3.6\">93.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.6.3.7\">0.02</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.6.3.8\">91.99</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.6.3.9\">0.30</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T6.5.3.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T6.5.3.7.4.1\">0.3</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.7.4.2\">90.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.7.4.3\">0.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.7.4.4\">92.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.7.4.5\">0.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.7.4.6\">93.17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.7.4.7\">0.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.7.4.8\">91.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.7.4.9\">0.24</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T6.5.3.8.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T6.5.3.8.5.1\">0.4</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.8.5.2\">90.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.8.5.3\">0.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.8.5.4\">92.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.8.5.5\">0.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.8.5.6\">93.13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T6.5.3.8.5.7\">0.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.8.5.8\">91.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T6.5.3.8.5.9\">0.20</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T6.5.3.9.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T6.5.3.9.6.1\">0.5</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T6.5.3.9.6.2\">90.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T6.5.3.9.6.3\">0.48</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T6.5.3.9.6.4\">92.25</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T6.5.3.9.6.5\">0.06</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T6.5.3.9.6.6\">93.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T6.5.3.9.6.7\">0.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T6.5.3.9.6.8\">91.88</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T6.5.3.9.6.9\">0.18</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 6: Results (%) on D3 with different thresholds ."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T7\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 7: </span>Results (%) on D3 with different multipliers .</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T7.5\" style=\"width:243.6pt;height:94.5pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-40.6pt,15.8pt) scale(0.75,0.75) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T7.5.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T7.3.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T7.3.1.1.1\">Attack \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T7.3.1.1.2\">BadNets <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib8\" title=\"\">8</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T7.3.1.1.3\">Blended <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib4\" title=\"\">4</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T7.3.1.1.4\">WaNet <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.09585v1#bib.bib28\" title=\"\">28</a>]</cite>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T7.3.1.1.5\">Average</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T7.5.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.3.2\">\n \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T7.5.3.3.3\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.3.4\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T7.5.3.3.5\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.3.6\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T7.5.3.3.7\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.3.8\">ASR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T7.5.3.3.9\">ACC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T7.5.3.3.10\">ASR</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T7.5.3.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.4.1.1\">1</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T7.5.3.4.1.2\">88.66</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.4.1.3\">0.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T7.5.3.4.1.4\">90.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.4.1.5\">0.13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T7.5.3.4.1.6\">91.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T7.5.3.4.1.7\">0.16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T7.5.3.4.1.8\">90.02</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T7.5.3.4.1.9\">0.16</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T7.5.3.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T7.5.3.5.2.1\">10</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.5.2.2\">90.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.5.2.3\">0.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.5.2.4\">92.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.5.2.5\">0.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.5.2.6\">93.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.5.2.7\">0.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.5.2.8\">92.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.5.2.9\">0.34</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T7.5.3.6.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T7.5.3.6.3.1\">20</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.6.3.2\">91.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.6.3.3\">1.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.6.3.4\">92.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.6.3.5\">1.17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.6.3.6\">93.35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.6.3.7\">0.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.6.3.8\">92.40</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.6.3.9\">0.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T7.5.3.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S4.T7.5.3.7.4.1\">30</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.7.4.2\">91.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.7.4.3\">2.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.7.4.4\">92.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.7.4.5\">4.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.7.4.6\">93.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T7.5.3.7.4.7\">0.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.7.4.8\">92.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T7.5.3.7.4.9\">2.27</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T7.5.3.8.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T7.5.3.8.5.1\">40</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T7.5.3.8.5.2\">91.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T7.5.3.8.5.3\">2.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T7.5.3.8.5.4\">92.78</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T7.5.3.8.5.5\">23.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T7.5.3.8.5.6\">93.35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T7.5.3.8.5.7\">2.84</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T7.5.3.8.5.8\">92.49</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T7.5.3.8.5.9\">9.40</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 7: Results (%) on D3 with different multipliers ."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.09585v1_figure_1.png",
+            "caption": "Figure 1: (a): An illustrative example for curves of clean loss and backdoor loss, highlighting three key points, i.e.formulae-sequence𝑖𝑒i.e.italic_i . italic_e ., the initial weights θi⁢n⁢i⁢tsubscript𝜃𝑖𝑛𝑖𝑡\\theta_{{init}}italic_θ start_POSTSUBSCRIPT italic_i italic_n italic_i italic_t end_POSTSUBSCRIPT, the weights after vanilla fine-tune θf⁢tsubscript𝜃𝑓𝑡\\theta_{{ft}}italic_θ start_POSTSUBSCRIPT italic_f italic_t end_POSTSUBSCRIPT, and the weights after applying our method θD⁢3subscript𝜃𝐷3\\theta_{{D3}}italic_θ start_POSTSUBSCRIPT italic_D 3 end_POSTSUBSCRIPT. (b): A demonstration of loss regions. Vanilla fine-tuning is often trapped in regions where both types of loss are low, thus failing to eliminate backdoors. In contrast, our method finds a more distant solution, thereby escaping this trap and enhancing backdoor defense.",
+            "url": "http://arxiv.org/html/2411.09585v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2411.09585v1_figure_2.png",
+            "caption": "Figure 2: Left: The visualization of curves for clean loss and backdoor loss, along the trajectory for fine-tuning four attacks. Right: The visualization of curves for Accuracy and Attack Success Rate, along the trajectory for fine-tuning four attacks.",
+            "url": "http://arxiv.org/html/2411.09585v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2411.09585v1_figure_3.png",
+            "caption": "Figure 3: Comparative analysis of different methods across various Datasets. The values are normalized with respect to the training time of vanilla full-tuning.",
+            "url": "http://arxiv.org/html/2411.09585v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2411.09585v1_figure_4.png",
+            "caption": "Figure 4: (a) The T-SNE visualization of the model after applying D3 against BadNets attack. (b) Visualization of the weight differences for each parameter in the selected layer. The blue part represents the difference between the vanilla fine-tuned model and the backdoor model, while the green part shows the difference between the model after applying D3 and the backdoor model.",
+            "url": "http://arxiv.org/html/2411.09585v1/x4.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Past, present, and future of face recognition: A review.",
+                "author": "Insaf Adjabi, Abdeldjalil Ouahabi, Amir Benzaoui, and Abdelmalik Taleb-Ahmed.",
+                "venue": "Electronics, page 1188, 2020.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "A new backdoor attack in cnns by training set corruption without label poisoning.",
+                "author": "Mauro Barni, Kassem Kallas, and Benedetta Tondi.",
+                "venue": "In International Conference on Image Processing, 2019.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Detecting backdoor attacks on deep neural networks by activation clustering.",
+                "author": "Bryant Chen, Wilka Carvalho, Nathalie Baracaldo, Heiko Ludwig, Benjamin Edwards, Taesung Lee, Ian Molloy, and Biplav Srivastava.",
+                "venue": "In Workshop on Artificial Intelligence Safety, 2019.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Targeted backdoor attacks on deep learning systems using data poisoning.",
+                "author": "Xinyun Chen, Chang Liu, Bo Li, Kimberly Lu, and Dawn Song.",
+                "venue": "arXiv e-prints, pages arXiv–1712, 2017.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Diffusion models in vision: A survey.",
+                "author": "Florinel-Alin Croitoru, Vlad Hondru, Radu Tudor Ionescu, and Mubarak Shah.",
+                "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence, 2023.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "An image is worth 16x16 words: Transformers for image recognition at scale.",
+                "author": "Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, et al.",
+                "venue": "In International Conference on Learning Representations, 2020.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Generative adversarial networks.",
+                "author": "Ian Goodfellow, Jean Pouget-Abadie, Mehdi Mirza, Bing Xu, David Warde-Farley, Sherjil Ozair, Aaron Courville, and Yoshua Bengio.",
+                "venue": "Communications of the ACM, 2020.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Badnets: Evaluating backdooring attacks on deep neural networks.",
+                "author": "Tianyu Gu, Kang Liu, Brendan Dolan-Gavitt, and Siddharth Garg.",
+                "venue": "IEEE Access, pages 47230–47244, 2019.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Deep residual learning for image recognition.",
+                "author": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, 2016a.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Identity mappings in deep residual networks.",
+                "author": "Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.",
+                "venue": "In European Conference on Computer Vision, 2016b.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Denoising diffusion probabilistic models.",
+                "author": "Jonathan Ho, Ajay Jain, and Pieter Abbeel.",
+                "venue": "Advances in Neural Information Processing Systems, pages 6840–6851, 2020.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Backdoor defense via decoupling the training process.",
+                "author": "Kunzhe Huang, Yiming Li, Baoyuan Wu, Zhan Qin, and Kui Ren.",
+                "venue": "In International Conference on Learning Representations, 2022.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Forget-me-not: Making backdoor hard to be forgotten in fine-tuning.",
+                "author": "Tran Ngoc Huynh, Anh Tuan Tran, Khoa D Doan, and Tung Pham.",
+                "venue": "2024.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Auto-encoding variational bayes.",
+                "author": "Diederik P Kingma and Max Welling.",
+                "venue": "arXiv e-prints, 2013.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Learning multiple layers of features from tiny images.",
+                "author": "Alex Krizhevsky, Geoffrey Hinton, et al.",
+                "venue": "2009.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Asam: Adaptive sharpness-aware minimization for scale-invariant learning of deep neural networks.",
+                "author": "Jungmin Kwon, Jeongseop Kim, Hyunseo Park, and In Kwon Choi.",
+                "venue": "In International Conference on Machine Learning, 2021.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Tiny imagenet visual recognition challenge.",
+                "author": "Ya Le and Xuan Yang.",
+                "venue": "CS 231N, 2015.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Anti-backdoor learning: Training clean models on poisoned data.",
+                "author": "Yige Li, Xixiang Lyu, Nodens Koren, Lingjuan Lyu, Bo Li, and Xingjun Ma.",
+                "venue": "In Conference on Neural Information Processing Systems, 2021a.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Neural attention distillation: Erasing backdoor triggers from deep neural networks.",
+                "author": "Yige Li, Xixiang Lyu, Nodens Koren, Lingjuan Lyu, Bo Li, and Xingjun Ma.",
+                "venue": "In International Conference on Learning Representations, 2021b.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Invisible backdoor attack with sample-specific triggers.",
+                "author": "Yuezun Li, Yiming Li, Baoyuan Wu, Longkang Li, Ran He, and Siwei Lyu.",
+                "venue": "In International Conference on Computer Vision, 2021c.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Calculus of variations and optimal control theory: A concise introduction, 2010.",
+                "author": "Daniel Liberzon.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Fine-pruning: Defending against backdooring attacks on deep neural networks.",
+                "author": "Kang Liu, Brendan Dolan-Gavitt, and Siddharth Garg.",
+                "venue": "In Research in Attacks, Intrusions, and Defenses, 2018.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Computing systems for autonomous driving: State of the art and challenges.",
+                "author": "Liangkai Liu, Sidi Lu, Ren Zhong, Baofu Wu, Yongtao Yao, Qingyang Zhang, and Weisong Shi.",
+                "venue": "IEEE Internet of Things Journal, pages 6469–6486, 2020.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Beating backdoor attack at its own game.",
+                "author": "Min Liu, Alberto Sangiovanni-Vincentelli, and Xiangyu Yue.",
+                "venue": "In International Conference on Computer Vision, 2023.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Towards stable backdoor purification through feature shift tuning.",
+                "author": "Rui Min, Zeyu Qin, Li Shen, and Minhao Cheng.",
+                "venue": "In Advances in Neural Information Processing Systems, 2023.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "The deep bootstrap framework: Good online learners are good offline generalizers.",
+                "author": "Preetum Nakkiran, Behnam Neyshabur, and Hanie Sedghi.",
+                "venue": "arXiv e-prints, 2020.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Input-aware dynamic backdoor attack.",
+                "author": "Tuan Anh Nguyen and Anh Tran.",
+                "venue": "In Conference on Neural Information Processing Systems, 2020.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Wanet - imperceptible warping-based backdoor attack.",
+                "author": "Tuan Anh Nguyen and Anh Tuan Tran.",
+                "venue": "In International Conference on Learning Representations, 2021.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Towards a proactive ML approach for detecting backdoor poison samples.",
+                "author": "Xiangyu Qi, Tinghao Xie, Jiachen T Wang, Tong Wu, Saeed Mahloujifar, and Prateek Mittal.",
+                "venue": "In USENIX Security Symposium, 2023.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Fine-tuning is all you need to mitigate backdoor attacks.",
+                "author": "Zeyang Sha, Xinlei He, Pascal Berrang, Mathias Humbert, and Yang Zhang.",
+                "venue": "arXiv e-prints, 2022.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Poison frogs! targeted clean-label poisoning attacks on neural networks.",
+                "author": "Ali Shafahi, W Ronny Huang, Mahyar Najibi, Octavian Suciu, Christoph Studer, Tudor Dumitras, and Tom Goldstein.",
+                "venue": "In Conference on Neural Information Processing Systems, 2018.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Very deep convolutional networks for large-scale image recognition.",
+                "author": "Karen Simonyan and Andrew Zisserman.",
+                "venue": "In International Conference on Learning Representations, 2015.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "The german traffic sign recognition benchmark: a multi-class classification competition.",
+                "author": "Johannes Stallkamp, Marc Schlipsing, Jan Salmen, and Christian Igel.",
+                "venue": "In International Joint Conference on Neural Networks, 2011.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Adasam: Boosting sharpness-aware minimization with adaptive learning rate and momentum for training deep neural networks.",
+                "author": "Hao Sun, Li Shen, Qihuang Zhong, Liang Ding, Shixiang Chen, Jingwei Sun, Jing Li, Guangzhong Sun, and Dacheng Tao.",
+                "venue": "arXiv e-prints, 2023.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Mrtrix3: A fast, flexible and open software framework for medical image processing and visualisation.",
+                "author": "J-Donald Tournier, Robert Smith, David Raffelt, Rami Tabbara, Thijs Dhollander, Maximilian Pietsch, Daan Christiaens, Ben Jeurissen, Chun-Hung Yeh, and Alan Connelly.",
+                "venue": "Neuroimage, page 116137, 2019.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Neural cleanse: Identifying and mitigating backdoor attacks in neural networks.",
+                "author": "Bolun Wang, Yuanshun Yao, Shawn Shan, Huiying Li, Bimal Viswanath, Haitao Zheng, and Ben Y Zhao.",
+                "venue": "In Symposium on Security and Privacy, 2019.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Shared adversarial unlearning: Backdoor mitigation by unlearning shared adversarial examples.",
+                "author": "Shaokui Wei, Mingda Zhang, Hongyuan Zha, and Baoyuan Wu.",
+                "venue": "In Advances in Neural Information Processing Systems, 2023.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Mitigating backdoor attack by injecting proactive defensive backdoor.",
+                "author": "Shaokui Wei, Hongyuan Zha, and Baoyuan Wu.",
+                "venue": "arXiv e-prints, 2024.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Backdoorbench: A comprehensive benchmark of backdoor learning.",
+                "author": "Baoyuan Wu, Hongrui Chen, Mingda Zhang, Zihao Zhu, Shaokui Wei, Danni Yuan, and Chao Shen.",
+                "venue": "In Conference on Neural Information Processing Systems Datasets and Benchmarks Track, 2022.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Defenses in adversarial machine learning: A survey.",
+                "author": "Baoyuan Wu, Shaokui Wei, Mingli Zhu, Meixi Zheng, Zihao Zhu, Mingda Zhang, Hongrui Chen, Danni Yuan, Li Liu, and Qingshan Liu.",
+                "venue": "arXiv e-prints, 2023.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Backdoorbench: A comprehensive benchmark and analysis of backdoor learning.",
+                "author": "Baoyuan Wu, Hongrui Chen, Mingda Zhang, Zihao Zhu, Shaokui Wei, Danni Yuan, Mingli Zhu, Ruotong Wang, Li Liu, and Chao Shen.",
+                "venue": "arXiv e-prints, 2024.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Adversarial neuron pruning purifies backdoored deep models.",
+                "author": "Dongxian Wu and Yisen Wang.",
+                "venue": "In Conference on Neural Information Processing Systems, 2021.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Rethinking the backdoor attacks’ triggers: A frequency perspective.",
+                "author": "Yi Zeng, Won Park, Z. Morley Mao, and Ruoxi Jia.",
+                "venue": "In International Conference on Computer Vision, 2021.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Adversarial unlearning of backdoors via implicit hypergradient.",
+                "author": "Yi Zeng, Si Chen, Won Park, Zhuoqing Mao, Ming Jin, and Ruoxi Jia.",
+                "venue": "In International Conference on Learning Representations, 2022.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Data-free backdoor removal based on channel lipschitzness.",
+                "author": "Runkai Zheng, Rongjun Tang, Jianze Li, and Li Liu.",
+                "venue": "In European Conference on Computer Vision, 2022a.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Pre-activation distributions expose backdoor neurons.",
+                "author": "Runkai Zheng, Rongjun Tang, Jianze Li, and Li Liu.",
+                "venue": "In Conference on Neural Information Processing Systems, 2022b.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Enhancing fine-tuning based backdoor defense with sharpness-aware minimization.",
+                "author": "Mingli Zhu, Shaokui Wei, Li Shen, Yanbo Fan, and Baoyuan Wu.",
+                "venue": "In International Conference on Computer Vision, 2023a.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Neural polarizer: A lightweight and effective backdoor defense via purifying poisoned features.",
+                "author": "Mingli Zhu, Shaokui Wei, Hongyuan Zha, and Baoyuan Wu.",
+                "venue": "In Advances in Neural Information Processing Systems, 2023b.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Vdc: Versatile data cleanser for detecting dirty samples via visual-linguistic inconsistency.",
+                "author": "Zihao Zhu, Mingda Zhang, Shaokui Wei, Bingzhe Wu, and Baoyuan Wu.",
+                "venue": "In International Conference on Learning Representations, 2024.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.09585v1",
+    "Chart": [
+        "2",
+        "3",
+        "4"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Over the past decades, Deep Neural Networks (DNNs) have achieved conspicuous progress in various domains and applications, such as face recognition, autonomous driving, and healthcare [9 , 23 , 35 , 1 ].",
+                "Despite these advancements, DNNs face significant challenges due to their susceptibility to malicious attacks.",
+                "A notable threat is the rise of backdoor attacks, where adversaries secretly insert backdoors into DNN models during training by subtly altering a subset of the training data.",
+                "These alterations ensure that the model performs normally on benign inputs while consistently misclassifying inputs with a specific trigger.",
+                "To protect machine learning systems, especially in high-stakes applications, it is imperative to develop robust defenses against such threats.",
+                "To tackle the threats posed by backdoor attacks, researchers have explored a wide range of defense strategies throughout the lifecycle of machine learning systems [40 ].",
+                "This paper specifically focuses on the post-training backdoor defense task, which aims to eliminate backdoors from a given pre-trained models [39 , 40 , 41 ].",
+                "One prominent strategy in this area is fine-tuning the models, , adjusting model weights on an additional dataset, to reduce the impact of backdoor attacks.",
+                "However, vanilla fine-tuning, which solely employs classification loss on clean samples, has proven insufficient against sophisticated backdoor attacks [39 , 40 , 47 , 30 ].",
+                "One of the primary reasons for the ineffectiveness of vanilla fine-tuning stems from the misalignment between the ideal defense goals and the actual objectives pursued by vanilla fine-tuning.",
+                "To mitigate backdoor, an ideal objective would aim to minimize the loss of clean data (clean loss) while concurrently increasing the loss of poisoned data (backdoor loss).",
+                "Due to the inaccessibility of poisoned data to defenders, vanilla fine-tuning focuses solely on minimizing the clean loss, while neglecting the backdoor loss.",
+                "This oversight renders it ineffective against sophisticated backdoor attacks.",
+                "To address such misalignment, a promising research direction is to reconstruct the poisoned samples and fine-tune the model to resist them, thereby explicitly reducing backdoor loss [36 , 44 , 48 , 37 ].",
+                "While these methods achieve significant performance improvements, they often come with increased computational complexity.",
+                "Recently, there has been a shift in focus towards refining the fine-tuning process itself.",
+                "Techniques like sharpness-aware minimization [47 ] have been integrated into the fine-tuning procedure to implicitly reduce backdoor loss, thereby improving its effectiveness for backdoor mitigation.",
+                "However, more recent findings suggest that even these advanced methods can still be vulnerable to attacks when the optimization process is carefully designed [13 ].",
+                "In this paper, we delve into the inherent issues of vanilla fine-tuning by investigating the trajectory between the backdoored weights and the fine-tuned weights, revealing that vanilla fine-tuning often gets trapped in regions with both low clean loss and low backdoor loss.",
+                "This phenomenon causes vanilla fine-tuning to converge to bad local solutions, which undermines its defensive efficacy (as illustrated in Figure 1 ).",
+                "To address this challenge, we propose Distance-Driven Detoxification (D3), an innovative strategy for mitigating backdoor attacks.",
+                "Specifically, we begin by formulating the backdoor defense task as a constrained optimization problem, with the goal of identifying weights that are maximally distant from the initial backdoored model weights while ensuring that the loss for clean data remains within acceptable bounds.",
+                "Such goal facilitates the model to escape the region of low backdoor loss, and thereby, effectively mitigating the backdoor effect.",
+                "Considering the practical challenges, this formulation is subsequently converted into a regularized optimization problem, enabling efficient computation with minimal additional overhead compared to vanilla fine-tuning.",
+                "Furthermore, we benchmark D3 against eight state-of-the-art (SOTA) post-training defense techniques across seven SOTA backdoor attacks, encompassing various model architectures and datasets.",
+                "Our experimental results demonstrate that D3 not only achieves performance on par with existing baseline approaches but frequently outperforms them.",
+                "Our main contributions are threefold: 1) Insight into the failure of vanilla fine-tuning: We conduct a deeper analysis of the reasons behind the failure of vanilla fine-tuning, revealing that it often becomes trapped in regions with low backdoor loss, which significantly impedes the mitigation of backdoor effects.",
+                "2) Novel optimization framework: We introduce a new optimization framework designed to address the limitations of vanilla fine-tuning by maximizing the distance from the backdoored model while maintaining low loss on clean data.",
+                "This approach provides a straightforward yet effective method to mitigate backdoor attacks.",
+                "3) Comprehensive evaluation: We perform extensive experiments to rigorously evaluate the effectiveness of our proposed method, comparing it against eight SOTA defense techniques across seven challenging backdoor attacks, across a diverse set of model architectures and datasets."
+            ]
+        },
+        "2": {
+            "3.2": [
+                "Given a backdoored model, fine-tuning, which involves adjusting the model weights using an additional dataset, is a promising method for mitigating backdoor effects.",
+                "Due to its simplicity, vanilla fine-tuning emerges as a natural approach to detoxifying backdoors hidden within the model.",
+                "However, previous studies [39 , 41 , 47 , 25 ] have observed that vanilla fine-tuning often falls short in effectively removing backdoors.",
+                "To explore the reason, we first revisit the ideal objective for defending against backdoor attacks.",
+                "Given a clean dataset , trigger , a target label , and a loss function , the ideal fine-tuning objective to purify model is: which seeks to preserve the model’s performance on clean data while simultaneously unlearning the backdoor.",
+                "Therefore, an ideally purified model would exhibit both a low clean loss and a high backdoor loss.",
+                "In contrast, vanilla fine-tuning aims to minimize only the clean loss, which diverges from the ideal objective for backdoor defense.",
+                "This discrepancy limits the efficacy of vanilla fine-tuning in addressing backdoor threats.",
+                "To further understand such discrepancy, we investigate how the backdoor loss evolves along a trajectory connecting the initial model to the fine-tuned model.",
+                "Starting from a backdoored model with initial weights , we apply vanilla fine-tuning to obtain fine-tuned weights .",
+                "Then, a trajectory is constructed along the direction , where each point on this path is given by We conduct experiments using four backdoor attacks: BadNets[8 ], WaNet [28 ], Input-aware [27 ] and SSBA [20 ], employing the PreAct-ResNet18 architecture.",
+                "Our primary focus is on vanilla fine-tuning itself; therefore, we fine-tune the backdoored models using all accessible clean samples to eliminate the impact of data insufficiency.",
+                "We then visualize the changes in loss along the trajectory, with varying from to .",
+                "The results are shown in Figure 2 , and our key observations are as follows: The initial backddoored model are often trapped in a \"backdoor region\" where vanilla fine-tuning struggles to escape.",
+                "When moving from the initial weights () to the fine-tuned weights (), we observe a consistent decrease in clean loss, reflecting an improvement in clean accuracy.",
+                "However, the backdoor loss remains low for most attacks (except for BadNets), indicating that the attack success rate remains high.",
+                "This implies that vanilla fine-tuning, which focuses solely on clean loss, is insufficient to escape the \"backdoor region\" characterized by low backdoor loss.",
+                "Shifting the weights away from the initial weights can help mitigate backdoors while preserving clean performance.",
+                "By extending the trajectory of the weights slightly beyond the fine-tuned point (), there is a substantial increase in backdoor loss across various attacks, along with a significant decrease in the Attack Success Rate.",
+                "Importantly, this adjustment has little negative impact on the clean loss.",
+                "These findings suggest that increasing the separation between the initial backdoored model and the fine-tuned model is a promising strategy to lower ASR without sacrificing performance on clean data.",
+                "Here, we provide a simple theoretical explanation for the observed behavior.",
+                "As the initial model is optimized to minimize loss over a poisoned dataset, We assume that is already a local minimum of the backdoor loss , , .",
+                "Then, we can conduct a second-order Taylor expansion of about , leading to the following approximation: where is the Hessian matrix of evaluated at .",
+                "Under the above assumption, the second-order conditions for a minimum imply that the loss function curves upwards in every direction.",
+                "This suggests that the Hessian matrix is positive semi-definite [21 ], meaning that for any direction , the quadratic form .",
+                "Therefore, as increases, the difference grows approximately quadratically with .",
+                "This relationship demonstrates that the backdoor loss increases as the weights move further away from its initial values, as observed in Figure 2 ."
+            ]
+        },
+        "3": {
+            "4.2": [
+                "To validate the effectiveness of D3, we first present the experimental results on the CIFAR-10 dataset.",
+                "Due to space constraints, additional results for other datasets and model architectures are provided in Appendix 8.",
+                "The results clearly demonstrate that D3 effectively mitigates backdoor attacks across various scenarios.",
+                "Specifically, D3 achieves a notably lower average ASR compared to other methods, indicating its robustness against backdoor attacks.",
+                "On the CIFAR-10 dataset, D3 attains the second-lowest ASR in six out of seven different types of attacks, with an ASR lower than 1% for the remaining attack.",
+                "This consistent performance highlights D3’s ability to defend against a wide range of backdoor threats.",
+                "Similar exceptional performance is observed on the Tiny ImageNet and GTSRB datasets (see Appendix 8), further emphasizing its effectiveness in reducing the impact of backdoor attacks.",
+                "While mitigating backdoor attacks is essential, maintaining high clean accuracy is equally important.",
+                "Therefore, we also evaluated D3’s performance in terms of ACC and DER.",
+                "It is worth noting that D3 involves pushing the model away from its initial weights to reduce susceptibility to backdoor attacks.",
+                "This strategy, however, can have a slight negative impact on clean accuracy.",
+                "Despite this, D3 still manages to achieve a slightly lower clean accuracy compared to the best-performing baseline.",
+                "Notably, D3 achieves the best DER in most cases, which measures the balance between ACC and ASR.",
+                "This indicates that D3 not only effectively reduces the risk of backdoor attacks but also maintains a balanced performance in terms of overall model accuracy.",
+                "To thoroughly investigate the impact of the poisoning ratio on the effectiveness of the D3, we conduct a series of experiments where the poisoning ratio varies from 1% to 50%.",
+                "This range is chosen to cover a spectrum from minimal to significant poisoning scenarios, allowing us to understand how D3 performs under different levels of adversarial attack intensity.",
+                "Our findings, as shown in Table 2 , reveal that D3 maintains a high level of robustness and effectiveness even when confronted with substantial data poisoning (up to poisoning ratio 50%).",
+                "We examine the influence of the reserved dataset from two angles: the size of the reserved dataset and its source.",
+                "Regarding the size of the reserved dataset, we assess the performance of the proposed method under varying reserved dataset size, ranging from to of the training dataset.",
+                "The results are presented in Table 3 , from which we can find that D3 remains effective in defending against backdoor attacks even with a small reserved dataset size.",
+                "However, the ACC declines as the size of the reserved dataset diminishes, a challenge we previously discussed in Section 3.3 .",
+                "To facilitate the practical application of D3, one potential approach is to leverage advanced generative models for sample collection.",
+                "To test our method in such a scenario, we conducted experiments using 2,500 samples drawn from the CIFAR-5m dataset [26 ], which consists of synthetic CIFAR-10-like images created using the Denoising Diffusion Probabilistic Model [11 ].",
+                "The outcomes of these experiments are summarized in Table 4 , indicating that D3 continues to perform effectively when utilizing a generated dataset.",
+                "Compared to vanilla fine-tuning, D3 incorporates the computation of the weight distance, which incurs only a minimal increase in computational cost.",
+                "To underscore the efficiency of D3, we have benchmarked its execution time against other baselines.",
+                "The experiments are performed with CIFAR-10, utilizing PreAct-ResNet18.",
+                "All tests were executed on a server with an RTX 3090 GPU and an AMD EPYC 7543 32-Core Processor, ensuring a consistent number of training epochs across all methods for a fair evaluation.",
+                "As illustrated in Figure 3 , D3 exhibits faster execution times compared to most other defense strategies."
+            ]
+        },
+        "4": {
+            "4.3": [
+                "In this section, we delve deeper into the mechanism of D3.",
+                "Firstly, we present the T-SNE visualization (Figure 4 (a)) of the model after applying D3, which demonstrates that our proposed method can effectively alleviate the backdoor effect, thereby allowing poisoned samples to revert to their original clusters.",
+                "Additionally, we examine the model from the perspective of weight distances, offering a histogram visualization (Figure 4 (b)) that highlights the differences in weights.",
+                "This visualization reveals that the weight difference between the model after D3 and the initial model is notably greater than that between the vanilla fine-tuned model and the initial model.",
+                "This significant increase in weight difference shows that D3 can effectively find a more distant solution, thereby mitigating the backdoor effect."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {},
+        "2": {
+            "4.2": [
+                "To validate the effectiveness of D3, we first present the experimental results on the CIFAR-10 dataset.",
+                "Due to space constraints, additional results for other datasets and model architectures are provided in Appendix 8.",
+                "The results clearly demonstrate that D3 effectively mitigates backdoor attacks across various scenarios.",
+                "Specifically, D3 achieves a notably lower average ASR compared to other methods, indicating its robustness against backdoor attacks.",
+                "On the CIFAR-10 dataset, D3 attains the second-lowest ASR in six out of seven different types of attacks, with an ASR lower than 1% for the remaining attack.",
+                "This consistent performance highlights D3’s ability to defend against a wide range of backdoor threats.",
+                "Similar exceptional performance is observed on the Tiny ImageNet and GTSRB datasets (see Appendix 8), further emphasizing its effectiveness in reducing the impact of backdoor attacks.",
+                "While mitigating backdoor attacks is essential, maintaining high clean accuracy is equally important.",
+                "Therefore, we also evaluated D3’s performance in terms of ACC and DER.",
+                "It is worth noting that D3 involves pushing the model away from its initial weights to reduce susceptibility to backdoor attacks.",
+                "This strategy, however, can have a slight negative impact on clean accuracy.",
+                "Despite this, D3 still manages to achieve a slightly lower clean accuracy compared to the best-performing baseline.",
+                "Notably, D3 achieves the best DER in most cases, which measures the balance between ACC and ASR.",
+                "This indicates that D3 not only effectively reduces the risk of backdoor attacks but also maintains a balanced performance in terms of overall model accuracy.",
+                "To thoroughly investigate the impact of the poisoning ratio on the effectiveness of the D3, we conduct a series of experiments where the poisoning ratio varies from 1% to 50%.",
+                "This range is chosen to cover a spectrum from minimal to significant poisoning scenarios, allowing us to understand how D3 performs under different levels of adversarial attack intensity.",
+                "Our findings, as shown in Table 2 , reveal that D3 maintains a high level of robustness and effectiveness even when confronted with substantial data poisoning (up to poisoning ratio 50%).",
+                "We examine the influence of the reserved dataset from two angles: the size of the reserved dataset and its source.",
+                "Regarding the size of the reserved dataset, we assess the performance of the proposed method under varying reserved dataset size, ranging from to of the training dataset.",
+                "The results are presented in Table 3 , from which we can find that D3 remains effective in defending against backdoor attacks even with a small reserved dataset size.",
+                "However, the ACC declines as the size of the reserved dataset diminishes, a challenge we previously discussed in Section 3.3 .",
+                "To facilitate the practical application of D3, one potential approach is to leverage advanced generative models for sample collection.",
+                "To test our method in such a scenario, we conducted experiments using 2,500 samples drawn from the CIFAR-5m dataset [26 ], which consists of synthetic CIFAR-10-like images created using the Denoising Diffusion Probabilistic Model [11 ].",
+                "The outcomes of these experiments are summarized in Table 4 , indicating that D3 continues to perform effectively when utilizing a generated dataset.",
+                "Compared to vanilla fine-tuning, D3 incorporates the computation of the weight distance, which incurs only a minimal increase in computational cost.",
+                "To underscore the efficiency of D3, we have benchmarked its execution time against other baselines.",
+                "The experiments are performed with CIFAR-10, utilizing PreAct-ResNet18.",
+                "All tests were executed on a server with an RTX 3090 GPU and an AMD EPYC 7543 32-Core Processor, ensuring a consistent number of training epochs across all methods for a fair evaluation.",
+                "As illustrated in Figure 3 , D3 exhibits faster execution times compared to most other defense strategies."
+            ]
+        },
+        "3": {
+            "4.2": [
+                "To validate the effectiveness of D3, we first present the experimental results on the CIFAR-10 dataset.",
+                "Due to space constraints, additional results for other datasets and model architectures are provided in Appendix 8.",
+                "The results clearly demonstrate that D3 effectively mitigates backdoor attacks across various scenarios.",
+                "Specifically, D3 achieves a notably lower average ASR compared to other methods, indicating its robustness against backdoor attacks.",
+                "On the CIFAR-10 dataset, D3 attains the second-lowest ASR in six out of seven different types of attacks, with an ASR lower than 1% for the remaining attack.",
+                "This consistent performance highlights D3’s ability to defend against a wide range of backdoor threats.",
+                "Similar exceptional performance is observed on the Tiny ImageNet and GTSRB datasets (see Appendix 8), further emphasizing its effectiveness in reducing the impact of backdoor attacks.",
+                "While mitigating backdoor attacks is essential, maintaining high clean accuracy is equally important.",
+                "Therefore, we also evaluated D3’s performance in terms of ACC and DER.",
+                "It is worth noting that D3 involves pushing the model away from its initial weights to reduce susceptibility to backdoor attacks.",
+                "This strategy, however, can have a slight negative impact on clean accuracy.",
+                "Despite this, D3 still manages to achieve a slightly lower clean accuracy compared to the best-performing baseline.",
+                "Notably, D3 achieves the best DER in most cases, which measures the balance between ACC and ASR.",
+                "This indicates that D3 not only effectively reduces the risk of backdoor attacks but also maintains a balanced performance in terms of overall model accuracy.",
+                "To thoroughly investigate the impact of the poisoning ratio on the effectiveness of the D3, we conduct a series of experiments where the poisoning ratio varies from 1% to 50%.",
+                "This range is chosen to cover a spectrum from minimal to significant poisoning scenarios, allowing us to understand how D3 performs under different levels of adversarial attack intensity.",
+                "Our findings, as shown in Table 2 , reveal that D3 maintains a high level of robustness and effectiveness even when confronted with substantial data poisoning (up to poisoning ratio 50%).",
+                "We examine the influence of the reserved dataset from two angles: the size of the reserved dataset and its source.",
+                "Regarding the size of the reserved dataset, we assess the performance of the proposed method under varying reserved dataset size, ranging from to of the training dataset.",
+                "The results are presented in Table 3 , from which we can find that D3 remains effective in defending against backdoor attacks even with a small reserved dataset size.",
+                "However, the ACC declines as the size of the reserved dataset diminishes, a challenge we previously discussed in Section 3.3 .",
+                "To facilitate the practical application of D3, one potential approach is to leverage advanced generative models for sample collection.",
+                "To test our method in such a scenario, we conducted experiments using 2,500 samples drawn from the CIFAR-5m dataset [26 ], which consists of synthetic CIFAR-10-like images created using the Denoising Diffusion Probabilistic Model [11 ].",
+                "The outcomes of these experiments are summarized in Table 4 , indicating that D3 continues to perform effectively when utilizing a generated dataset.",
+                "Compared to vanilla fine-tuning, D3 incorporates the computation of the weight distance, which incurs only a minimal increase in computational cost.",
+                "To underscore the efficiency of D3, we have benchmarked its execution time against other baselines.",
+                "The experiments are performed with CIFAR-10, utilizing PreAct-ResNet18.",
+                "All tests were executed on a server with an RTX 3090 GPU and an AMD EPYC 7543 32-Core Processor, ensuring a consistent number of training epochs across all methods for a fair evaluation.",
+                "As illustrated in Figure 3 , D3 exhibits faster execution times compared to most other defense strategies."
+            ]
+        },
+        "4": {
+            "4.2": [
+                "To validate the effectiveness of D3, we first present the experimental results on the CIFAR-10 dataset.",
+                "Due to space constraints, additional results for other datasets and model architectures are provided in Appendix 8.",
+                "The results clearly demonstrate that D3 effectively mitigates backdoor attacks across various scenarios.",
+                "Specifically, D3 achieves a notably lower average ASR compared to other methods, indicating its robustness against backdoor attacks.",
+                "On the CIFAR-10 dataset, D3 attains the second-lowest ASR in six out of seven different types of attacks, with an ASR lower than 1% for the remaining attack.",
+                "This consistent performance highlights D3’s ability to defend against a wide range of backdoor threats.",
+                "Similar exceptional performance is observed on the Tiny ImageNet and GTSRB datasets (see Appendix 8), further emphasizing its effectiveness in reducing the impact of backdoor attacks.",
+                "While mitigating backdoor attacks is essential, maintaining high clean accuracy is equally important.",
+                "Therefore, we also evaluated D3’s performance in terms of ACC and DER.",
+                "It is worth noting that D3 involves pushing the model away from its initial weights to reduce susceptibility to backdoor attacks.",
+                "This strategy, however, can have a slight negative impact on clean accuracy.",
+                "Despite this, D3 still manages to achieve a slightly lower clean accuracy compared to the best-performing baseline.",
+                "Notably, D3 achieves the best DER in most cases, which measures the balance between ACC and ASR.",
+                "This indicates that D3 not only effectively reduces the risk of backdoor attacks but also maintains a balanced performance in terms of overall model accuracy.",
+                "To thoroughly investigate the impact of the poisoning ratio on the effectiveness of the D3, we conduct a series of experiments where the poisoning ratio varies from 1% to 50%.",
+                "This range is chosen to cover a spectrum from minimal to significant poisoning scenarios, allowing us to understand how D3 performs under different levels of adversarial attack intensity.",
+                "Our findings, as shown in Table 2 , reveal that D3 maintains a high level of robustness and effectiveness even when confronted with substantial data poisoning (up to poisoning ratio 50%).",
+                "We examine the influence of the reserved dataset from two angles: the size of the reserved dataset and its source.",
+                "Regarding the size of the reserved dataset, we assess the performance of the proposed method under varying reserved dataset size, ranging from to of the training dataset.",
+                "The results are presented in Table 3 , from which we can find that D3 remains effective in defending against backdoor attacks even with a small reserved dataset size.",
+                "However, the ACC declines as the size of the reserved dataset diminishes, a challenge we previously discussed in Section 3.3 .",
+                "To facilitate the practical application of D3, one potential approach is to leverage advanced generative models for sample collection.",
+                "To test our method in such a scenario, we conducted experiments using 2,500 samples drawn from the CIFAR-5m dataset [26 ], which consists of synthetic CIFAR-10-like images created using the Denoising Diffusion Probabilistic Model [11 ].",
+                "The outcomes of these experiments are summarized in Table 4 , indicating that D3 continues to perform effectively when utilizing a generated dataset.",
+                "Compared to vanilla fine-tuning, D3 incorporates the computation of the weight distance, which incurs only a minimal increase in computational cost.",
+                "To underscore the efficiency of D3, we have benchmarked its execution time against other baselines.",
+                "The experiments are performed with CIFAR-10, utilizing PreAct-ResNet18.",
+                "All tests were executed on a server with an RTX 3090 GPU and an AMD EPYC 7543 32-Core Processor, ensuring a consistent number of training epochs across all methods for a fair evaluation.",
+                "As illustrated in Figure 3 , D3 exhibits faster execution times compared to most other defense strategies."
+            ]
+        },
+        "5": {
+            "4.4": [
+                "In our earlier experiments, we assume that attackers are unaware of the defense method.",
+                "However, when attackers are aware of the deployment of D3, they could devise adaptive strategies to bypass D3.",
+                "Given that D3 reduces the impact of backdoors by shifting the model’s weights away from their original values, an intuitive counter-strategy for attackers would be to reinforce the backdoor by refining the backdoored weights towards a flat minimum, thereby making it more challenging for D3 to eliminating the backdoor [13 ].",
+                "To implement this adaptive attack, we adopt Sharpness-aware Minimization (SAM) techniques [34 , 16 ], searching for a flat minimum for the backdoored model as suggested in the work of Huynh et al.",
+                "[13 ].",
+                "To assess the resilience of our method against adaptive attacks, we performed evaluations using backdoor attacks with a range of perturbation budgets for SAM, varying from to .",
+                "These budgets represent different levels of flatness in the loss landscape that attackers could potentially exploit.",
+                "As shown in Table 5 , both FT and FT-SAM struggle to escape the backdoor region as the flatness increases, ultimately converging on weights with high ASR.",
+                "Conversely, D3 effectively counters backdoor attacks at all tested levels of flatness by actively steering the model away from backdoored weights.",
+                "These findings underscore D3’s robustness in mitigating backdoor threats."
+            ]
+        },
+        "6": {
+            "4.5": [
+                "Recall that represents the constraint on the loss for clean samples.",
+                "A lower value of indicates a stricter requirement for clean sample accuracy.",
+                "Specifically, if the cross-entropy loss is used, a loss lower than implies a prediction confidence higher than .",
+                "To understand the effect of , we evaluate D3 with values ranging from 0 to 0.5.",
+                "The results are summarized in Table 6 .",
+                "From the table, we observe that a lower leads to a higher ACC but also a higher ASR.",
+                "Notably, even when is set to 0, D3 still achieves acceptable defense performance.",
+                "As is the multiplier for the penalty term, higher indicates a stronger emphasis on maintaining high clean sample accuracy.",
+                "To explore the effect of , we evaluated D3 with values ranging from 1 to 40.",
+                "The results are presented in Table 7 , which show that a higher results in a higher ACC but also a higher ASR.",
+                "In summary, both and have significant impacts on the performance of D3.",
+                "Lowering and increasing both enhance the ACC, but they also increase the ASR, showing a trade-off between defense effectiveness and model accuracy.",
+                "Note: Due to space constraints, further ablation studies on other components of D3 are deferred to Appendix 7."
+            ]
+        },
+        "7": {
+            "4.5": [
+                "Recall that represents the constraint on the loss for clean samples.",
+                "A lower value of indicates a stricter requirement for clean sample accuracy.",
+                "Specifically, if the cross-entropy loss is used, a loss lower than implies a prediction confidence higher than .",
+                "To understand the effect of , we evaluate D3 with values ranging from 0 to 0.5.",
+                "The results are summarized in Table 6 .",
+                "From the table, we observe that a lower leads to a higher ACC but also a higher ASR.",
+                "Notably, even when is set to 0, D3 still achieves acceptable defense performance.",
+                "As is the multiplier for the penalty term, higher indicates a stronger emphasis on maintaining high clean sample accuracy.",
+                "To explore the effect of , we evaluated D3 with values ranging from 1 to 40.",
+                "The results are presented in Table 7 , which show that a higher results in a higher ACC but also a higher ASR.",
+                "In summary, both and have significant impacts on the performance of D3.",
+                "Lowering and increasing both enhance the ACC, but they also increase the ASR, showing a trade-off between defense effectiveness and model accuracy.",
+                "Note: Due to space constraints, further ablation studies on other components of D3 are deferred to Appendix 7."
+            ]
+        }
+    },
+    "image_result": {
+        "2": {
+            "3.2": {
+                "related_sentences_ids": [
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    25
+                ]
+            }
+        },
+        "3": {
+            "4.2": {
+                "related_sentences_ids": [
+                    24,
+                    25,
+                    26
+                ]
+            }
+        },
+        "4": {
+            "4.3": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    15,
+                    16,
+                    17
+                ]
+            }
+        },
+        "3": {
+            "4.2": {
+                "related_sentences_ids": [
+                    18,
+                    19,
+                    20,
+                    21
+                ]
+            }
+        },
+        "4": {
+            "4.2": {
+                "related_sentences_ids": [
+                    22,
+                    23
+                ]
+            }
+        },
+        "5": {
+            "4.4": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "6": {
+            "4.5": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "7": {
+            "4.5": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        }
+    }
+}

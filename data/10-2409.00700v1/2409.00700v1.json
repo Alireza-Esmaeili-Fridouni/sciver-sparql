@@ -1,0 +1,802 @@
+{
+    "title": "Seeing Your Speech Style: A Novel Zero-Shot Identity-Disentanglement Face-based Voice Conversion",
+    "abstract": "Face-based Voice Conversion (FVC) is a novel task that leverages facial images to generate the target speaker’s voice style. Previous work has two shortcomings: (1) suffering from obtaining facial embeddings that are well-aligned with the speaker’s voice identity information, and (2) inadequacy in decoupling content and speaker identity information from the audio input. To address these issues, we present a novel FVC method, Identity-Disentanglement Face-based Voice Conversion (ID-FaceVC), which overcomes the above two limitations. More precisely, we propose an Identity-Aware Query-based Contrastive Learning (IAQ-CL) module to extract speaker-specific facial features, and a Mutual Information-based Dual Decoupling (MIDD) module to purify content features from audio, ensuring clear and high-quality voice conversion. Besides, unlike prior works, our method can accept either audio or text inputs, offering controllable speech generation with adjustable emotional tone and speed. Extensive experiments demonstrate that ID-FaceVC achieves state-of-the-art performance across various metrics, with qualitative and user study results confirming its effectiveness in naturalness, similarity, and diversity. Project website with audio samples and code can be found at https://id-facevc.github.io.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Voice Conversion (VC) (Choi, Lee, and Lee 2024  ###reference_b4###; Yao et al. 2024  ###reference_b32###) aims to change the speaker identity in speech from a source speaker to that of a target speaker, while preserving the linguistic content. However, audio from the target speaker is not always available in some scenarios (e.g., digital humans, historical figures). Instead, some studies have explored an alternative approach by generating the identity information of unseen speakers’ voices from their facial images (Mavica and Barenholtz 2013  ###reference_b13###; Smith et al. 2016  ###reference_b24###), known as Zero-Shot Face-based Voice Conversion (ZS-FVC). Recently, this has become a promising research topic with potential applications in various scenarios, such as generating voices that match character appearances in automated film dubbing (Cong et al. 2024  ###reference_b5###) and personalized virtual assistants (Park et al. 2024  ###reference_b16###).\n###figure_1### In the literature, great progress in this domain has been achieved by prior work (Goto et al. 2020  ###reference_b7###; Lu et al. 2021  ###reference_b12###; Sheng et al. 2023  ###reference_b23###; Weng, Shuai, and Cheng 2023  ###reference_b29###). The fundamental challenge is to accurately map identity information between faces and voices. Specifically, this involves (1) acquisition of facial embeddings that are well-aligned with the speaker’s voice identity, and (2) decoupling of content and speaker identity information from the audio input.\nFor the first challenge, the current state-of-the-art (SOTA) work FVMVC (Sheng et al. 2023  ###reference_b23###) used FaceNet (Schroff, Kalenichenko, and Philbin 2015  ###reference_b22###) to extract general facial features and mapped them through a memory net. Another SOTA work, SP-FaceVC (Weng, Shuai, and Cheng 2023  ###reference_b29###) averaged all frames to achieve consistent facial embeddings. However, these methods focus on general facial features rather than speaker-specific features, which include substantial non-specific, identity-irrelevant information (e.g., facial expressions, head angles, background). As a result, the models become highly dependent on the training data and lack the ability to locate unique voice characteristics among different speakers, leading to the production of general voices. For the second challenge, FVMVC attempted feature decoupling through a mixed supervision strategy, relying heavily on the quality and scope of the supervision voices. However, in practical scenarios, it is often difficult to acquire adequate and balanced supervision, leading to suboptimal decoupling performance. SP-FaceVC used a low-pass filtering strategy in data pre-processing to eliminate high-frequency elements from audio signals, aiming to reduce style features linked to the speaker identity. Despite its simplicity, this hard filtering approach risks indiscriminately filtering out some key voice details, thereby affecting the naturalness and expressiveness of the synthesized voice and potentially introducing noise and other artifacts.\nTo address the above two challenges, we introduce a novel zero-shot Identity-Disentanglement Face-based Voice Conversion (ID-FaceVC) method. For the first challenge, instead of adopting static encoding methods that generalize facial features, we design an Identity-Aware Query-based Contrastive Learning (IAQ-CL) module to precisely extract the most identity-relevant facial features. Specifically, we propose a Self-Adaptive Face-Prompted QFormer (SAFPQ), which employs a set of learnable self-adaptive face prompts to query identity-relevant facial features from a frozen Contrastive Language-Image Pretraining (CLIP) visual encoder (Radford et al. 2021  ###reference_b19###).\nIndeed, the SAFPQ functions as an information bottleneck, efficiently filters and maps facial features to produce speech-relevant facial features, which are then subjected to contrastive learning with identity features extracted from audio.\nFor the second challenge, rather than using implicit supervision or hard filters, we design a novel Mutual Information-based Dual Decoupling (MIDD) module to purify the extracted content features. This module decomposes speech into subspaces representing different attributes and minimizes the overlapping information between speaker identity and content features through Mutual Information (MI) constraints. Additionally, inspired by (Peng et al. 2023  ###reference_b17###; Park et al. 2024  ###reference_b16###), we implement the fine-grained speaker identity supervision to fully leverage speaker identity information, compelling the model to learn the subtle distinctions between different speakers and preventing model collapse.\nIn addition, previous approaches that employed the target speaker’s voice as input (Lu et al. 2021  ###reference_b12###; Sheng et al. 2023  ###reference_b23###; Weng, Shuai, and Cheng 2023  ###reference_b29###), as depicted in Table 1  ###reference_###, suffer from limitations in practical applications due to the occasional unavailability of the reference audio. Some existing works have utilized text as the input for speech generation (Goto et al. 2020  ###reference_b7###; Lee, Chung, and Chung 2023  ###reference_b10###), but their outputs lack the flexibility to manipulate speech style and often produce speech in a “machine” manner. In this work, we first incorporate text as an alternative modality during the inference stage and introduce a style-controllable strategy that allows for control over the emotion and speed of the generated speech, thereby enabling the generation of natural, rhythmical, and controllable speech from text.\nIn summary, the main contributions of this work are as follows.\nA novel paradigm named ID-FaceVC is proposed for zero-shot face-based voice conversion that can accept either audio or text as input, allowing control over the emotional tone and speed of the generated speech. To the best of our knowledge, this is the first attempt to explore dual-input controllable face-based voice conversion.\nWe design an IAQ-CL module, containing a new Self-Adaptive Face-Prompted QFormer to query facial features most relevant to speaker identity and forces the model to learn the subtle differences between speakers.\nWe propose an effective mutual information-based MIDD module to completely decouple content and speaker identity from audio features.\nExtensive experimental results demonstrate that our method achieves SOTA performance across multiple metrics. Qualitative and user study results further validate the effectiveness of the proposed model in terms of naturalness, similarity, and diversity.\n###figure_2###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Evidence of Face-Voice Correlation",
+            "text": "Facial and vocal characteristics are closely linked to individual identity. Studies have demonstrated a natural synergy between these features, collectively providing concordant source identity information (Smith et al. 2016  ###reference_b24###). Features of a voice can be inferred from facial structures (Krauss, Freyberg, and Morsella 2002  ###reference_b9###; Mavica and Barenholtz 2013  ###reference_b13###). For example, vocal pitch and intonation may be associated with facial features like jaw width and eyebrow density, which together create a distinct identity signature. Recently, several studies have exploited the strong similarity between voice and face for novel applications, such as reconstructing a speaker’s face from their voice (Wang et al. 2023  ###reference_b26###; Oh et al. 2019  ###reference_b14###; Wen, Raj, and Singh 2019  ###reference_b28###; Duarte et al. 2019  ###reference_b6###). Our research explores the inverse of this process, generating diverse vocal styles from various facial images."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Face-based Voice Conversion",
+            "text": "Prior research has validated the potential for synthesizing speech from facial features. Face2Speech (Goto et al. 2020  ###reference_b7###) pioneered this field with a three-stage training strategy and a supervised generalized end-to-end loss to generate speech that reflects speaker facial characteristics. Building on this foundation, subsequent works proposed more adaptable loss functions (Wang et al. 2022  ###reference_b27###) and more sophisticated network designs (Lee, Chung, and Chung 2023  ###reference_b10###) to enhance the quality of the synthesized speech. These methodologies typically employ text as the input to avoid entanglement issues. FaceVC (Lu et al. 2021  ###reference_b12###) developed a three-stage model that leverages a bottleneck adjustment strategy and a straightforward MSE loss to extract necessary content embeddings from audio. However, this model struggles to capture the complex mappings between speech and facial domains, often defaulting to predicting an “average voice” across variations, making it unsuitable for zero-shot applications. The most advanced approaches in this field, FVMVC (Sheng et al. 2023  ###reference_b23###) and SP-FaceVC (Weng, Shuai, and Cheng 2023  ###reference_b29###), improved upon FaceVC through memory-based feature mapping and rigorous data preprocessing.\nNevertheless, these methods still have considerable potential for improvement in achieving well-aligned facial embeddings with speech and effectively decoupling content from speaker identity in audio features."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Our Method",
+            "text": "Our proposed ID-FaceVC employs an end-to-end training approach. It comprises three main components: ID-Aware Query-based Contrastive Learning module, Mutual Information-based Dual Decoupling module, and Alternative Text-Input with Style Control module."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "ID-Aware Query-based Contrastive Learning",
+            "text": "We design the IAQ-CL module to extract facial features that are well-aligned with the speaker’s voice identity. This module includes Self-Adaptive Face-Prompted QFormer and face-related speaker identity supervision."
+        },
+        {
+            "section_id": "3.1.1",
+            "parent_section_id": "3.1",
+            "section_name": "Self-Adaptive Face-Prompted QFormer.",
+            "text": "Considering the inherent limitation of CNN-based architectures in handling the diversity of facial features, we instead employ a frozen CLIP visual encoder (Radford et al. 2021  ###reference_b19###) to extract features from facial images. For the frame-wise visual embeddings extracted by the CLIP visual encoder, we compute the arithmetic mean to obtain average frame-level facial features, rather than randomly selecting a single frame as the facial embedding, to reduce potential sampling bias.\nDue to the high-dimensional and redundant nature of CLIP visual features, facial embeddings contain abundant information, including facial expressions, head poses, and backgrounds, with only a small portion related to the speaker’s style. Therefore, we propose the SAFPQ to filter the most speech-relevant features, as illustrated in Figure 2  ###reference_###. Unlike the vanilla Query Transformer (QFormer) (Li et al. 2023  ###reference_b11###), our model better integrates identity information from both face and voice domains, resulting in a more cohesive representation. The SAFPQ functions as an information bottleneck, filtering out redundant facial features while emphasizing those crucial for speech. In the inference stage, the self-adaptive face prompts retrieves identity-relevant facial features from input facial embeddings, facilitating the prediction of the speaker’s style from unseen facial images.\nTo be specific, we initialize a set of learnable self-adaptive face prompts. The most informative prompts are highlighted through a self-attention mechanism that integrates the information from a global perspective. Subsequently, the face prompts interact with facial embeddings via cross-attention to retrieve features relevant to the identity information. Finally, a fully connected layer fuses these retrieved features. The process are defined as follows:\nwhere , ,  are the learnable weights for the self-attention, and , ,  are the learnable weights for the cross-attention.  is the self-adaptive face prompts,  is the dimension of the key,  is the facial embedding extracted by the CLIP, and  represents the final queried facial features.\nRecall that our objective is to extract features highly relevant to the speaker’s identity, ensuring that the retrieved facial embeddings closely match the style features in speech. We employ contrastive learning to measure the distance between these two features, thereby optimizing the self-adaptive face prompts. This encourages the speech style and facial embeddings from the same speaker to be as similar as possible, while those from different speakers are distinctly separated. The formulation for this process is as follows:\nwhere  is the number of samples in a batch,  is a temperature hyperparameter,  is a fixed index for facial embeddings,  and  are indices for speech embeddings, and  is an indicator function. If samples  and  belong to the same speaker, then ; otherwise, .\n###figure_3###"
+        },
+        {
+            "section_id": "3.1.2",
+            "parent_section_id": "3.1",
+            "section_name": "Face-related Speaker-identity Supervision.",
+            "text": "To distinguish key facial features between different speakers, inspired by (Peng et al. 2023  ###reference_b17###), we design a fine-grained speaker identity supervision mechanism to enhance our model’s capability. This supervision ensures that facial features should maintain consistency for the same speaker while exhibiting distinctiveness between different speakers. The formulation can be expressed as:\nwhere  represents the number of distinct speakers and  denotes the one-hot encoded target label for the -th sample (where  if the sample belongs to the -th speaker, otherwise ).  is the softmax probabilities that the -th sample’s  belong to the -th speaker.\nDuring the inference, ID-FaceVC is able to generate consistent style speech for different facial images of the same speaker and diverse style speech for different speakers."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Mutual Information-based Dual Decoupling",
+            "text": "We propose the MIDD module to achieve precise representation of different disentangled latent spaces and purification of speech content information. It includes Disentangled Latent Space and Mutual Information-based Decoupling."
+        },
+        {
+            "section_id": "3.2.1",
+            "parent_section_id": "3.2",
+            "section_name": "Disentangled Latent Space.",
+            "text": "The core of achieving robust content representation is the removal of non-content-related features. A natural idea is to decompose speech into distinct subspaces that represent various attributes. Thus, we use two different encoders to separately extract a compact speaker style code  and a continuous content code  from the mel spectrogram. Specifically, to fully leverage the powerful representational capabilities of large models, we employ the Contrastive Language-Audio Pretraining (CLAP) (Wu et al. 2023  ###reference_b30###) audio encoder as our speaker encoder. As depicted in Figure 2  ###reference_###, the features obtained from the CLAP are processed through SAFPQ, following the same procedure as facial embedding handling but without the cross-attention module. For the content encoder, we adopt vector quantization (Bitton, Esling, and Harada 2020  ###reference_b2###) and contrastive predictive coding (Oord, Li, and Vinyals 2018  ###reference_b15###) techniques, commonly used in voice conversion tasks, to extract the content embeddings ."
+        },
+        {
+            "section_id": "3.2.2",
+            "parent_section_id": "3.2",
+            "section_name": "Mutual Information-based Decoupling.",
+            "text": "Given the diversity of speech styles, merely constructing two separate latent spaces may not ensure sufficient feature decoupling. Previous decoupling methods, such as inter-speaker supervision (Schroff, Kalenichenko, and Philbin 2015  ###reference_b22###), still result in certain overlaps among features. To address this issue, we utilize MI, which can measure the overall dependency between variables and capture both linear and non-linear relationships (Veyrat-Charvillon and Standaert 2009  ###reference_b25###), as a metric to evaluate the correlation between speaker embeddings and content embeddings extracted from speech. However, due to the high dimensionality and unknown distributions of the variables, directly calculating probability distributions in MI is impractical. To solve this, we employ a variational upper bound technique (Cheng et al. 2020  ###reference_b3###), to establish parameterized conditional distributions, which aids in controlling the minimization process by estimating the upper bound of MI:\nwhere  denotes the speaker style embeddings for the -th sample,  and  represent the content embeddings for the -th and -th samples, respectively.\nBy minimizing the overlap information between the extracted style features and content features, we successfully establish a speaker style space related to identity and a content space associated with semantics.\nIn addition, similar to Eq. (5  ###reference_###), we apply speech-related speaker-identity supervision  to the style features extracted from speech. In this context,  in represents the softmax probability that the speaker feature  of the -th sample belongs to the -th speaker, while other variables remain consistent with Eq. (5  ###reference_###). The joint speaker-identity supervision for both facial and speech features enforces the model to recognize the consistency within the same speaker’s identity and the diversity across different speakers’ identities. These two loss functions prevent the generation of overly similar outputs, thereby protecting against mode collapse.\n###figure_4###"
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Alternative Text-Input with Style Control",
+            "text": "In addition to audio inputs, text serves as a more flexible modality in practical applications because it does not require prior recording of a source speaker’s speech. In this work, as illustrated in Figure 3  ###reference_###, we introduce text as an alternative option to specify the content of generated audio, which broadens the applicability and accessibility of our framework.\nThe transition from text to audio often results in monotonous narrations due to the absence of references for emotion, accent, and rhythm. To address this issue, inspired by the OpenVoice (Qin et al. 2023  ###reference_b18###), we develop a style control strategy that uses the base speaker TTS as a bridge to generate an intermediate single-speaker audio. This audio can be flexibly manipulated in terms of speed and emotion through style control parameters. The choice of base speaker TTS is flexible, allowing for either a single-speaker or multi-speaker TTS, as the timbre produced by the TTS is not our focus. In this task, we select the VITS (Kim, Kong, and Son 2021  ###reference_b8###) model as the base speaker TTS, which accepts both text and style control inputs. The audio generated through this process then serves as the source speaker audio input into our network, where a content encoder extracts the speech content, and a pitch encoder captures the pitch information. Together with the speaker style information inferred from unseen speaker facial images, we generate the final audio output.\nIn the inference, when using text as input, the flexible control of speech and the injection of timbre inference are separated, allowing for a straightforward and training-free implementation of face-based controllable voice conversion."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "Training Loss",
+            "text": "We utilize L2 loss to evaluate the quality of the reconstructed mel spectrograms. The formula for this is as follows:\nwhere  and  represent the Mel spectrogram input to the network and the Mel spectrogram reconstructed by the model, respectively. Additionally, we follow the training setup described in FVMVC (Sheng et al. 2023  ###reference_b23###), incorporating both inter-speaker supervision loss and face-voice mapping loss, collectively referred to as .\nThe total training loss is defined as follows:\nwhere  is the weight of  (in Eq. (4  ###reference_###)),  is the weight of  (in Eq. (6  ###reference_###)),  is the weight of  (in Eq. (5  ###reference_###)),  is the weight of , and  is the weight of ."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiment and Result",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experimental Setup",
+            "text": ""
+        },
+        {
+            "section_id": "4.1.1",
+            "parent_section_id": "4.1",
+            "section_name": "Datasets.",
+            "text": "To the best of our knowledge, current ZS-FVC methods utilized the LRS3 (Afouras, Chung, and Zisserman 2018  ###reference_b1###) dataset, which comprises over 400 hours of TED talks collected from YouTube, for training. For a fair comparison, we follow the same dataset setup. More precisely, we selected the paired data from the top 200 speakers by video count, resulting in 11,430 videos for training and 5,173 videos for validation. For testing, we randomly selected 16 previously unseen speakers, including 8 target speakers (4 male, 4 female) and 8 source speakers (4 male, 4 female)."
+        },
+        {
+            "section_id": "4.1.2",
+            "parent_section_id": "4.1",
+            "section_name": "Implementation Details.",
+            "text": "We employ the MTCNN (Zhang et al. 2016  ###reference_b33###) to detect and align faces in each video frame. Facial features are extracted using the ViT-B/32 from CLIP, with outputs from the penultimate layer utilized to enhance generalization over the final layer. Audio is extracted from video clips via FFmpeg (Yamamoto, Song, and Kim 2020  ###reference_b31###), and the HTSAT-base from CLAP serves as the speaker feature extractor. Training is conducted on a single Nvidia-A800 GPU with a batch size of 256 for 2000 epochs. F-V mapping is a memory-based feature mapping module, following the setup of FVMVC (Sheng et al. 2023  ###reference_b23###). For the vocoder, we utilize a pretrained ParallelWaveGAN (Yamamoto, Song, and Kim 2020  ###reference_b31###). Loss weights specified in Eq. (8  ###reference_###) are set at , , , , and .\n###figure_5### ###figure_6###"
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Evaluation Metrics",
+            "text": ""
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "Subjective Metrics.",
+            "text": "We evaluate the Mean Opinion Score (MOS) for speech naturalness (nMOS) and speaker similarity (sMOS) with ratings from 8 listeners. Ratings are assigned using a five-point scale: 1=Bad, 2=Poor, 3=Fair, 4=Good, 5=Excellent. Additionally, we conduct two preference tests to assess the alignment between generated speech and facial images: (1) selecting the generated speech that best matches a given face, and (2) selecting the facial image that best matches the style of a given generated speech."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "Objective Metrics.",
+            "text": "We utilize the UTMOS (Saeki et al. 2022  ###reference_b21###) to evaluate the overall quality of the generated speech, serving as an objective alternative to the nMOS. The robustness and content consistency of the generated speech are quantified using the word error rate (WER) and character error rate (CER), which are calculated using the Whisper (Radford et al. 2023  ###reference_b20###). Additionally, speaker embeddings extracted via Resemblyzer are used to compute the speaker encoder cosine similarity (SECS) between the generated speech and the true style speech of the same speaker. Due to the absence of the paired speech data, SECS does not ensure content consistency in a pair, but the relative SECS scores across models indicate the ability to accurately map facial images to speaker styles. Moreover, we have developed metrics for speaker embedding consistency (SEC), which measure the uniformity of speech outputs from different facial angles of the same speaker, and speaker embedding diversity (SED), which assess the variability among speech outputs from different speakers."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Quantitative Result and Analysis",
+            "text": ""
+        },
+        {
+            "section_id": "4.3.1",
+            "parent_section_id": "4.3",
+            "section_name": "Comparison with SOTA Methods.",
+            "text": "We evaluate our method against four recent face-to-speech generation methods, as outlined in Table 2  ###reference_###. Among these, FaceVC (Lu et al. 2021  ###reference_b12###), SP-FaceVC (Weng, Shuai, and Cheng 2023  ###reference_b29###), and FVMVC (Sheng et al. 2023  ###reference_b23###) control speech content using audio from the source speaker, while FaceTTS (Lee, Chung, and Chung 2023  ###reference_b10###) uses text as input. Our approach exhibits a notable improvement on the UTMOS metric, indicating enhanced audio quality. Notably, our method achieves lower WER and CER, benefiting from the efficient content refinement implemented by MIDD. Although our method slightly trails SP-FaceVC in terms of the SECS metric, it surpasses all other methods evaluated. It is important to highlight that SP-FaceVC scores 0.912 on the SED metric, indicating a high level of timbral convergence among different speakers, which suggests a tendency toward generating an “average” timbre. In contrast, our method demonstrates superior performance on the SED metric, effectively capturing the most task-relevant facial features. Additionally, our results on the SEC metric highlight the robustness of our method to variations in facial embeddings."
+        },
+        {
+            "section_id": "4.3.2",
+            "parent_section_id": "4.3",
+            "section_name": "Ablation Studies.",
+            "text": "We investigate the impact of different model components on ID-FaceVC by conducting the following ablation studies: (1) w/o IAQ-CL: Randomly selects a facial frame from a video and uses FaceNet to generate a 512-dimensional vector, which is then fused through self-attention mechanisms and linear layers. (2) w/o MIDD: Directly extracts speaker embeddings by the Resemblyzer and maps these features to face embeddings using self-attention mechanisms and linear layers. (3) w/o  and (4) w/o : Omits the corresponding loss function. Experimental results are shown in Table 3  ###reference_###.\nIn contrast to using static encoders for direct facial feature extraction, the IAQ-CL module significantly improves voice generation quality and face-to-voice mapping by effectively capturing facial features relevant to speaking styles. The MIDD module efficiently purifies the extracted content information, enhancing the clarity of the generated speech. Although there is a slight reduction in the SECS, this likely results from a trade-off with some intonation-related style features while preserving semantic content. This focus on content plays a crucial role in the clear expression of voice content. Additionally, supervision based on both facial and voice characteristics of speakers further strengthens the model’s ability to distinguish critical features, thus improving generalization across different speakers."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Qualitative Result and Analysis",
+            "text": ""
+        },
+        {
+            "section_id": "4.4.1",
+            "parent_section_id": "4.4",
+            "section_name": "Visualization of Controllable Speech.",
+            "text": "For text-based input, we visualize the Mel spectrograms under various emotional states and speaking speeds, as depicted in Figure 4  ###reference_###. In the “whispering” state, the generated audio exhibits a more dispersed energy pattern with an increase in high-frequency components due to the incomplete vibration of vocal cords typical in whispering. In contrast, in the “angry” state, the speaker’s voice shows greater fluctuations and intensity, with a quicker frequency and broader dynamic range. As the speaking speed increases, the spectral energy distribution becomes more compact, reducing the intervals between syllables. Conversely, when the speed decreases, the energy distribution expands, and syllables lengthen. These observations demonstrate that ID-FaceVC performs well in controlling different emotions and speaking speeds.\n###figure_7###"
+        },
+        {
+            "section_id": "4.4.2",
+            "parent_section_id": "4.4",
+            "section_name": "Style Manipulation.",
+            "text": "We interpolate facial embeddings from two different speakers to generate various voice outputs, as shown in Figure 5  ###reference_###. As the facial embeddings transition from female to male, the fundamental frequency of the generated voice gradually decreases, and the harmonic distribution becomes denser. The voices in the intermediate transition phase not only retain high-frequency harmonic features typical of female voices but also incorporate low-frequency characteristics of male voices, illustrating a smooth transition in voice characteristics from female to male. This demonstrates our model’s ability to precisely control voice output based on varying facial features."
+        },
+        {
+            "section_id": "4.4.3",
+            "parent_section_id": "4.4",
+            "section_name": "Distribution of Speaker Embedding.",
+            "text": "For the generated speech, we use the Resemblyzer to extract speaker embeddings and visualize them using t-SNE, as depicted in Figure 6  ###reference_###. Voice samples generated from the same facial image form tight clusters, indicating that our model successfully maps unique vocal styles to different faces. Notably, embeddings for speakers of different genders display distinct distributions, with those of the same gender and similar ages showing closely matched speaker embeddings. This demonstrates our model’s capability to effectively capture the most speech-relevant features from facial images."
+        },
+        {
+            "section_id": "4.4.4",
+            "parent_section_id": "4.4",
+            "section_name": "Visualization of Different Face Angles.",
+            "text": "We randomly selected two speakers and three facial images of each, captured from various angles, to perform ZS-FVC, as shown in Appendix Figure 9. Regardless of the facial expressions and angles, the voices generated by the model remained consistent across different images of the same speaker. This consistency is attributed to the model’s ability to effectively align identity-related features in the faces with style-related features in the voice, demonstrating robustness to camera positions, backgrounds, and other noise.\n###figure_8###"
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "User Study",
+            "text": "We evaluated the naturalness and similarity of generated speech through a user study involving eight experts. Each expert rated 27 sets of audio samples, with each set containing six comparative groups. As depicted in Figure 7  ###reference_###, our method consistently outperforms current SOTA approaches in both naturalness and similarity, while also exhibiting smaller confidence intervals. These findings demonstrate that ID-FaceVC reliably produces high-quality outputs with enhanced stability.\nWe further validate our model’s ability to map facial features to speech characteristics through preference tests. To increase the challenge of the experiment, we conduct gender-matched tests, selecting face and audio samples from individuals of the same gender. As depicted in Figure 8  ###reference_###, in the face-based preference test, 57.14% of evaluators believe that ID-FaceVC produces results that better match the given facial images. In the voice-based preference test, evaluators correctly identify the match 22.9% more often when the speech is generated by ID-FaceVC rather than FVMVC, demonstrating that the speech generated by ID-FaceVC more accurately aligns with the corresponding facial images."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this work, we introduce a novel ID-FaceVC framework, effectively generating speech that aligns with facial identity features. Our framework includes the IAQ-CL and MIDD modules to precisely map facial features to speech. Additionally, we incorporate text as an alternative modality for controlling speech content and employ a style controllable strategy that ensures speech generated from text is natural, rhythmic, and controllable. Both quantitative and qualitative experiments validate the overall effectiveness of our framework and the individual modules. Future work aims to expand beyond audio generation to include expressive facial animations, transitioning from merely “audible” to “both audible and visible.”"
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Appendix",
+            "text": ""
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "Visualization of Different Face Angles.",
+            "text": "As shown in Appendix Figure 9  ###reference_###, the speech styles generated by ID-FaceVC from different facial images of the same target speaker show consistency.\n###figure_9### ###figure_10###"
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx1.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Comparison of input ways and controllability with previous studies.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"Sx1.T1.1\" style=\"width:242.8pt;height:64.6pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-115.4pt,30.7pt) scale(0.512786008850111,0.512786008850111) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"Sx1.T1.1.1\">\n<tr class=\"ltx_tr\" id=\"Sx1.T1.1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"Sx1.T1.1.1.1.1\" style=\"padding-left:10.1pt;padding-right:10.1pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx1.T1.1.1.1.1.1\">Methods</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"Sx1.T1.1.1.1.2\" style=\"padding-left:10.1pt;padding-right:10.1pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx1.T1.1.1.1.2.1\">Input Modalities</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx1.T1.1.1.1.3\" style=\"padding-left:10.1pt;padding-right:10.1pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx1.T1.1.1.1.3.1\">Controllability</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx1.T1.1.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx1.T1.1.1.2.1\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">Face2Speech <cite class=\"ltx_cite ltx_citemacro_citep\">(Goto et al. <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib7\" title=\"\">2020</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"Sx1.T1.1.1.2.2\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">Text</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx1.T1.1.1.2.3\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">✗</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx1.T1.1.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.3.1\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">FaceVC <cite class=\"ltx_cite ltx_citemacro_citep\">(Lu et al. <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib12\" title=\"\">2021</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.3.2\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">Audio</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx1.T1.1.1.3.3\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">✗</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx1.T1.1.1.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.4.1\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">FVMVC <cite class=\"ltx_cite ltx_citemacro_citep\">(Sheng et al. <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib23\" title=\"\">2023</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.4.2\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">Audio</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx1.T1.1.1.4.3\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">✗</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx1.T1.1.1.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.5.1\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">SP-FaceVC <cite class=\"ltx_cite ltx_citemacro_citep\">(Weng, Shuai, and Cheng <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib29\" title=\"\">2023</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.5.2\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">Audio</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx1.T1.1.1.5.3\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">✗</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx1.T1.1.1.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.6.1\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">FaceTTS <cite class=\"ltx_cite ltx_citemacro_citep\">(Lee, Chung, and Chung <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib10\" title=\"\">2023</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"Sx1.T1.1.1.6.2\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">Text</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx1.T1.1.1.6.3\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">✗</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx1.T1.1.1.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"Sx1.T1.1.1.7.1\" style=\"padding-left:10.1pt;padding-right:10.1pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx1.T1.1.1.7.1.1\">Ours (ID-FaceVC)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"Sx1.T1.1.1.7.2\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">Audio / Text</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx1.T1.1.1.7.3\" style=\"padding-left:10.1pt;padding-right:10.1pt;\">✓</td>\n</tr>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1: Comparison of input ways and controllability with previous studies."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx3.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Comparison with SOTA methods. Best performances are highlighted in bold, while second-best are underlined.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"Sx3.T2.6\" style=\"width:505.9pt;height:117.4pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-59.4pt,13.7pt) scale(0.809710461774941,0.809710461774941) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"Sx3.T2.6.6\">\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx3.T2.6.6.7.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"Sx3.T2.6.6.7.1.1\">Input Modalities</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx3.T2.6.6.7.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"Sx3.T2.6.6.7.2.1\">Methods</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"3\" id=\"Sx3.T2.6.6.7.3\">Naturalness</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx3.T2.6.6.7.4\">Similarity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"Sx3.T2.6.6.7.5\">Consistency &amp; Diversity</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.1.1.1.1\">UTMOS \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.2.2.2.2\">WER \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.3.3.3.3\">CER \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.4.4.4.4\">SECS \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.5.5.5.5\">SEC \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.6.6\">SED \n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"Sx3.T2.6.6.8.1.1\">Audio Input</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.2\">FaceVC <cite class=\"ltx_cite ltx_citemacro_citep\">(Lu et al. <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib12\" title=\"\">2021</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.3\">2.155</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T2.6.6.8.4.1\">16.67%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T2.6.6.8.5.1\">10.79%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.6\">0.702</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.7\">0.986</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.8.8\">0.965</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.9\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.9.1\">SP-FaceVC <cite class=\"ltx_cite ltx_citemacro_citep\">(Weng, Shuai, and Cheng <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib29\" title=\"\">2023</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.9.2\">1.831</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.9.3\">29.17%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.9.4\">19.67%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.9.5\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.9.5.1\">0.723</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.9.6\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.9.6.1\">0.988</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.9.7\">0.912</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.10\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.10.1\">FVMVC <cite class=\"ltx_cite ltx_citemacro_citep\">(Sheng et al. <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib23\" title=\"\">2023</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.10.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T2.6.6.10.2.1\">3.023</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.10.3\">21.79%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.10.4\">15.02%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.10.5\">0.678</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.10.6\">0.987</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.10.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T2.6.6.10.7.1\">0.835</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.11\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.11.1\">Ours (ID-FaceVC)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.11.2\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.11.2.1\">3.286</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.11.3\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.11.3.1\">12.11%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.11.4\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.11.4.1\">7.86%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.11.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx3.T2.6.6.11.5.1\">0.713</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.11.6\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.11.6.1\">0.988</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx3.T2.6.6.11.7\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.11.7.1\">0.832</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.12\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"Sx3.T2.6.6.12.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"Sx3.T2.6.6.12.1.1\">Text Input</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.12.2\">FaceTTS <cite class=\"ltx_cite ltx_citemacro_citep\">(Lee, Chung, and Chung <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.00700v1#bib.bib10\" title=\"\">2023</a>)</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.12.3\">2.102</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.12.4\">14.31%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.12.5\">8.70%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.12.6\">0.701</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.12.7\">0.987</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx3.T2.6.6.12.8\">0.912</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx3.T2.6.6.13\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T2.6.6.13.1\">Ours (ID-FaceVC)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T2.6.6.13.2\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.13.2.1\">3.454</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T2.6.6.13.3\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.13.3.1\">5.02%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T2.6.6.13.4\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.13.4.1\">2.69%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T2.6.6.13.5\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.13.5.1\">0.704</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T2.6.6.13.6\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.13.6.1\">0.989</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx3.T2.6.6.13.7\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx3.T2.6.6.13.7.1\">0.844</span></td>\n</tr>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2: Comparison with SOTA methods. Best performances are highlighted in bold, while second-best are underlined."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Sx4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Results of ablation studies on different model components. Best performances are highlighted in bold, while second-best performances are underlined.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"Sx4.T3.6\" style=\"width:247.9pt;height:92.2pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-45.4pt,16.9pt) scale(0.731830248070919,0.731830248070919) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"Sx4.T3.6.6\">\n<tr class=\"ltx_tr\" id=\"Sx4.T3.6.6.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.6.6.6.7\">IAQ-CL</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.6.6.6.8\">MIDD</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.2.2.2.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.3.3.3.3\">UTMOS \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.4.4.4.4\">WER \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.5.5.5.5\">CER \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"Sx4.T3.6.6.6.6\">SECS \n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx4.T3.6.6.7\">\n<td class=\"ltx_td ltx_border_t\" id=\"Sx4.T3.6.6.7.1\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"Sx4.T3.6.6.7.2\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"Sx4.T3.6.6.7.3\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"Sx4.T3.6.6.7.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx4.T3.6.6.7.5\">2.945</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx4.T3.6.6.7.6\">15.29%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx4.T3.6.6.7.7\">10.04%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"Sx4.T3.6.6.7.8\">0.693</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx4.T3.6.6.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.8.1\">✓</td>\n<td class=\"ltx_td\" id=\"Sx4.T3.6.6.8.2\"></td>\n<td class=\"ltx_td\" id=\"Sx4.T3.6.6.8.3\"></td>\n<td class=\"ltx_td\" id=\"Sx4.T3.6.6.8.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.8.5\">3.227</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.8.6\">18.04%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.8.7\">11.57%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.8.8\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx4.T3.6.6.8.8.1\">0.726</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx4.T3.6.6.9\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.9.1\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.9.2\">✓</td>\n<td class=\"ltx_td\" id=\"Sx4.T3.6.6.9.3\"></td>\n<td class=\"ltx_td\" id=\"Sx4.T3.6.6.9.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.9.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx4.T3.6.6.9.5.1\">3.266</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.9.6\">12.70%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.9.7\">8.63%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.9.8\">0.709</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx4.T3.6.6.10\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.10.1\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.10.2\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.10.3\">✓</td>\n<td class=\"ltx_td\" id=\"Sx4.T3.6.6.10.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.10.5\">3.236</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.10.6\">12.25%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.10.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx4.T3.6.6.10.7.1\">7.97%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.10.8\">0.709</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx4.T3.6.6.11\">\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.11.1\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.11.2\">✓</td>\n<td class=\"ltx_td\" id=\"Sx4.T3.6.6.11.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.11.4\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.11.5\">3.221</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.11.6\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx4.T3.6.6.11.6.1\">12.01%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.11.7\">8.01%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"Sx4.T3.6.6.11.8\">0.712</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Sx4.T3.6.6.12\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.1\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.3\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.4\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.5\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx4.T3.6.6.12.5.1\">3.286</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx4.T3.6.6.12.6.1\">12.11%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.7\"><span class=\"ltx_text ltx_font_bold\" id=\"Sx4.T3.6.6.12.7.1\">7.86%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"Sx4.T3.6.6.12.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"Sx4.T3.6.6.12.8.1\">0.713</span></td>\n</tr>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3: Results of ablation studies on different model components. Best performances are highlighted in bold, while second-best performances are underlined."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.00700v1_figure_1.png",
+            "caption": "Figure 1: (a) Traditional voice conversion (VC) paradigm. (b) Our novel ZS-FVC paradigm, which accepts either audio or text as input and allows control over the emotional tone and speed of the generated speech.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/facevc_in.png"
+        },
+        "2": {
+            "figure_path": "2409.00700v1_figure_2.png",
+            "caption": "Figure 2: Overview of the proposed ID-FaceVC. The Adapter is a Feed Forward Network used to adjust vector dimensions. The embeddings Ffsubscript𝐹𝑓F_{f}italic_F start_POSTSUBSCRIPT italic_f end_POSTSUBSCRIPT, Fs⁢p⁢k’superscriptsubscript𝐹𝑠𝑝𝑘’F_{spk}^{’}italic_F start_POSTSUBSCRIPT italic_s italic_p italic_k end_POSTSUBSCRIPT start_POSTSUPERSCRIPT ’ end_POSTSUPERSCRIPT, Fc⁢o⁢n’superscriptsubscript𝐹𝑐𝑜𝑛’F_{con}^{’}italic_F start_POSTSUBSCRIPT italic_c italic_o italic_n end_POSTSUBSCRIPT start_POSTSUPERSCRIPT ’ end_POSTSUPERSCRIPT correspond to the face, speaker, and content features extracted by Efsubscript𝐸𝑓E_{f}italic_E start_POSTSUBSCRIPT italic_f end_POSTSUBSCRIPT, Es⁢p⁢ksubscript𝐸𝑠𝑝𝑘E_{spk}italic_E start_POSTSUBSCRIPT italic_s italic_p italic_k end_POSTSUBSCRIPT, Ec⁢o⁢nsubscript𝐸𝑐𝑜𝑛E_{con}italic_E start_POSTSUBSCRIPT italic_c italic_o italic_n end_POSTSUBSCRIPT, respectively.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/network.png"
+        },
+        "3": {
+            "figure_path": "2409.00700v1_figure_3.png",
+            "caption": "Figure 3: The inference stage of ID-FaceVC. Text is introduced as an alternative modality to produce natural, rhythmic, and controllable speech.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/inference.png"
+        },
+        "4": {
+            "figure_path": "2409.00700v1_figure_4.png",
+            "caption": "Figure 4: Mel-spectrogram visualizations of voices generated from text inputs under different emotions and speeds. The red boxes highlight areas with significant changes\ncompared with the “calm” state.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/melcontrol.png"
+        },
+        "5": {
+            "figure_path": "2409.00700v1_figure_5.png",
+            "caption": "Figure 5: The mel-spectrograms of voices generated by mixed facial embeddings. From left to right, as the weight of male facial embeddings increases, the voice characteristics gradually shift from female to male, and the fundamental frequency decreases.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/mix_faceemb.png"
+        },
+        "6": {
+            "figure_path": "2409.00700v1_figure_6.png",
+            "caption": "Figure 6: The t-SNE visualization of speaker embeddings form generated speech. Each point represents a voice sample, with nearby images showing the faces of the speakers.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/t-SNE_speaker.png"
+        },
+        "7": {
+            "figure_path": "2409.00700v1_figure_7.png",
+            "caption": "Figure 7: User study results for naturalness and similarity metrics. Ours (T) and Ours (A) represent ID-FaceVC with text and audio inputs, respectively.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/MOS.png"
+        },
+        "8": {
+            "figure_path": "2409.00700v1_figure_8.png",
+            "caption": "Figure 8: Results of the preference test. (a) Given a facial image, preference results for choosing the more matching speech between outputs from FVMVC and ID-FaceVC. (b) Accuracy of selecting the more matching facial image given the model-generated speech.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/preference.png"
+        },
+        "9(a)": {
+            "figure_path": "2409.00700v1_figure_9(a).png",
+            "caption": "(a)\nFigure 9: Mel-spectrograms of speech generated from facial images of two target speakers, captured at different angles and against various backgrounds.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/angle_M.png"
+        },
+        "9(b)": {
+            "figure_path": "2409.00700v1_figure_9(b).png",
+            "caption": "(b)\nFigure 9: Mel-spectrograms of speech generated from facial images of two target speakers, captured at different angles and against various backgrounds.",
+            "url": "http://arxiv.org/html/2409.00700v1/extracted/5826023/sup/angle_F.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "LRS3-TED: a large-scale dataset for visual speech recognition.",
+                "author": "Afouras, T.; Chung, J. S.; and Zisserman, A. 2018.",
+                "venue": "arXiv preprint arXiv:1809.00496.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Vector-quantized timbre representation.",
+                "author": "Bitton, A.; Esling, P.; and Harada, T. 2020.",
+                "venue": "arXiv preprint arXiv:2007.06349.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Club: A contrastive log-ratio upper bound of mutual information.",
+                "author": "Cheng, P.; Hao, W.; Dai, S.; Liu, J.; Gan, Z.; and Carin, L. 2020.",
+                "venue": "In International conference on machine learning, 1779–1788.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Dddm-vc: Decoupled denoising diffusion models with disentangled representation and prior mixup for verified robust voice conversion.",
+                "author": "Choi, H.-Y.; Lee, S.-H.; and Lee, S.-W. 2024.",
+                "venue": "In Proceedings of the AAAI Conference on Artificial Intelligence, volume 38, 17862–17870.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "StyleDubber: Towards Multi-Scale Style Learning for Movie Dubbing.",
+                "author": "Cong, G.; Qi, Y.; Li, L.; Beheshti, A.; Zhang, Z.; Hengel, A. v. d.; Yang, M.-H.; Yan, C.; and Huang, Q. 2024.",
+                "venue": "arXiv preprint arXiv:2402.12636.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "WAV2PIX: Speech-conditioned Face Generation using Generative Adversarial Networks.",
+                "author": "Duarte, A. C.; Roldan, F.; Tubau, M.; Escur, J.; Pascual, S.; Salvador, A.; Mohedano, E.; McGuinness, K.; Torres, J.; and Giro-i Nieto, X. 2019.",
+                "venue": "In IEEE International Conference on Acoustics, Speech and Signal Processing, volume 2019, 8633–8637.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Face2Speech: Towards Multi-Speaker Text-to-Speech Synthesis Using an Embedding Vector Predicted from a Face Image.",
+                "author": "Goto, S.; Onishi, K.; Saito, Y.; Tachibana, K.; and Mori, K. 2020.",
+                "venue": "In Conference of the International Speech Communication Association, 1321–1325.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Conditional variational autoencoder with adversarial learning for end-to-end text-to-speech.",
+                "author": "Kim, J.; Kong, J.; and Son, J. 2021.",
+                "venue": "In International Conference on Machine Learning, 5530–5540.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Inferring speakers’ physical attributes from their voices.",
+                "author": "Krauss, R. M.; Freyberg, R.; and Morsella, E. 2002.",
+                "venue": "Journal of experimental social psychology, 38(6): 618–625.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Imaginary voice: Face-styled diffusion model for text-to-speech.",
+                "author": "Lee, J.; Chung, J. S.; and Chung, S.-W. 2023.",
+                "venue": "In IEEE International Conference on Acoustics, Speech and Signal Processing, 1–5.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Blip-2: Bootstrapping language-image pre-training with frozen image encoders and large language models.",
+                "author": "Li, J.; Li, D.; Savarese, S.; and Hoi, S. 2023.",
+                "venue": "In International conference on machine learning, 19730–19742.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Face-based voice conversion: Learning the voice behind a face.",
+                "author": "Lu, H.-H.; Weng, S.-E.; Yen, Y.-F.; Shuai, H.-H.; and Cheng, W.-H. 2021.",
+                "venue": "In Proceedings of the 29th ACM International Conference on Multimedia, 496–505.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Matching voice and face identity from static images.",
+                "author": "Mavica, L. W.; and Barenholtz, E. 2013.",
+                "venue": "Journal of Experimental Psychology: Human Perception and Performance, 39(2): 307.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Speech2face: Learning the face behind a voice.",
+                "author": "Oh, T.-H.; Dekel, T.; Kim, C.; Mosseri, I.; Freeman, W. T.; Rubinstein, M.; and Matusik, W. 2019.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, 7539–7548.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Representation learning with contrastive predictive coding.",
+                "author": "Oord, A. v. d.; Li, Y.; and Vinyals, O. 2018.",
+                "venue": "arXiv preprint arXiv:1807.03748.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "SYNTHE-SEES: Face Based Text-to-Speech for Virtual Speaker.",
+                "author": "Park, J. H.; Maeng, J.-G.; Bak, T.; and Joo, Y.-S. 2024.",
+                "venue": "In IEEE International Conference on Acoustics, Speech and Signal Processing, 10321–10325.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Emotalk: Speech-driven emotional disentanglement for 3d face animation.",
+                "author": "Peng, Z.; Wu, H.; Song, Z.; Xu, H.; Zhu, X.; He, J.; Liu, H.; and Fan, Z. 2023.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, 20687–20697.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Openvoice: Versatile instant voice cloning.",
+                "author": "Qin, Z.; Zhao, W.; Yu, X.; and Sun, X. 2023.",
+                "venue": "arXiv preprint arXiv:2312.01479.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Learning transferable visual models from natural language supervision.",
+                "author": "Radford, A.; Kim, J. W.; Hallacy, C.; Ramesh, A.; Goh, G.; Agarwal, S.; Sastry, G.; Askell, A.; Mishkin, P.; Clark, J.; et al. 2021.",
+                "venue": "In International conference on machine learning, 8748–8763.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Robust speech recognition via large-scale weak supervision.",
+                "author": "Radford, A.; Kim, J. W.; Xu, T.; Brockman, G.; McLeavey, C.; and Sutskever, I. 2023.",
+                "venue": "In International conference on machine learning, 28492–28518.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Utmos: Utokyo-sarulab system for voicemos challenge 2022.",
+                "author": "Saeki, T.; Xin, D.; Nakata, W.; Koriyama, T.; Takamichi, S.; and Saruwatari, H. 2022.",
+                "venue": "arXiv preprint arXiv:2204.02152.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Facenet: A unified embedding for face recognition and clustering.",
+                "author": "Schroff, F.; Kalenichenko, D.; and Philbin, J. 2015.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and pattern recognition, 815–823.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Face-Driven Zero-Shot Voice Conversion with Memory-based Face-Voice Alignment.",
+                "author": "Sheng, Z.-Y.; Ai, Y.; Chen, Y.-N.; and Ling, Z.-H. 2023.",
+                "venue": "In Proceedings of the 31st ACM International Conference on Multimedia, 8443–8452.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Concordant cues in faces and voices: Testing the backup signal hypothesis.",
+                "author": "Smith, H. M.; Dunn, A. K.; Baguley, T.; and Stacey, P. C. 2016.",
+                "venue": "Evolutionary Psychology, 14(1): 1474704916630317.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Mutual information analysis: how, when and why?",
+                "author": "Veyrat-Charvillon, N.; and Standaert, F.-X. 2009.",
+                "venue": "In International Workshop on Cryptographic Hardware and Embedded Systems, 429–443. Springer.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Realistic Speech-to-Face Generation with Speech-Conditioned Latent Diffusion Model with Face Prior.",
+                "author": "Wang, J.; Liu, L.; Wang, J.; and Cheng, H. V. 2023.",
+                "venue": "arXiv preprint arXiv:2310.03363.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Residual-guided personalized speech synthesis based on face image.",
+                "author": "Wang, J.; Wang, Z.; Hu, X.; Li, X.; Fang, Q.; and Liu, L. 2022.",
+                "venue": "In IEEE International Conference on Acoustics, Speech and Signal Processing, 4743–4747.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Face reconstruction from voice using generative adversarial networks.",
+                "author": "Wen, Y.; Raj, B.; and Singh, R. 2019.",
+                "venue": "Advances in neural information processing systems, 32.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Zero-shot face-based voice conversion: bottleneck-free speech disentanglement in the real-world scenario.",
+                "author": "Weng, S.-E.; Shuai, H.-H.; and Cheng, W.-H. 2023.",
+                "venue": "In Proceedings of the AAAI Conference on Artificial Intelligence, volume 37, 13718–13726.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Large-scale contrastive language-audio pretraining with feature fusion and keyword-to-caption augmentation.",
+                "author": "Wu, Y.; Chen, K.; Zhang, T.; Hui, Y.; Berg-Kirkpatrick, T.; and Dubnov, S. 2023.",
+                "venue": "In IEEE International Conference on Acoustics, Speech and Signal Processing, 1–5.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Parallel WaveGAN: A fast waveform generation model based on generative adversarial networks with multi-resolution spectrogram.",
+                "author": "Yamamoto, R.; Song, E.; and Kim, J.-M. 2020.",
+                "venue": "In IEEE International Conference on Acoustics, Speech and Signal Processing, 6199–6203.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Promptvc: Flexible stylistic voice conversion in latent space driven by natural language prompts.",
+                "author": "Yao, J.; Yang, Y.; Lei, Y.; Ning, Z.; Hu, Y.; Pan, Y.; Yin, J.; Zhou, H.; Lu, H.; and Xie, L. 2024.",
+                "venue": "In IEEE International Conference on Acoustics, Speech and Signal Processing, 10571–10575.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Joint face detection and alignment using multitask cascaded convolutional networks.",
+                "author": "Zhang, K.; Zhang, Z.; Li, Z.; and Qiao, Y. 2016.",
+                "venue": "IEEE signal processing letters, 23(10): 1499–1503.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.00700v1",
+    "Chart": [
+        "6",
+        "7",
+        "8"
+    ],
+    "extract_figure_info": {
+        "1": {},
+        "2": {
+            "3.1.1": [
+                "Considering the inherent limitation of CNN-based architectures in handling the diversity of facial features, we instead employ a frozen CLIP visual encoder (Radford et al.",
+                "2021 ) to extract features from facial images.",
+                "For the frame-wise visual embeddings extracted by the CLIP visual encoder, we compute the arithmetic mean to obtain average frame-level facial features, rather than randomly selecting a single frame as the facial embedding, to reduce potential sampling bias.",
+                "Due to the high-dimensional and redundant nature of CLIP visual features, facial embeddings contain abundant information, including facial expressions, head poses, and backgrounds, with only a small portion related to the speaker’s style.",
+                "Therefore, we propose the SAFPQ to filter the most speech-relevant features, as illustrated in Figure 2 .",
+                "Unlike the vanilla Query Transformer (QFormer) (Li et al.",
+                "2023 ), our model better integrates identity information from both face and voice domains, resulting in a more cohesive representation.",
+                "The SAFPQ functions as an information bottleneck, filtering out redundant facial features while emphasizing those crucial for speech.",
+                "In the inference stage, the self-adaptive face prompts retrieves identity-relevant facial features from input facial embeddings, facilitating the prediction of the speaker’s style from unseen facial images.",
+                "To be specific, we initialize a set of learnable self-adaptive face prompts.",
+                "The most informative prompts are highlighted through a self-attention mechanism that integrates the information from a global perspective.",
+                "Subsequently, the face prompts interact with facial embeddings via cross-attention to retrieve features relevant to the identity information.",
+                "Finally, a fully connected layer fuses these retrieved features.",
+                "The process are defined as follows: where , , are the learnable weights for the self-attention, and , , are the learnable weights for the cross-attention.",
+                "is the self-adaptive face prompts, is the dimension of the key, is the facial embedding extracted by the CLIP, and represents the final queried facial features.",
+                "Recall that our objective is to extract features highly relevant to the speaker’s identity, ensuring that the retrieved facial embeddings closely match the style features in speech.",
+                "We employ contrastive learning to measure the distance between these two features, thereby optimizing the self-adaptive face prompts.",
+                "This encourages the speech style and facial embeddings from the same speaker to be as similar as possible, while those from different speakers are distinctly separated.",
+                "The formulation for this process is as follows: where is the number of samples in a batch, is a temperature hyperparameter, is a fixed index for facial embeddings, and are indices for speech embeddings, and is an indicator function.",
+                "If samples and belong to the same speaker, then ; otherwise, ."
+            ],
+            "3.2.1": [
+                "The core of achieving robust content representation is the removal of non-content-related features.",
+                "A natural idea is to decompose speech into distinct subspaces that represent various attributes.",
+                "Thus, we use two different encoders to separately extract a compact speaker style code and a continuous content code from the mel spectrogram.",
+                "Specifically, to fully leverage the powerful representational capabilities of large models, we employ the Contrastive Language-Audio Pretraining (CLAP) (Wu et al.",
+                "2023 ) audio encoder as our speaker encoder.",
+                "As depicted in Figure 2 , the features obtained from the CLAP are processed through SAFPQ, following the same procedure as facial embedding handling but without the cross-attention module.",
+                "For the content encoder, we adopt vector quantization (Bitton, Esling, and Harada 2020 ) and contrastive predictive coding (Oord, Li, and Vinyals 2018 ) techniques, commonly used in voice conversion tasks, to extract the content embeddings ."
+            ]
+        },
+        "3": {
+            "3.3": [
+                "In addition to audio inputs, text serves as a more flexible modality in practical applications because it does not require prior recording of a source speaker’s speech.",
+                "In this work, as illustrated in Figure 3 , we introduce text as an alternative option to specify the content of generated audio, which broadens the applicability and accessibility of our framework.",
+                "The transition from text to audio often results in monotonous narrations due to the absence of references for emotion, accent, and rhythm.",
+                "To address this issue, inspired by the OpenVoice (Qin et al.",
+                "2023 ), we develop a style control strategy that uses the base speaker TTS as a bridge to generate an intermediate single-speaker audio.",
+                "This audio can be flexibly manipulated in terms of speed and emotion through style control parameters.",
+                "The choice of base speaker TTS is flexible, allowing for either a single-speaker or multi-speaker TTS, as the timbre produced by the TTS is not our focus.",
+                "In this task, we select the VITS (Kim, Kong, and Son 2021 ) model as the base speaker TTS, which accepts both text and style control inputs.",
+                "The audio generated through this process then serves as the source speaker audio input into our network, where a content encoder extracts the speech content, and a pitch encoder captures the pitch information.",
+                "Together with the speaker style information inferred from unseen speaker facial images, we generate the final audio output.",
+                "In the inference, when using text as input, the flexible control of speech and the injection of timbre inference are separated, allowing for a straightforward and training-free implementation of face-based controllable voice conversion."
+            ]
+        },
+        "4": {
+            "4.4.1": [
+                "For text-based input, we visualize the Mel spectrograms under various emotional states and speaking speeds, as depicted in Figure 4 .",
+                "In the “whispering” state, the generated audio exhibits a more dispersed energy pattern with an increase in high-frequency components due to the incomplete vibration of vocal cords typical in whispering.",
+                "In contrast, in the “angry” state, the speaker’s voice shows greater fluctuations and intensity, with a quicker frequency and broader dynamic range.",
+                "As the speaking speed increases, the spectral energy distribution becomes more compact, reducing the intervals between syllables.",
+                "Conversely, when the speed decreases, the energy distribution expands, and syllables lengthen.",
+                "These observations demonstrate that ID-FaceVC performs well in controlling different emotions and speaking speeds."
+            ]
+        },
+        "5": {
+            "4.4.2": [
+                "We interpolate facial embeddings from two different speakers to generate various voice outputs, as shown in Figure 5 .",
+                "As the facial embeddings transition from female to male, the fundamental frequency of the generated voice gradually decreases, and the harmonic distribution becomes denser.",
+                "The voices in the intermediate transition phase not only retain high-frequency harmonic features typical of female voices but also incorporate low-frequency characteristics of male voices, illustrating a smooth transition in voice characteristics from female to male.",
+                "This demonstrates our model’s ability to precisely control voice output based on varying facial features."
+            ]
+        },
+        "6": {
+            "4.4.3": [
+                "For the generated speech, we use the Resemblyzer to extract speaker embeddings and visualize them using t-SNE, as depicted in Figure 6 .",
+                "Voice samples generated from the same facial image form tight clusters, indicating that our model successfully maps unique vocal styles to different faces.",
+                "Notably, embeddings for speakers of different genders display distinct distributions, with those of the same gender and similar ages showing closely matched speaker embeddings.",
+                "This demonstrates our model’s capability to effectively capture the most speech-relevant features from facial images."
+            ]
+        },
+        "7": {
+            "4.5": [
+                "We evaluated the naturalness and similarity of generated speech through a user study involving eight experts.",
+                "Each expert rated 27 sets of audio samples, with each set containing six comparative groups.",
+                "As depicted in Figure 7 , our method consistently outperforms current SOTA approaches in both naturalness and similarity, while also exhibiting smaller confidence intervals.",
+                "These findings demonstrate that ID-FaceVC reliably produces high-quality outputs with enhanced stability.",
+                "We further validate our model’s ability to map facial features to speech characteristics through preference tests.",
+                "To increase the challenge of the experiment, we conduct gender-matched tests, selecting face and audio samples from individuals of the same gender.",
+                "As depicted in Figure 8 , in the face-based preference test, 57.14% of evaluators believe that ID-FaceVC produces results that better match the given facial images.",
+                "In the voice-based preference test, evaluators correctly identify the match 22.9% more often when the speech is generated by ID-FaceVC rather than FVMVC, demonstrating that the speech generated by ID-FaceVC more accurately aligns with the corresponding facial images."
+            ]
+        },
+        "8": {
+            "4.5": [
+                "We evaluated the naturalness and similarity of generated speech through a user study involving eight experts.",
+                "Each expert rated 27 sets of audio samples, with each set containing six comparative groups.",
+                "As depicted in Figure 7 , our method consistently outperforms current SOTA approaches in both naturalness and similarity, while also exhibiting smaller confidence intervals.",
+                "These findings demonstrate that ID-FaceVC reliably produces high-quality outputs with enhanced stability.",
+                "We further validate our model’s ability to map facial features to speech characteristics through preference tests.",
+                "To increase the challenge of the experiment, we conduct gender-matched tests, selecting face and audio samples from individuals of the same gender.",
+                "As depicted in Figure 8 , in the face-based preference test, 57.14% of evaluators believe that ID-FaceVC produces results that better match the given facial images.",
+                "In the voice-based preference test, evaluators correctly identify the match 22.9% more often when the speech is generated by ID-FaceVC rather than FVMVC, demonstrating that the speech generated by ID-FaceVC more accurately aligns with the corresponding facial images."
+            ]
+        },
+        "9(a)": {
+            "4.4.4": [
+                "We randomly selected two speakers and three facial images of each, captured from various angles, to perform ZS-FVC, as shown in Appendix Figure 9.",
+                "Regardless of the facial expressions and angles, the voices generated by the model remained consistent across different images of the same speaker.",
+                "This consistency is attributed to the model’s ability to effectively align identity-related features in the faces with style-related features in the voice, demonstrating robustness to camera positions, backgrounds, and other noise."
+            ],
+            "6.1": [
+                "As shown in Appendix Figure 9 , the speech styles generated by ID-FaceVC from different facial images of the same target speaker show consistency."
+            ]
+        },
+        "9(b)": {
+            "4.4.4": [
+                "We randomly selected two speakers and three facial images of each, captured from various angles, to perform ZS-FVC, as shown in Appendix Figure 9.",
+                "Regardless of the facial expressions and angles, the voices generated by the model remained consistent across different images of the same speaker.",
+                "This consistency is attributed to the model’s ability to effectively align identity-related features in the faces with style-related features in the voice, demonstrating robustness to camera positions, backgrounds, and other noise."
+            ],
+            "6.1": [
+                "As shown in Appendix Figure 9 , the speech styles generated by ID-FaceVC from different facial images of the same target speaker show consistency."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "1": [
+                "Voice Conversion (VC) (Choi, Lee, and Lee 2024 ; Yao et al.",
+                "2024 ) aims to change the speaker identity in speech from a source speaker to that of a target speaker, while preserving the linguistic content.",
+                "However, audio from the target speaker is not always available in some scenarios (e.g., digital humans, historical figures).",
+                "Instead, some studies have explored an alternative approach by generating the identity information of unseen speakers’ voices from their facial images (Mavica and Barenholtz 2013 ; Smith et al.",
+                "2016 ), known as Zero-Shot Face-based Voice Conversion (ZS-FVC).",
+                "Recently, this has become a promising research topic with potential applications in various scenarios, such as generating voices that match character appearances in automated film dubbing (Cong et al.",
+                "2024 ) and personalized virtual assistants (Park et al.",
+                "2024 ).",
+                "In the literature, great progress in this domain has been achieved by prior work (Goto et al.",
+                "2020 ; Lu et al.",
+                "2021 ; Sheng et al.",
+                "2023 ; Weng, Shuai, and Cheng 2023 ).",
+                "The fundamental challenge is to accurately map identity information between faces and voices.",
+                "Specifically, this involves (1) acquisition of facial embeddings that are well-aligned with the speaker’s voice identity, and (2) decoupling of content and speaker identity information from the audio input.",
+                "For the first challenge, the current state-of-the-art (SOTA) work FVMVC (Sheng et al.",
+                "2023 ) used FaceNet (Schroff, Kalenichenko, and Philbin 2015 ) to extract general facial features and mapped them through a memory net.",
+                "Another SOTA work, SP-FaceVC (Weng, Shuai, and Cheng 2023 ) averaged all frames to achieve consistent facial embeddings.",
+                "However, these methods focus on general facial features rather than speaker-specific features, which include substantial non-specific, identity-irrelevant information (e.g., facial expressions, head angles, background).",
+                "As a result, the models become highly dependent on the training data and lack the ability to locate unique voice characteristics among different speakers, leading to the production of general voices.",
+                "For the second challenge, FVMVC attempted feature decoupling through a mixed supervision strategy, relying heavily on the quality and scope of the supervision voices.",
+                "However, in practical scenarios, it is often difficult to acquire adequate and balanced supervision, leading to suboptimal decoupling performance.",
+                "SP-FaceVC used a low-pass filtering strategy in data pre-processing to eliminate high-frequency elements from audio signals, aiming to reduce style features linked to the speaker identity.",
+                "Despite its simplicity, this hard filtering approach risks indiscriminately filtering out some key voice details, thereby affecting the naturalness and expressiveness of the synthesized voice and potentially introducing noise and other artifacts.",
+                "To address the above two challenges, we introduce a novel zero-shot Identity-Disentanglement Face-based Voice Conversion (ID-FaceVC) method.",
+                "For the first challenge, instead of adopting static encoding methods that generalize facial features, we design an Identity-Aware Query-based Contrastive Learning (IAQ-CL) module to precisely extract the most identity-relevant facial features.",
+                "Specifically, we propose a Self-Adaptive Face-Prompted QFormer (SAFPQ), which employs a set of learnable self-adaptive face prompts to query identity-relevant facial features from a frozen Contrastive Language-Image Pretraining (CLIP) visual encoder (Radford et al.",
+                "2021 ).",
+                "Indeed, the SAFPQ functions as an information bottleneck, efficiently filters and maps facial features to produce speech-relevant facial features, which are then subjected to contrastive learning with identity features extracted from audio.",
+                "For the second challenge, rather than using implicit supervision or hard filters, we design a novel Mutual Information-based Dual Decoupling (MIDD) module to purify the extracted content features.",
+                "This module decomposes speech into subspaces representing different attributes and minimizes the overlapping information between speaker identity and content features through Mutual Information (MI) constraints.",
+                "Additionally, inspired by (Peng et al.",
+                "2023 ; Park et al.",
+                "2024 ), we implement the fine-grained speaker identity supervision to fully leverage speaker identity information, compelling the model to learn the subtle distinctions between different speakers and preventing model collapse.",
+                "In addition, previous approaches that employed the target speaker’s voice as input (Lu et al.",
+                "2021 ; Sheng et al.",
+                "2023 ; Weng, Shuai, and Cheng 2023 ), as depicted in Table 1 , suffer from limitations in practical applications due to the occasional unavailability of the reference audio.",
+                "Some existing works have utilized text as the input for speech generation (Goto et al.",
+                "2020 ; Lee, Chung, and Chung 2023 ), but their outputs lack the flexibility to manipulate speech style and often produce speech in a “machine” manner.",
+                "In this work, we first incorporate text as an alternative modality during the inference stage and introduce a style-controllable strategy that allows for control over the emotion and speed of the generated speech, thereby enabling the generation of natural, rhythmical, and controllable speech from text.",
+                "In summary, the main contributions of this work are as follows.",
+                "A novel paradigm named ID-FaceVC is proposed for zero-shot face-based voice conversion that can accept either audio or text as input, allowing control over the emotional tone and speed of the generated speech.",
+                "To the best of our knowledge, this is the first attempt to explore dual-input controllable face-based voice conversion.",
+                "We design an IAQ-CL module, containing a new Self-Adaptive Face-Prompted QFormer to query facial features most relevant to speaker identity and forces the model to learn the subtle differences between speakers.",
+                "We propose an effective mutual information-based MIDD module to completely decouple content and speaker identity from audio features.",
+                "Extensive experimental results demonstrate that our method achieves SOTA performance across multiple metrics.",
+                "Qualitative and user study results further validate the effectiveness of the proposed model in terms of naturalness, similarity, and diversity."
+            ]
+        },
+        "2": {
+            "4.3.1": [
+                "We evaluate our method against four recent face-to-speech generation methods, as outlined in Table 2 .",
+                "Among these, FaceVC (Lu et al.",
+                "2021 ), SP-FaceVC (Weng, Shuai, and Cheng 2023 ), and FVMVC (Sheng et al.",
+                "2023 ) control speech content using audio from the source speaker, while FaceTTS (Lee, Chung, and Chung 2023 ) uses text as input.",
+                "Our approach exhibits a notable improvement on the UTMOS metric, indicating enhanced audio quality.",
+                "Notably, our method achieves lower WER and CER, benefiting from the efficient content refinement implemented by MIDD.",
+                "Although our method slightly trails SP-FaceVC in terms of the SECS metric, it surpasses all other methods evaluated.",
+                "It is important to highlight that SP-FaceVC scores 0.912 on the SED metric, indicating a high level of timbral convergence among different speakers, which suggests a tendency toward generating an “average” timbre.",
+                "In contrast, our method demonstrates superior performance on the SED metric, effectively capturing the most task-relevant facial features.",
+                "Additionally, our results on the SEC metric highlight the robustness of our method to variations in facial embeddings."
+            ]
+        },
+        "3": {
+            "4.3.2": [
+                "We investigate the impact of different model components on ID-FaceVC by conducting the following ablation studies: (1) w/o IAQ-CL: Randomly selects a facial frame from a video and uses FaceNet to generate a 512-dimensional vector, which is then fused through self-attention mechanisms and linear layers.",
+                "(2) w/o MIDD: Directly extracts speaker embeddings by the Resemblyzer and maps these features to face embeddings using self-attention mechanisms and linear layers.",
+                "(3) w/o and (4) w/o : Omits the corresponding loss function.",
+                "Experimental results are shown in Table 3 .",
+                "In contrast to using static encoders for direct facial feature extraction, the IAQ-CL module significantly improves voice generation quality and face-to-voice mapping by effectively capturing facial features relevant to speaking styles.",
+                "The MIDD module efficiently purifies the extracted content information, enhancing the clarity of the generated speech.",
+                "Although there is a slight reduction in the SECS, this likely results from a trade-off with some intonation-related style features while preserving semantic content.",
+                "This focus on content plays a crucial role in the clear expression of voice content.",
+                "Additionally, supervision based on both facial and voice characteristics of speakers further strengthens the model’s ability to distinguish critical features, thus improving generalization across different speakers."
+            ]
+        }
+    },
+    "image_result": {
+        "6": {
+            "4.4.3": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3
+                ]
+            }
+        },
+        "7": {
+            "4.5": {
+                "related_sentences_ids": [
+                    2
+                ]
+            }
+        },
+        "8": {
+            "4.5": {
+                "related_sentences_ids": [
+                    6,
+                    7
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    27
+                ]
+            }
+        },
+        "2": {
+            "4.3.1": {
+                "related_sentences_ids": [
+                    0,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "3": {
+            "4.3.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        }
+    }
+}

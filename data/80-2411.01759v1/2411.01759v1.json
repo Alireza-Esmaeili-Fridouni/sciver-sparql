@@ -1,0 +1,579 @@
+{
+    "title": "Automatic Structured Pruning for Efficient Architecture in Federated Learning",
+    "abstract": "In Federated Learning (FL), training is conducted on client devices, typically with limited computational resources and storage capacity.\nTo address these constraints, we propose an automatic pruning scheme tailored for FL systems.\nOur solution improves computation efficiency on client devices, while minimizing communication costs.\nOne of the challenges of tuning pruning hyper-parameters in FL systems is the restricted access to local data.\nThus, we introduce an automatic pruning paradigm that dynamically determines pruning boundaries.\nAdditionally, we utilized a structured pruning algorithm optimized for mobile devices that lack hardware support for sparse computations. Experimental results demonstrate the effectiveness of our approach, achieving accuracy comparable to existing methods. Our method notably reduces the number of parameters by 89% and FLOPS by 90%, with minimal impact on the accuracy of the FEMNIST and CelebFaces datasets.\nFurthermore, our pruning method decreases communication overhead by up to 5x and halves inference time when deployed on Android devices.\n111The code implementation is available online: https://github.com/NguyenThaiVu/prune˙fl˙project.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Recently, we have witnessed an increasing interest in shifting cloud computing to edge computing (li2021talk).\nIn fact, bringing computation to the edge of computer networks can reduce latency, benefiting real-time applications, such as autonomous driving (jin2024fractional).\nOn the other hand, the data generated, at an unprecedented rate, from billions of edge devices can be used for training and improving AI models (jia2024fedlps; nguyen2023attention).\nIn such scenarios, Federated Learning (FL) has emerged as a promising alternative to process such an extensive amount of data while preserving users’ privacy (mcmahan2017communication).\nThis is achieved by decentralizing the training process of machine learning (ML) models and keeping personal user data on clients’ devices.\nThus, training is performed locally and only the model parameters are sent to the central server. The final global model is attained via aggregation of the parameters from all clients.\nIn the FL settings, where the primary training process occurs on devices with limited computational and storage resources, there is growing interest in developing strategies to decrease the model’s footprint.\nSeveral studies, for instance, have proposed neural network pruning to reduce model size.\nThe frameworks proposed in (li2021lotteryfl) and (isik2023sparse) apply the lottery ticket hypothesis to the FL settings.\nThe work presented in (qiu2022zerofl) selects the top-k weights of local models to be sent back to the central server for aggregation.\nIn (Bibikar_Vikalo_Wang_Chen_2022), authors propose a sparse training approach tailored specifically for the FL settings.\nA crucial limitation of such approaches is that they require pruning to be performed on the local devices.\nThis results in higher computational costs when compared to the normal local training.\nAdditionally, the differences in local models lead to different pruning masks, complicating the aggregation of these masks into the unified global model.\nTo overcome these problems, we propose a pruning procedure that is executed on the central server rather than on individual local devices.\nIt is important to note that the aforementioned works rely on unstructured pruning, which removes individual weight elements and results in a sparse network with many zero values.\nPerforming fast computations on sparse matrices requires support from specialized libraries, such as cuSPARSE, or hardware (e.g., NVIDIA Ampere GPU) and clients’ devices participating in FL training often lack such requirements.\nAdditionally, maintaining sparse data structures requires extra storage for information like compressed sparse rows or binary masks.\nThus, inspired by the structured pruning technique presented in (li2017pruning), which prunes entire filters rather than individual weights, this paper proposes pruning filters in convolutional networks, maintaining the dense structure of the global model while ensuring compatibility with the simple computational capabilities of client devices.\n###figure_1### While centralized learning allows access to the training data and therefore proper tuning of pruning hyper-parameters, such as the sparsity fraction and the number of pruned layers, decentralized learning presents the inability to examine the whole training data directly during training.\nThis makes it difficult to choose a suitable model architecture.\nFor example, in the FL settings, we cannot perform a grid search to determine the optimal number of filters in a convolutional neural network (CNN).\nTo address this challenge, we propose an automatic pruning algorithm, which dynamically defines the pruning boundaries and removes redundant filters without disrupting the FL procedure.\nThe proposed framework for pruning CNNs in the FL settings is illustrated in Figure 1  ###reference_###.\nThe FL training procedure is divided into two sub-stages.\nFirst, we perform automatic pruning to identify the well-suited architecture, as depicted in Figure 1  ###reference_###-a.\nThis phase involves dynamically eliminating unnecessary filters to reduce the model’s size without yet considering the accuracy of the global model.\nAfter obtaining the final global model architecture, we proceed with the standard FL training phase (Figure 1  ###reference_###-b).\nThe second stage is dedicated to training the final global model to achieve the desired accuracy for the specific task.\nBelow, we summarize the four main contributions of our work:\nWe designed a pruning scheme for FL that significantly reduces redundant parameters/FLOPS in the global model while maintaining the desired accuracy. Additionally, the pruning procedure runs on the central server, reducing computational burdens for local clients.\nWe proposed a structured pruning algorithm that automatically determines the pruning boundary and preserves a dense network structure, ensuring fast computation on basic client hardware.\nExtensive experiments show that our pruning algorithm is effective across various architectures, including CNNs, ResNet, and Inception. Additionally, the pruned models significantly reduce inference time on real-world Android devices.\nWe also present supplemental studies showing improvements in communication costs and consistency when training with varying random numbers of selected clients in the FL system.\nThe rest of the paper is organized as follows. Section 2  ###reference_### presents the related work in network pruning, besides summarizing the differences between our paper and existing work.\nSection 3  ###reference_### introduces our proposed method to prune convolutional neural networks in the FL settings.\nIn Section 4  ###reference_###, we conduct extensive experiments to validate the superior performance of our method, followed by the concluding remarks in Section 5  ###reference_###."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Works",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Network Pruning in Federated Learning",
+            "text": "Pruning techniques are widely used to reduce the size of neural network models. These approaches are crucial to facilitate the execution of such models on resource-constrained devices (e.g., mobile and IoT gadgets).\nPruning methods can be categorized into two main types: unstructured pruning (han2015learning) and structured pruning (li2017pruning).\nUnstructured pruning involves removing individual weights in the network, resulting in a sparse weight matrix.\nIn contrast, structured pruning implies the elimination of entire components of the network, such as layers or filters, while maintaining a dense network architecture.\nDue to the decentralized nature of FL, applying unstructured pruning on each client may result in differently pruned networks, leading to inconsistencies during the aggregation of global models.\nSome studies have leveraged these varying pruning masks for personalized federated learning (li2021fedmask; li2021lotteryfl; dai2022dispfl).\nOther researchers (Bibikar_Vikalo_Wang_Chen_2022; isik2023sparse; qiu2022zerofl; babakniya2023revisiting; jiang2023computation; jiang2023complement; huang_distributed_2023) have proposed methods to aggregate different pruning masks into the global sparse model.\nHowever, the resulting global model still contains a sparse weight matrix, which can lead to slower inference times on limited client devices.\nOn the other hand, structured pruning emerges as an ideal choice for deployment on edge devices in the FL system.\nThis method preserves dense network architectures, facilitating straightforward deployment on simple hardware without the need for specialized sparse matrix support.\nIn (vahidian2021personalized; wu2020fedscr), for instance, the pruning process occurs at the edge of the network, increasing the computational burdens of less powerful mobile/IoT devices.\nIn contrast, the authors in (xu2021accelerating) propose to perform pruning on a central server. Their method prunes the model only once, during the initialization of the global model, excluding the pruning procedure from the training process.\nThe method presented in (zhang2022fedduap) assumes that the training dataset is located on the central server, which contradicts the decentralized nature of FL\nThe FedPara method (hyeon2021fedpara) employs the low-rank Hadamard product to reduce the number of parameters. Nevertheless, the low-rank matrix approximation still occurs on client devices, increasing local computation.\nUnlike previous work, our method performs structured pruning on a powerful central server, offering several advantages.\nFirst, structured pruning maintains the dense network structure, facilitating straightforward hardware implementation.\nSecond, by conducting the pruning procedure on the central server, we eliminate additional computational burdens on client devices.\nFinally, because pruning is performed centrally, our method does not require an aggregation mechanism to combine different pruned client models into a global model.\nInstead, we utilize the standard FedAvg algorithm for model aggregation."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Pruning Hyper-parameter",
+            "text": "Previous works primarily rely on the pre-defined pruning hyper-parameters such as accuracy threshold, sparsity ratio, or pruning rate to control the pruning procedure.\nThe method (li2021lotteryfl) employs a predefined pruning rate to determine the number of pruned parameters per client. However, selecting an appropriate pruning rate is challenging, as a rate effective for current devices may not be suitable for others.\nPruneFL (jiang_model_2023) relies on powerful and trusted clients to find suitable architecture. However, finding powerful clients is challenging in a heterogeneous FL system.\nOther methods (Bibikar_Vikalo_Wang_Chen_2022; qiu2022zerofl; babakniya2023revisiting) utilize pre-defined sparsity density, or sparsity ratio to manage the pruning procedure.\nThe FedDUAP (zhang2022fedduap) adopts server data to halt the pruning method.\nAdditionally, methods (li2021fedmask; hyeon2021fedpara) rely on pre-defined lower rank values or hard thresholds to reduce the number of parameters.\nHowever, in the decentralized FL, selecting appropriate hyper-parameters poses a challenge due to the absence of central training data, which are critical for determining optimal hyper-parameters.\nUnlike previous approaches, our automatic pruning algorithm simplifies the hyper-parameter selection process by removing the need to specify sparsity ratios or pruning rates.\nInstead, it automatically identifies and removes redundant filters within the model.\nAdditionally, by not assigning specific sparsity ratios to each client, we prevent pruning discrepancies that can occur when a pre-defined ratio is suitable for one client but inappropriate for others.\nThis approach ensures consistent performance of our pruning algorithm across heterogeneous clients."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Structured Pruning ConvNets for Federated Learning",
+            "text": "In this section, we present the proposed two stages FL training procedure. We first describe the automatic pruning filter algorithm used in the first stage. We then outline the procedure applied in the second stage for pruning network architecture in FL training. We end by showing that the remained filters still retain statistical properties of good weight initialization."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Automatic Pruning Algorithm",
+            "text": "There are two approaches for determining the number of layers to prune: uniform pruning and automatic pruning (liu2018rethinking).\nIn uniform pruning, the same number of weights/filters is removed at each epoch throughout the training process.\nThe uniform pruning works well in centralized learning, where the entire training dataset is fully accessible, facilitating the selection of optimal architecture based on validation performance criteria.\nHowever, in the context of FL, automatic pruning becomes an intelligent strategy due to the challenge of selecting optimal pruning hyper-parameters, without entirely access to the training data.\n###figure_2### To effectively perform automatic pruning, we proposed Algorithm 1  ###reference_###.\nThis algorithm not only automatically eliminates redundant filters, but also retains the dense structure of the model architecture.\nThe illustration of the pruning algorithm is described in Figure 2  ###reference_###.\nAlthough Algorithm 1  ###reference_### is specifically described for 2D convolutional filters, it can be extended to other types of convolutional filters, such as 1D and 3D filters.\nFor 1D filters, the algorithm would sum the absolute values of elements along a single dimension.\nFor 3D filters, the algorithm would sum the absolute values across three dimensions.\nIn both cases, the computation of the mean, standard deviation, and pruning criteria should be appropriately adapted to account for the dimension of the filters.\nInput:\n: initialized weight matrix\n: number of 2D filters\n: filter dimension\n: constant defining pruning boundary\nOutput:\n: remained weight matrix\nAlgorithm:\nThe utilization of the mean () and standard deviation () of the sum absolute values () across all filters to establish a pruning boundary offers a statistical intuition for assessing the influence of filters on the prediction.\nFilters exhibiting lower  values contribute minimally to the output, suggesting limited contribution. Conversely, exceptionally high  values may introduce excessive noise, potentially disrupting the output.\nBy incorporating a scaling factor  into the boundary definition, the algorithm allows for flexible adjustment between aggressive pruning (lower ) and performance retention (higher ).\n###figure_3### For straightforward CNN architectures (AlexNet or VGG network), layer-by-layer pruning is easily applicable, as discussed in Algorithm 1  ###reference_###.\nHowever, in more complicated architectures, such as residual blocks (he2016deep) or inception modules (szegedy2015going), pruning filters become more complex.\nFirstly, in a residual block (Figure 3  ###reference_###.a), pruning the first convolutional layer is permissible because it does not alter the output shape.\nHowever, pruning the second convolutional layer is not advisable, as it directly affects the output shape of the residual block, potentially disrupting the entire network.\nSecondly, in inception modules (Figure 3  ###reference_###.b), all convolutional layers can be pruned independently. This flexibility stems from the inception module’s design, which employs concatenation operations at the end rather than requiring consistent shapes through element-wise operations.\nAs a result, pruning filters within an inception block can be done individually without affecting other parts of the network."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Decentralized Training Procedure",
+            "text": "The overall procedure of the proposed pruning method in the FL system is illustrated in Figure 1  ###reference_###, which includes two main stages: architecture search by pruning and FL training.\nStage 1: Architecture search by pruning.\nThe automatic pruning Algorithm 1  ###reference_### is applied to the global model at each round of FL training.\nThe detailed procedure for the architecture search stage is depicted in Figure 1  ###reference_###-a, and is described as follows:\nThe server sends a global model to the selected subset of clients.\nClients receive the global model and perform local training on private datasets.\nAll clients send back the trained local model to the server.\nThe server aggregates all local models into the new global model.\nThe server prunes the new global model using the automatic pruning Algorithm 1  ###reference_###.\nIn the above process, steps 1-5 are repeated until discovering a suitable architecture.\nWe adopt a simple early stopping schedule to stop the architecture search stage: after  rounds (=3 in the experiment), if the number of parameters in the global model does not decrease, we halt the architecture search stage.\nThat showcases another advantage of automatic pruning: there is no need to explicitly specify the number of pruning rounds, as the determination is made automatically during the training process.\nIn step 4, we utilize the standard FedAvg (mcmahan2017communication) on each round to aggregate all trained local models into a new global model.\nSince clients do not prune their local models, all of which share the same architecture, no additional aggregation scheme is necessary.\nMoreover, because pruning occurs on the server side, it mitigates potential issues for less powerful client devices.\nStage 2: Federated Learning training.\nAfter the first architecture search stage, we obtain the final global model architecture.\nSubsequently, we proceed with the standard Federated Learning training stage utilizing the selected architecture.\nThe primary objective of this second stage is to fully optimize the model’s performance for the specific task we are working on."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experimental Setup",
+            "text": "We evaluate the performance of our pruning method on three convolutional neural network architectures: Vanilla Convolution, ResNet, and Inception.\nThe filter size is 5x5, and the number of filters for each model is detailed in Table 1.\nAll models were trained from scratch, using cross entropy as loss function and Adam as optimizer.\nTo simulate real-world conditions as closely as possible, we use the standard LEAF benchmark (caldas2018leaf) with the FEMNIST and CelebFaces datasets. The FEMNIST dataset includes more than 800,000 images with size of 28x28 pixels and the task is a digit classification problem with 62 output categories. The CelebFaces dataset includes RGB images with 82x82x3 pixels, with each sample containing a human face to be predicted as male or female by the proposed model. On client devices, we limit the local training to 5 epochs with batch size equal 32 due to the constrained computing power of clients, particularly mobile and IoT devices. Regarding the FL system, we randomly choose 10% clients in each round, with a total of 500 rounds considered in our experiments.\n###figure_4###"
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Baseline Results",
+            "text": "We will begin by examining the impact of the pruned model in the Federated Learning (FL) system. The primary objective of this comparison is to highlight the ability of our method to achieve maintain acceptable accuracy with minimal storage cost (number of parameter) computation cost (FLOPS). Table 1  ###reference_### describes the number of parameters and FLOPS reduced after applying pruning. Results are attained from the FEMNIST and CelebFaces datasets. In all cases, our method significantly reduced the number of parameters/FLOPS and the accuracy is maintained to acceptable levels. For instance, in the case of the Inception architecture on the FEMNIST dataset, the number of parameters and FLOPS are reduced by 90% while the accuracy is reduced by only 2%. Despite the complexity of the CelebFaces dataset (200,000 RGB images), our pruning method still achieves promising results.\nNotably, with the Conv architecture, the number of parameters is reduced by 86% but the accuracy is only reduced by about 3%.\nIn addition, we also compared the accuracy of our pruned model with other methods on the FEMNIST dataset, as shown in Table 2  ###reference_###. To ensure comparison closely follows the original papers, we used their publicly repository. The results show that our method achieves 74.22% accuracy, which outperform other methods.\nOne explanation for this result is that our pruning method preserves the dense structure of the model, which facilitates the global model aggregation on the FL system."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Deployment on Real Devices",
+            "text": "In this section, we present the results of deploying the pruned model on various real-world devices, such as smartphones, personal laptops, and desktops. On mobile scenarios, the pruned model was integrated into a Java-based mobile application for Android devices such as the Google Pixel 3, Samsung Galaxy A9, and Samsung Galaxy A53.\nOn desktop scenarios, the model was incorporated into a Python-based application using Streamlit, a framework designed for building interactive web applications, which was executed on a Dell Inspiron laptop and a Dell desktop. The reader can refer to Table 3  ###reference_### for detailed information regarding the devices used herein. By embedding the pruned model into these devices, we were able to assess its performance in a simulated practical real-world environment.\nAndroid devices currently offer limited support for well-known deep learning frameworks such as TensorFlow and PyTorch. To handle this limitation, we converted the trained model into the TensorFlow Lite (tflite) format, which is a lightweight model format for mobile environments. For practical application, we utilize a model trained on the CelebFaces dataset to classify images as male or female. We evaluated the effectiveness of the pruning method by examining inference time and throughput.\nInference time refers to the duration required to perform a single inference operation on an image, excluding auxiliary tasks such as image loading and data processing.\nThroughput is defined as the number of samples (images) the model can process per second. This metric is crucial for evaluating the model’s ability to manage a high volume of predictions within a specific time frame.\nFigure 4  ###reference_### describes the comparison in terms of inference time and throughput between the original and the pruned models across four different devices. The results indicate that the pruned model cuts the inference time by nearly half and doubles the throughput on all tested devices, demonstrating a substantial improvement in efficiency.\nFor instance, in a standard convolutional architecture, the throughput on a Dell Desktop increased from 500 to 1000 samples per second.\n###figure_5### ###figure_6### ###figure_7### When deploying deep learning models into real-world applications, it is crucial to consider several factors beyond inference time. Figure 5  ###reference_### illustrates a comparison between the original and pruned models based on several criteria, including model size, accuracy, and memory usage. The experiments were conducted using the tflite model format on an Ubuntu Dell Desktop. The outcomes demonstrate that in all tested architectures, the proposed pruning method significantly reduced the required disk space when compared to their original counterpart, making our solution more suitable for devices with storage constraints. Additionally, memory consumption (RAM) during the inference phase was significantly lower in the pruned models. This reduction in both model size and memory usage enhances the feasibility of deploying these models on devices with limited resources."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Communication Cost and Client Drop",
+            "text": "In this section, we evaluate communication cost, which is defined as the total amount of data transferred between server and clients during the FL training process.\nFor this experiment, we conducted 100 rounds of FL training and calculated the total communication cost by summing the data transferred in all rounds.\nThe data transferred is determined by the size of the model when sent from the server to the client and vice versa.\nSpecifically, the model size is calculated by multiplying the number of model parameters by the size of each parameter element.\nIn our default setup, we use float32 elements, which are 4 bytes each.\nFigure 6  ###reference_### illustrates the communication cost across various convolutional architectures, including Convolution, ResNet, and Inception on the FEMNIST dataset.\nIn all cases, our pruning method significantly reduces the communication cost compared to normal training.\nNotably, in the experiments involving vanilla Conv (Figure 6  ###reference_###.a) and Inception (Figure 6  ###reference_###.c), the cost is reduced up to 5 times.\nThis reduction is a result of our model being progressively pruned during the FL training process.\nConsequently, the required communication cost diminishes and enhances the overall efficiency of the FL process.\nIn the FL systems, the number of clients participating in each round can vary due to various factors like availability and connectivity.\nTo ensure the robustness of our proposed pruning technique, we conducted a series of experiments.\nSpecifically, we tested the pruning technique with different numbers of selected clients, including 5, 10, and 50 clients per round, which allowed us to evaluate how well the pruning technique performs under different number of client participation.\nThese experiments were performed using the FEMNIST dataset and involved various neural network architectures (Conv, ResNet, and Inception architecture).\nThe error bar in Figure 7  ###reference_### visualizes the uncertainty associated with the performance of a pruning algorithm in FL system across different numbers of clients.\nThe x-axis represents the different client numbers per round in the FL training process and the y-axis represents the number parameters of the pruned model.\nOn each architecture, the mean value of the retained parameters (represented by the height of each bar) remains approximately the same value when training with different numbers of selected clients.\nThis consistency indicates that our pruning method maintains stable performance regardless of the number of clients participating in each training round.\nThis robustness is particularly noteworthy given the inherent variability in the Federated Learning (FL) process."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "Ablation Study Hyper-parameter",
+            "text": "###figure_8### In this subsection, we conduct an ablation study to deepen our understanding of how the hyper-parameter  affects the performance of pruning Algorithm 1  ###reference_###.\nSpecifically, we perform experiments using the convolutional architecture on two datasets FEMNIST and CelebFaces with  values set at 2.0, 2.5, and 3.0 respectively.\nThe Pareto Diagram, shown in Figure 8  ###reference_###, illustrates the trade-off between a number of parameters (in thousands) and model accuracy, demonstrating the impact of varying .\nThe bar chart, colored in blue and plotted on the left y-axis, represents the number of parameters of the pruned model, illustrating the aggressiveness of the pruning process at each value of . As  decreases, a greater proportion of the model is pruned, reflecting a more aggressive reduction in model size.\nInterestingly, when , the pruned model retains nearly the same number of parameters as the original (non-prune) model.\nConversely, the line chart on the right y-axis (color in red) displays the corresponding model accuracy. As expected, a clear trend emerges where higher pruning typically corresponds with lower accuracy levels.\nThis pattern highlights the essential trade-offs that need to be considered when optimizing the hyper-parameter  for pruning."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we presented a structured pruning method for Federated Learning (FL) systems that significantly reduces the model’s parameters, computational costs, and communication overhead without introducing sparsity into the weight matrix.\nIn addition, to tackle the challenge of choosing an optimal model architecture in FL environments, we introduced an automatic pruning algorithm that determines the optimal number of filters to prune.\nOur method effectively reduces up to 90% of parameters and FLOPS on the FEMNIST dataset and 80% on the CelebFaces dataset, with only a minimal loss in accuracy.\nAdditionally, when deployed on real Android devices, the pruned model cuts inference time by up to 50% and doubles the throughput.\nFurthermore, the pruned model decreases communication costs up to five times and maintains consistent performance across varying numbers of selected clients during the FL procedure.\naaai22"
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Reference",
+            "text": "babakniya2023revisiting.\n\n\\bibentryBibikar_Vikalo_Wang_Chen_2022.\n\n\\bibentrycaldas2018leaf .\n\n\\bibentrydai2022dispfl .\n\n\\bibentryglorot2010understanding .\n\n\\bibentryhan2015learning .\n\n\\bibentryhe2015delving .\n\n\\bibentryhe2016deep .\n\n\\bibentryhuang_distributed_2023 .\n\n\\bibentryhyeon2021fedpara .\n\n\\bibentryisik2023sparse .\n\n\\bibentryjiang_model_2023 .\n\n\\bibentryjiang2023computation .\n\n\\bibentryjiang2023complement .\n\n\\bibentryjia2024fedlps.\n \\bibentryjin2024fractional .\n\n\\bibentryli2017pruning .\n\n\\bibentryli2021lotteryfl .\n\n\\bibentryli2021fedmask .\n\n\\bibentryli2021talk.\n \\bibentryliu2018rethinking .\n\n\\bibentrymcmahan2017communication.\n \\bibentryqiu2022zerofl .\n\n\\bibentryslim_2017 .\n\n\\bibentryszegedy2015going .\n\n\\bibentryvahidian2021personalized .\n\n\\bibentrywu2020fedscr .\n\n\\bibentryxu2021accelerating .\n\n\\bibentryzhang2022fedduap."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<div class=\"ltx_flex_figure ltx_flex_table\">\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"S3.T1.st1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">(a) </span>Performance on FEMNIST dataset</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.st1.6\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.6.7.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.1\">Architecture</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st1.6.7.1.2\"># Conv</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.3\">Number</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st1.6.7.1.4\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.5\">FLOPS</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st1.6.7.1.6\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.7\">Accuracy</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.6.8.2\">\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st1.6.8.2.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.3\">params</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st1.6.8.2.4\">params</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.5\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st1.6.8.2.6\">FLOPS</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.7\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st1.1.1.2\">Conv</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st1.1.1.3\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.1.1.4\">56 126</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.1.1.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.1.1.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.1.1.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.1.1.7\">74.72</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.2.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st1.2.2.2\">Conv-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.2.2.3\">2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.2.2.4\">16 683</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.2.2.5\">70%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.2.2.6\">70%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.2.2.7\">74.22</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st1.3.3.2\">ResNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st1.3.3.3\">7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.3.3.4\">33 214</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.3.3.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.3.3.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.3.3.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.3.3.7\">79.29</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st1.4.4.2\">ResNet-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.4.4.3\">7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.4.4.4\">5 668</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.4.4.5\">82%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.4.4.6\">82%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.4.4.7\">74.55</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st1.5.5.2\">Inception</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st1.5.5.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.5.5.4\">246 236</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.5.5.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.5.5.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.5.5.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.5.5.7\">80.19</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S3.T1.st1.6.6.2\">Inception-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st1.6.6.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st1.6.6.4\">26 744</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st1.6.6.5\">89%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st1.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st1.6.6.6\">90%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st1.6.6.7\">78.81</td>\n</tr>\n</tbody>\n</table>\n</figure>\n</div>\n<div class=\"ltx_flex_break\"></div>\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"S3.T1.st2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">(b) </span>Performance on CelebFaces dataset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.st2.6\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.6.7.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.1\">Architecture</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st2.6.7.1.2\"># Conv</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.3\">Number</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st2.6.7.1.4\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.5\">FLOPS</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st2.6.7.1.6\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.7\">Accuracy</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.6.8.2\">\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st2.6.8.2.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.3\">params</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st2.6.8.2.4\">params</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.5\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st2.6.8.2.6\">FLOPS</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.7\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st2.1.1.2\">Conv</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st2.1.1.3\">4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.1.1.4\">80 930</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.1.1.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.1.1.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.1.1.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.1.1.7\">95.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.2.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st2.2.2.2\">Conv-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.2.2.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.2.2.4\">10 998</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.2.2.5\">86%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.2.2.6\">80%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.2.2.7\">92.59</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st2.3.3.2\">ResNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st2.3.3.3\">7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.3.3.4\">30 626</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.3.3.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.3.3.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.3.3.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.3.3.7\">89.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st2.4.4.2\">ResNet-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.4.4.3\">7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.4.4.4\">6 791</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.4.4.5\">77%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.4.4.6\">69%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.4.4.7\">85.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st2.5.5.2\">Inception</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st2.5.5.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.5.5.4\">243 752</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.5.5.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.5.5.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.5.5.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.5.5.7\">87.78</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S3.T1.st2.6.6.2\">Inception-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st2.6.6.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st2.6.6.4\">127 080</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st2.6.6.5\">47%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st2.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st2.6.6.6\">47%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st2.6.6.7\">86.23</td>\n</tr>\n</tbody>\n</table>\n</figure>\n</div>\n</div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>The results of our pruning method on the FEMNIST and CelebFaces datasets across Convolution, ResNet, and Inception architecture. We report the highest test accuracy achieved.</figcaption>\n</figure>",
+            "capture": "(a) Performance on FEMNIST dataset"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"S3.T1.st1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">(a) </span>Performance on FEMNIST dataset</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.st1.6\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.6.7.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.1\">Architecture</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st1.6.7.1.2\"># Conv</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.3\">Number</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st1.6.7.1.4\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.5\">FLOPS</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st1.6.7.1.6\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st1.6.7.1.7\">Accuracy</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.6.8.2\">\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st1.6.8.2.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.3\">params</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st1.6.8.2.4\">params</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.5\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st1.6.8.2.6\">FLOPS</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st1.6.8.2.7\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st1.1.1.2\">Conv</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st1.1.1.3\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.1.1.4\">56 126</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.1.1.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.1.1.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.1.1.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.1.1.7\">74.72</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.2.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st1.2.2.2\">Conv-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.2.2.3\">2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.2.2.4\">16 683</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.2.2.5\">70%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.2.2.6\">70%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.2.2.7\">74.22</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st1.3.3.2\">ResNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st1.3.3.3\">7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.3.3.4\">33 214</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.3.3.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.3.3.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.3.3.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.3.3.7\">79.29</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st1.4.4.2\">ResNet-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.4.4.3\">7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.4.4.4\">5 668</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.4.4.5\">82%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st1.4.4.6\">82%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st1.4.4.7\">74.55</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st1.5.5.2\">Inception</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st1.5.5.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.5.5.4\">246 236</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.5.5.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.5.5.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st1.5.5.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st1.5.5.7\">80.19</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st1.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S3.T1.st1.6.6.2\">Inception-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st1.6.6.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st1.6.6.4\">26 744</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st1.6.6.5\">89%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st1.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st1.6.6.6\">90%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st1.6.6.7\">78.81</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "(a) Performance on FEMNIST dataset"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"S3.T1.st2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">(b) </span>Performance on CelebFaces dataset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.st2.6\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.6.7.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.1\">Architecture</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st2.6.7.1.2\"># Conv</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.3\">Number</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st2.6.7.1.4\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.5\">FLOPS</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.st2.6.7.1.6\">Pruned %</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.st2.6.7.1.7\">Accuracy</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.6.8.2\">\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st2.6.8.2.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.3\">params</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st2.6.8.2.4\">params</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.5\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r\" id=\"S3.T1.st2.6.8.2.6\">FLOPS</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S3.T1.st2.6.8.2.7\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st2.1.1.2\">Conv</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st2.1.1.3\">4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.1.1.4\">80 930</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.1.1.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.1.1.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.1.1.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.1.1.7\">95.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.2.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st2.2.2.2\">Conv-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.2.2.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.2.2.4\">10 998</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.2.2.5\">86%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.2.2.6\">80%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.2.2.7\">92.59</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st2.3.3.2\">ResNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st2.3.3.3\">7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.3.3.4\">30 626</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.3.3.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.3.3.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.3.3.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.3.3.7\">89.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.st2.4.4.2\">ResNet-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.4.4.3\">7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.4.4.4\">6 791</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.4.4.5\">77%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.st2.4.4.6\">69%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.st2.4.4.7\">85.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.st2.5.5.2\">Inception</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.st2.5.5.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.5.5.4\">243 752</td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.5.5.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.5.5.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S3.T1.st2.5.5.6\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.st2.5.5.7\">87.78</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.st2.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S3.T1.st2.6.6.2\">Inception-pruned</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st2.6.6.3\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st2.6.6.4\">127 080</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st2.6.6.5\">47%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st2.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.st2.6.6.6\">47%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S3.T1.st2.6.6.7\">86.23</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "(b) Performance on CelebFaces dataset."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>The performance comparison between our model and other pruning methods on the FEMNIST dataset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.1\">Method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.2\">Prune Type</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.1.1.1.3\">Accuracy</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.2.1.1\">LotteryFL</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.2.1.2\">unstructured</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.2.1.3\">58.69</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.3.2.1\">FedPM</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.3.2.2\">unstructured</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.3.2.3\">61.29</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.4.3.1\">FedPara</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.4.3.2\">structured</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.4.3.3\">65.52</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.5.4.1\">PruneFL</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.5.4.2\">unstructured</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.5.4.3\">57.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.6.5.1\">FlashFL</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.6.5.2\">unstructured</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.6.5.3\">65.39</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.7.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.7.6.1\">FeDST</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.7.6.2\">unstructured</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.7.6.3\">52.34</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.8.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.8.7.1\">FeDST+FedProx</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.8.7.2\">unstructured</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.1.8.7.3\">52.94</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.9.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.1.9.8.1\">Our model</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.1.9.8.2\">structured</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.1.9.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.9.8.3.1\">74.22</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: The performance comparison between our model and other pruning methods on the FEMNIST dataset."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>The hardware information of several testing devices.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.1\">Devices</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.1.1.1.2\">Chip</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.1.1.1.3\">CPU cores</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.1.1.1.4\">RAM</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.2.1.1\">Google Pixel 3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.2.1.2\">Snapdragon 845</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.2.1.3\">8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.2.1.4\">8 GB</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.1.3.2.1\">Samsung A9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.3.2.2\">Snapdragon 660</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.3.2.3\">8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.3.2.4\">6 GB</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.1.4.3.1\">Samsung A53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.4.3.2\">Exynos 1280</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.4.3.3\">8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.4.3.4\">6 GB</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.1.5.4.1\">Dell Inspiron 15</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.5.4.2\">Intel i7-7700</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.5.4.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.5.4.4\">8 GB</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T3.1.6.5.1\">Dell Desktop</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.1.6.5.2\">Intel i7-4790</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.1.6.5.3\">8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.1.6.5.4\">16 GB</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: The hardware information of several testing devices."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.01759v1_figure_1.png",
+            "caption": "Figure 1: An overview of our pruning scheme in Federated Learning system.",
+            "url": "http://arxiv.org/html/2411.01759v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2411.01759v1_figure_2.png",
+            "caption": "Figure 2: An overview of our structured pruning algorithm, which assesses convolution filters based on the sum of their absolute values Snsubscript𝑆𝑛S_{n}italic_S start_POSTSUBSCRIPT italic_n end_POSTSUBSCRIPT. Filters that fall outside the boundary μs±k⁢σsplus-or-minussubscript𝜇𝑠𝑘subscript𝜎𝑠\\mu_{s}\\pm k\\sigma_{s}italic_μ start_POSTSUBSCRIPT italic_s end_POSTSUBSCRIPT ± italic_k italic_σ start_POSTSUBSCRIPT italic_s end_POSTSUBSCRIPT (where μssubscript𝜇𝑠\\mu_{s}italic_μ start_POSTSUBSCRIPT italic_s end_POSTSUBSCRIPT is the mean and σssubscript𝜎𝑠\\sigma_{s}italic_σ start_POSTSUBSCRIPT italic_s end_POSTSUBSCRIPT is the standard deviation of Snsubscript𝑆𝑛S_{n}italic_S start_POSTSUBSCRIPT italic_n end_POSTSUBSCRIPT) are pruned and highlighted in red.",
+            "url": "http://arxiv.org/html/2411.01759v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2411.01759v1_figure_3.png",
+            "caption": "Figure 3: An overview of pruning procedure for complex designed convolutional architecture. Prunable Conv indicates layers can be pruned by Algorithm 1. Non-prunable Conv is layers, which have a fixed number of filters and can not be pruned.",
+            "url": "http://arxiv.org/html/2411.01759v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2411.01759v1_figure_4.png",
+            "caption": "Figure 4: Evaluation of inference time (milliseconds) and throughput (samples per second) across five devices for various model architectures.",
+            "url": "http://arxiv.org/html/2411.01759v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2411.01759v1_figure_5.png",
+            "caption": "Figure 5: The diagram illustrates the model size and accuracy for various models. The size of each circle and the value adjacent to it represent the memory consumption (RAM) required for running the inference. Directed arrows show the transition from the original model to its pruned counterpart.",
+            "url": "http://arxiv.org/html/2411.01759v1/x5.png"
+        },
+        "6": {
+            "figure_path": "2411.01759v1_figure_6.png",
+            "caption": "Figure 6: Communication Cost across different convolutional architectures on the FEMNIST dataset.",
+            "url": "http://arxiv.org/html/2411.01759v1/x6.png"
+        },
+        "7": {
+            "figure_path": "2411.01759v1_figure_7.png",
+            "caption": "Figure 7: Uncertainty in model pruning across different client configurations on the FL system (c is the number of selected clients). Each error bar represent the mean number of parameters resulting from 10 different experimental runs.",
+            "url": "http://arxiv.org/html/2411.01759v1/x7.png"
+        },
+        "8": {
+            "figure_path": "2411.01759v1_figure_8.png",
+            "caption": "Figure 8: The Pareto Diagram shows the trade-off between pruning aggressive and accuracy retention across different values of hyper-parameter k𝑘kitalic_k.",
+            "url": "http://arxiv.org/html/2411.01759v1/x8.png"
+        }
+    },
+    "validation": true,
+    "references": [],
+    "url": "http://arxiv.org/html/2411.01759v1",
+    "Chart": [
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Recently, we have witnessed an increasing interest in shifting cloud computing to edge computing (li2021talk).",
+                "In fact, bringing computation to the edge of computer networks can reduce latency, benefiting real-time applications, such as autonomous driving (jin2024fractional).",
+                "On the other hand, the data generated, at an unprecedented rate, from billions of edge devices can be used for training and improving AI models (jia2024fedlps; nguyen2023attention).",
+                "In such scenarios, Federated Learning (FL) has emerged as a promising alternative to process such an extensive amount of data while preserving users’ privacy (mcmahan2017communication).",
+                "This is achieved by decentralizing the training process of machine learning (ML) models and keeping personal user data on clients’ devices.",
+                "Thus, training is performed locally and only the model parameters are sent to the central server.",
+                "The final global model is attained via aggregation of the parameters from all clients.",
+                "In the FL settings, where the primary training process occurs on devices with limited computational and storage resources, there is growing interest in developing strategies to decrease the model’s footprint.",
+                "Several studies, for instance, have proposed neural network pruning to reduce model size.",
+                "The frameworks proposed in (li2021lotteryfl) and (isik2023sparse) apply the lottery ticket hypothesis to the FL settings.",
+                "The work presented in (qiu2022zerofl) selects the top-k weights of local models to be sent back to the central server for aggregation.",
+                "In (Bibikar_Vikalo_Wang_Chen_2022), authors propose a sparse training approach tailored specifically for the FL settings.",
+                "A crucial limitation of such approaches is that they require pruning to be performed on the local devices.",
+                "This results in higher computational costs when compared to the normal local training.",
+                "Additionally, the differences in local models lead to different pruning masks, complicating the aggregation of these masks into the unified global model.",
+                "To overcome these problems, we propose a pruning procedure that is executed on the central server rather than on individual local devices.",
+                "It is important to note that the aforementioned works rely on unstructured pruning, which removes individual weight elements and results in a sparse network with many zero values.",
+                "Performing fast computations on sparse matrices requires support from specialized libraries, such as cuSPARSE, or hardware (e.g., NVIDIA Ampere GPU) and clients’ devices participating in FL training often lack such requirements.",
+                "Additionally, maintaining sparse data structures requires extra storage for information like compressed sparse rows or binary masks.",
+                "Thus, inspired by the structured pruning technique presented in (li2017pruning), which prunes entire filters rather than individual weights, this paper proposes pruning filters in convolutional networks, maintaining the dense structure of the global model while ensuring compatibility with the simple computational capabilities of client devices.",
+                "While centralized learning allows access to the training data and therefore proper tuning of pruning hyper-parameters, such as the sparsity fraction and the number of pruned layers, decentralized learning presents the inability to examine the whole training data directly during training.",
+                "This makes it difficult to choose a suitable model architecture.",
+                "For example, in the FL settings, we cannot perform a grid search to determine the optimal number of filters in a convolutional neural network (CNN).",
+                "To address this challenge, we propose an automatic pruning algorithm, which dynamically defines the pruning boundaries and removes redundant filters without disrupting the FL procedure.",
+                "The proposed framework for pruning CNNs in the FL settings is illustrated in Figure 1 .",
+                "The FL training procedure is divided into two sub-stages.",
+                "First, we perform automatic pruning to identify the well-suited architecture, as depicted in Figure 1 -a.",
+                "This phase involves dynamically eliminating unnecessary filters to reduce the model’s size without yet considering the accuracy of the global model.",
+                "After obtaining the final global model architecture, we proceed with the standard FL training phase (Figure 1 -b).",
+                "The second stage is dedicated to training the final global model to achieve the desired accuracy for the specific task.",
+                "Below, we summarize the four main contributions of our work: We designed a pruning scheme for FL that significantly reduces redundant parameters/FLOPS in the global model while maintaining the desired accuracy.",
+                "Additionally, the pruning procedure runs on the central server, reducing computational burdens for local clients.",
+                "We proposed a structured pruning algorithm that automatically determines the pruning boundary and preserves a dense network structure, ensuring fast computation on basic client hardware.",
+                "Extensive experiments show that our pruning algorithm is effective across various architectures, including CNNs, ResNet, and Inception.",
+                "Additionally, the pruned models significantly reduce inference time on real-world Android devices.",
+                "We also present supplemental studies showing improvements in communication costs and consistency when training with varying random numbers of selected clients in the FL system.",
+                "The rest of the paper is organized as follows.",
+                "Section 2 presents the related work in network pruning, besides summarizing the differences between our paper and existing work.",
+                "Section 3 introduces our proposed method to prune convolutional neural networks in the FL settings.",
+                "In Section 4 , we conduct extensive experiments to validate the superior performance of our method, followed by the concluding remarks in Section 5 ."
+            ],
+            "3.2": [
+                "The overall procedure of the proposed pruning method in the FL system is illustrated in Figure 1 , which includes two main stages: architecture search by pruning and FL training.",
+                "Stage 1: Architecture search by pruning.",
+                "The automatic pruning Algorithm 1 is applied to the global model at each round of FL training.",
+                "The detailed procedure for the architecture search stage is depicted in Figure 1 -a, and is described as follows: The server sends a global model to the selected subset of clients.",
+                "Clients receive the global model and perform local training on private datasets.",
+                "All clients send back the trained local model to the server.",
+                "The server aggregates all local models into the new global model.",
+                "The server prunes the new global model using the automatic pruning Algorithm 1 .",
+                "In the above process, steps 1-5 are repeated until discovering a suitable architecture.",
+                "We adopt a simple early stopping schedule to stop the architecture search stage: after rounds (=3 in the experiment), if the number of parameters in the global model does not decrease, we halt the architecture search stage.",
+                "That showcases another advantage of automatic pruning: there is no need to explicitly specify the number of pruning rounds, as the determination is made automatically during the training process.",
+                "In step 4, we utilize the standard FedAvg (mcmahan2017communication) on each round to aggregate all trained local models into a new global model.",
+                "Since clients do not prune their local models, all of which share the same architecture, no additional aggregation scheme is necessary.",
+                "Moreover, because pruning occurs on the server side, it mitigates potential issues for less powerful client devices.",
+                "Stage 2: Federated Learning training.",
+                "After the first architecture search stage, we obtain the final global model architecture.",
+                "Subsequently, we proceed with the standard Federated Learning training stage utilizing the selected architecture.",
+                "The primary objective of this second stage is to fully optimize the model’s performance for the specific task we are working on."
+            ]
+        },
+        "2": {
+            "3.1": [
+                "There are two approaches for determining the number of layers to prune: uniform pruning and automatic pruning (liu2018rethinking).",
+                "In uniform pruning, the same number of weights/filters is removed at each epoch throughout the training process.",
+                "The uniform pruning works well in centralized learning, where the entire training dataset is fully accessible, facilitating the selection of optimal architecture based on validation performance criteria.",
+                "However, in the context of FL, automatic pruning becomes an intelligent strategy due to the challenge of selecting optimal pruning hyper-parameters, without entirely access to the training data.",
+                "To effectively perform automatic pruning, we proposed Algorithm 1 .",
+                "This algorithm not only automatically eliminates redundant filters, but also retains the dense structure of the model architecture.",
+                "The illustration of the pruning algorithm is described in Figure 2 .",
+                "Although Algorithm 1 is specifically described for 2D convolutional filters, it can be extended to other types of convolutional filters, such as 1D and 3D filters.",
+                "For 1D filters, the algorithm would sum the absolute values of elements along a single dimension.",
+                "For 3D filters, the algorithm would sum the absolute values across three dimensions.",
+                "In both cases, the computation of the mean, standard deviation, and pruning criteria should be appropriately adapted to account for the dimension of the filters.",
+                "Input: : initialized weight matrix : number of 2D filters : filter dimension : constant defining pruning boundary Output: : remained weight matrix Algorithm: The utilization of the mean () and standard deviation () of the sum absolute values () across all filters to establish a pruning boundary offers a statistical intuition for assessing the influence of filters on the prediction.",
+                "Filters exhibiting lower values contribute minimally to the output, suggesting limited contribution.",
+                "Conversely, exceptionally high values may introduce excessive noise, potentially disrupting the output.",
+                "By incorporating a scaling factor into the boundary definition, the algorithm allows for flexible adjustment between aggressive pruning (lower ) and performance retention (higher ).",
+                "For straightforward CNN architectures (AlexNet or VGG network), layer-by-layer pruning is easily applicable, as discussed in Algorithm 1 .",
+                "However, in more complicated architectures, such as residual blocks (he2016deep) or inception modules (szegedy2015going), pruning filters become more complex.",
+                "Firstly, in a residual block (Figure 3 .a), pruning the first convolutional layer is permissible because it does not alter the output shape.",
+                "However, pruning the second convolutional layer is not advisable, as it directly affects the output shape of the residual block, potentially disrupting the entire network.",
+                "Secondly, in inception modules (Figure 3 .b), all convolutional layers can be pruned independently.",
+                "This flexibility stems from the inception module’s design, which employs concatenation operations at the end rather than requiring consistent shapes through element-wise operations.",
+                "As a result, pruning filters within an inception block can be done individually without affecting other parts of the network."
+            ]
+        },
+        "3": {
+            "3.1": [
+                "There are two approaches for determining the number of layers to prune: uniform pruning and automatic pruning (liu2018rethinking).",
+                "In uniform pruning, the same number of weights/filters is removed at each epoch throughout the training process.",
+                "The uniform pruning works well in centralized learning, where the entire training dataset is fully accessible, facilitating the selection of optimal architecture based on validation performance criteria.",
+                "However, in the context of FL, automatic pruning becomes an intelligent strategy due to the challenge of selecting optimal pruning hyper-parameters, without entirely access to the training data.",
+                "To effectively perform automatic pruning, we proposed Algorithm 1 .",
+                "This algorithm not only automatically eliminates redundant filters, but also retains the dense structure of the model architecture.",
+                "The illustration of the pruning algorithm is described in Figure 2 .",
+                "Although Algorithm 1 is specifically described for 2D convolutional filters, it can be extended to other types of convolutional filters, such as 1D and 3D filters.",
+                "For 1D filters, the algorithm would sum the absolute values of elements along a single dimension.",
+                "For 3D filters, the algorithm would sum the absolute values across three dimensions.",
+                "In both cases, the computation of the mean, standard deviation, and pruning criteria should be appropriately adapted to account for the dimension of the filters.",
+                "Input: : initialized weight matrix : number of 2D filters : filter dimension : constant defining pruning boundary Output: : remained weight matrix Algorithm: The utilization of the mean () and standard deviation () of the sum absolute values () across all filters to establish a pruning boundary offers a statistical intuition for assessing the influence of filters on the prediction.",
+                "Filters exhibiting lower values contribute minimally to the output, suggesting limited contribution.",
+                "Conversely, exceptionally high values may introduce excessive noise, potentially disrupting the output.",
+                "By incorporating a scaling factor into the boundary definition, the algorithm allows for flexible adjustment between aggressive pruning (lower ) and performance retention (higher ).",
+                "For straightforward CNN architectures (AlexNet or VGG network), layer-by-layer pruning is easily applicable, as discussed in Algorithm 1 .",
+                "However, in more complicated architectures, such as residual blocks (he2016deep) or inception modules (szegedy2015going), pruning filters become more complex.",
+                "Firstly, in a residual block (Figure 3 .a), pruning the first convolutional layer is permissible because it does not alter the output shape.",
+                "However, pruning the second convolutional layer is not advisable, as it directly affects the output shape of the residual block, potentially disrupting the entire network.",
+                "Secondly, in inception modules (Figure 3 .b), all convolutional layers can be pruned independently.",
+                "This flexibility stems from the inception module’s design, which employs concatenation operations at the end rather than requiring consistent shapes through element-wise operations.",
+                "As a result, pruning filters within an inception block can be done individually without affecting other parts of the network."
+            ]
+        },
+        "4": {
+            "4.3": [
+                "In this section, we present the results of deploying the pruned model on various real-world devices, such as smartphones, personal laptops, and desktops.",
+                "On mobile scenarios, the pruned model was integrated into a Java-based mobile application for Android devices such as the Google Pixel 3, Samsung Galaxy A9, and Samsung Galaxy A53.",
+                "On desktop scenarios, the model was incorporated into a Python-based application using Streamlit, a framework designed for building interactive web applications, which was executed on a Dell Inspiron laptop and a Dell desktop.",
+                "The reader can refer to Table 3 for detailed information regarding the devices used herein.",
+                "By embedding the pruned model into these devices, we were able to assess its performance in a simulated practical real-world environment.",
+                "Android devices currently offer limited support for well-known deep learning frameworks such as TensorFlow and PyTorch.",
+                "To handle this limitation, we converted the trained model into the TensorFlow Lite (tflite) format, which is a lightweight model format for mobile environments.",
+                "For practical application, we utilize a model trained on the CelebFaces dataset to classify images as male or female.",
+                "We evaluated the effectiveness of the pruning method by examining inference time and throughput.",
+                "Inference time refers to the duration required to perform a single inference operation on an image, excluding auxiliary tasks such as image loading and data processing.",
+                "Throughput is defined as the number of samples (images) the model can process per second.",
+                "This metric is crucial for evaluating the model’s ability to manage a high volume of predictions within a specific time frame.",
+                "Figure 4 describes the comparison in terms of inference time and throughput between the original and the pruned models across four different devices.",
+                "The results indicate that the pruned model cuts the inference time by nearly half and doubles the throughput on all tested devices, demonstrating a substantial improvement in efficiency.",
+                "For instance, in a standard convolutional architecture, the throughput on a Dell Desktop increased from 500 to 1000 samples per second.",
+                "When deploying deep learning models into real-world applications, it is crucial to consider several factors beyond inference time.",
+                "Figure 5 illustrates a comparison between the original and pruned models based on several criteria, including model size, accuracy, and memory usage.",
+                "The experiments were conducted using the tflite model format on an Ubuntu Dell Desktop.",
+                "The outcomes demonstrate that in all tested architectures, the proposed pruning method significantly reduced the required disk space when compared to their original counterpart, making our solution more suitable for devices with storage constraints.",
+                "Additionally, memory consumption (RAM) during the inference phase was significantly lower in the pruned models.",
+                "This reduction in both model size and memory usage enhances the feasibility of deploying these models on devices with limited resources."
+            ]
+        },
+        "5": {
+            "4.3": [
+                "In this section, we present the results of deploying the pruned model on various real-world devices, such as smartphones, personal laptops, and desktops.",
+                "On mobile scenarios, the pruned model was integrated into a Java-based mobile application for Android devices such as the Google Pixel 3, Samsung Galaxy A9, and Samsung Galaxy A53.",
+                "On desktop scenarios, the model was incorporated into a Python-based application using Streamlit, a framework designed for building interactive web applications, which was executed on a Dell Inspiron laptop and a Dell desktop.",
+                "The reader can refer to Table 3 for detailed information regarding the devices used herein.",
+                "By embedding the pruned model into these devices, we were able to assess its performance in a simulated practical real-world environment.",
+                "Android devices currently offer limited support for well-known deep learning frameworks such as TensorFlow and PyTorch.",
+                "To handle this limitation, we converted the trained model into the TensorFlow Lite (tflite) format, which is a lightweight model format for mobile environments.",
+                "For practical application, we utilize a model trained on the CelebFaces dataset to classify images as male or female.",
+                "We evaluated the effectiveness of the pruning method by examining inference time and throughput.",
+                "Inference time refers to the duration required to perform a single inference operation on an image, excluding auxiliary tasks such as image loading and data processing.",
+                "Throughput is defined as the number of samples (images) the model can process per second.",
+                "This metric is crucial for evaluating the model’s ability to manage a high volume of predictions within a specific time frame.",
+                "Figure 4 describes the comparison in terms of inference time and throughput between the original and the pruned models across four different devices.",
+                "The results indicate that the pruned model cuts the inference time by nearly half and doubles the throughput on all tested devices, demonstrating a substantial improvement in efficiency.",
+                "For instance, in a standard convolutional architecture, the throughput on a Dell Desktop increased from 500 to 1000 samples per second.",
+                "When deploying deep learning models into real-world applications, it is crucial to consider several factors beyond inference time.",
+                "Figure 5 illustrates a comparison between the original and pruned models based on several criteria, including model size, accuracy, and memory usage.",
+                "The experiments were conducted using the tflite model format on an Ubuntu Dell Desktop.",
+                "The outcomes demonstrate that in all tested architectures, the proposed pruning method significantly reduced the required disk space when compared to their original counterpart, making our solution more suitable for devices with storage constraints.",
+                "Additionally, memory consumption (RAM) during the inference phase was significantly lower in the pruned models.",
+                "This reduction in both model size and memory usage enhances the feasibility of deploying these models on devices with limited resources."
+            ]
+        },
+        "6": {
+            "4.4": [
+                "In this section, we evaluate communication cost, which is defined as the total amount of data transferred between server and clients during the FL training process.",
+                "For this experiment, we conducted 100 rounds of FL training and calculated the total communication cost by summing the data transferred in all rounds.",
+                "The data transferred is determined by the size of the model when sent from the server to the client and vice versa.",
+                "Specifically, the model size is calculated by multiplying the number of model parameters by the size of each parameter element.",
+                "In our default setup, we use float32 elements, which are 4 bytes each.",
+                "Figure 6 illustrates the communication cost across various convolutional architectures, including Convolution, ResNet, and Inception on the FEMNIST dataset.",
+                "In all cases, our pruning method significantly reduces the communication cost compared to normal training.",
+                "Notably, in the experiments involving vanilla Conv (Figure 6 .a) and Inception (Figure 6 .c), the cost is reduced up to 5 times.",
+                "This reduction is a result of our model being progressively pruned during the FL training process.",
+                "Consequently, the required communication cost diminishes and enhances the overall efficiency of the FL process.",
+                "In the FL systems, the number of clients participating in each round can vary due to various factors like availability and connectivity.",
+                "To ensure the robustness of our proposed pruning technique, we conducted a series of experiments.",
+                "Specifically, we tested the pruning technique with different numbers of selected clients, including 5, 10, and 50 clients per round, which allowed us to evaluate how well the pruning technique performs under different number of client participation.",
+                "These experiments were performed using the FEMNIST dataset and involved various neural network architectures (Conv, ResNet, and Inception architecture).",
+                "The error bar in Figure 7 visualizes the uncertainty associated with the performance of a pruning algorithm in FL system across different numbers of clients.",
+                "The x-axis represents the different client numbers per round in the FL training process and the y-axis represents the number parameters of the pruned model.",
+                "On each architecture, the mean value of the retained parameters (represented by the height of each bar) remains approximately the same value when training with different numbers of selected clients.",
+                "This consistency indicates that our pruning method maintains stable performance regardless of the number of clients participating in each training round.",
+                "This robustness is particularly noteworthy given the inherent variability in the Federated Learning (FL) process."
+            ]
+        },
+        "7": {
+            "4.4": [
+                "In this section, we evaluate communication cost, which is defined as the total amount of data transferred between server and clients during the FL training process.",
+                "For this experiment, we conducted 100 rounds of FL training and calculated the total communication cost by summing the data transferred in all rounds.",
+                "The data transferred is determined by the size of the model when sent from the server to the client and vice versa.",
+                "Specifically, the model size is calculated by multiplying the number of model parameters by the size of each parameter element.",
+                "In our default setup, we use float32 elements, which are 4 bytes each.",
+                "Figure 6 illustrates the communication cost across various convolutional architectures, including Convolution, ResNet, and Inception on the FEMNIST dataset.",
+                "In all cases, our pruning method significantly reduces the communication cost compared to normal training.",
+                "Notably, in the experiments involving vanilla Conv (Figure 6 .a) and Inception (Figure 6 .c), the cost is reduced up to 5 times.",
+                "This reduction is a result of our model being progressively pruned during the FL training process.",
+                "Consequently, the required communication cost diminishes and enhances the overall efficiency of the FL process.",
+                "In the FL systems, the number of clients participating in each round can vary due to various factors like availability and connectivity.",
+                "To ensure the robustness of our proposed pruning technique, we conducted a series of experiments.",
+                "Specifically, we tested the pruning technique with different numbers of selected clients, including 5, 10, and 50 clients per round, which allowed us to evaluate how well the pruning technique performs under different number of client participation.",
+                "These experiments were performed using the FEMNIST dataset and involved various neural network architectures (Conv, ResNet, and Inception architecture).",
+                "The error bar in Figure 7 visualizes the uncertainty associated with the performance of a pruning algorithm in FL system across different numbers of clients.",
+                "The x-axis represents the different client numbers per round in the FL training process and the y-axis represents the number parameters of the pruned model.",
+                "On each architecture, the mean value of the retained parameters (represented by the height of each bar) remains approximately the same value when training with different numbers of selected clients.",
+                "This consistency indicates that our pruning method maintains stable performance regardless of the number of clients participating in each training round.",
+                "This robustness is particularly noteworthy given the inherent variability in the Federated Learning (FL) process."
+            ]
+        },
+        "8": {
+            "4.5": [
+                "In this subsection, we conduct an ablation study to deepen our understanding of how the hyper-parameter affects the performance of pruning Algorithm 1 .",
+                "Specifically, we perform experiments using the convolutional architecture on two datasets FEMNIST and CelebFaces with values set at 2.0, 2.5, and 3.0 respectively.",
+                "The Pareto Diagram, shown in Figure 8 , illustrates the trade-off between a number of parameters (in thousands) and model accuracy, demonstrating the impact of varying .",
+                "The bar chart, colored in blue and plotted on the left y-axis, represents the number of parameters of the pruned model, illustrating the aggressiveness of the pruning process at each value of .",
+                "As decreases, a greater proportion of the model is pruned, reflecting a more aggressive reduction in model size.",
+                "Interestingly, when , the pruned model retains nearly the same number of parameters as the original (non-prune) model.",
+                "Conversely, the line chart on the right y-axis (color in red) displays the corresponding model accuracy.",
+                "As expected, a clear trend emerges where higher pruning typically corresponds with lower accuracy levels.",
+                "This pattern highlights the essential trade-offs that need to be considered when optimizing the hyper-parameter for pruning."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1": [
+                "We evaluate the performance of our pruning method on three convolutional neural network architectures: Vanilla Convolution, ResNet, and Inception.",
+                "The filter size is 5x5, and the number of filters for each model is detailed in Table 1.",
+                "All models were trained from scratch, using cross entropy as loss function and Adam as optimizer.",
+                "To simulate real-world conditions as closely as possible, we use the standard LEAF benchmark (caldas2018leaf) with the FEMNIST and CelebFaces datasets.",
+                "The FEMNIST dataset includes more than 800,000 images with size of 28x28 pixels and the task is a digit classification problem with 62 output categories.",
+                "The CelebFaces dataset includes RGB images with 82x82x3 pixels, with each sample containing a human face to be predicted as male or female by the proposed model.",
+                "On client devices, we limit the local training to 5 epochs with batch size equal 32 due to the constrained computing power of clients, particularly mobile and IoT devices.",
+                "Regarding the FL system, we randomly choose 10% clients in each round, with a total of 500 rounds considered in our experiments."
+            ],
+            "4.2": [
+                "We will begin by examining the impact of the pruned model in the Federated Learning (FL) system.",
+                "The primary objective of this comparison is to highlight the ability of our method to achieve maintain acceptable accuracy with minimal storage cost (number of parameter) computation cost (FLOPS).",
+                "Table 1 describes the number of parameters and FLOPS reduced after applying pruning.",
+                "Results are attained from the FEMNIST and CelebFaces datasets.",
+                "In all cases, our method significantly reduced the number of parameters/FLOPS and the accuracy is maintained to acceptable levels.",
+                "For instance, in the case of the Inception architecture on the FEMNIST dataset, the number of parameters and FLOPS are reduced by 90% while the accuracy is reduced by only 2%.",
+                "Despite the complexity of the CelebFaces dataset (200,000 RGB images), our pruning method still achieves promising results.",
+                "Notably, with the Conv architecture, the number of parameters is reduced by 86% but the accuracy is only reduced by about 3%.",
+                "In addition, we also compared the accuracy of our pruned model with other methods on the FEMNIST dataset, as shown in Table 2 .",
+                "To ensure comparison closely follows the original papers, we used their publicly repository.",
+                "The results show that our method achieves 74.22% accuracy, which outperform other methods.",
+                "One explanation for this result is that our pruning method preserves the dense structure of the model, which facilitates the global model aggregation on the FL system."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "We will begin by examining the impact of the pruned model in the Federated Learning (FL) system.",
+                "The primary objective of this comparison is to highlight the ability of our method to achieve maintain acceptable accuracy with minimal storage cost (number of parameter) computation cost (FLOPS).",
+                "Table 1 describes the number of parameters and FLOPS reduced after applying pruning.",
+                "Results are attained from the FEMNIST and CelebFaces datasets.",
+                "In all cases, our method significantly reduced the number of parameters/FLOPS and the accuracy is maintained to acceptable levels.",
+                "For instance, in the case of the Inception architecture on the FEMNIST dataset, the number of parameters and FLOPS are reduced by 90% while the accuracy is reduced by only 2%.",
+                "Despite the complexity of the CelebFaces dataset (200,000 RGB images), our pruning method still achieves promising results.",
+                "Notably, with the Conv architecture, the number of parameters is reduced by 86% but the accuracy is only reduced by about 3%.",
+                "In addition, we also compared the accuracy of our pruned model with other methods on the FEMNIST dataset, as shown in Table 2 .",
+                "To ensure comparison closely follows the original papers, we used their publicly repository.",
+                "The results show that our method achieves 74.22% accuracy, which outperform other methods.",
+                "One explanation for this result is that our pruning method preserves the dense structure of the model, which facilitates the global model aggregation on the FL system."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "In this section, we present the results of deploying the pruned model on various real-world devices, such as smartphones, personal laptops, and desktops.",
+                "On mobile scenarios, the pruned model was integrated into a Java-based mobile application for Android devices such as the Google Pixel 3, Samsung Galaxy A9, and Samsung Galaxy A53.",
+                "On desktop scenarios, the model was incorporated into a Python-based application using Streamlit, a framework designed for building interactive web applications, which was executed on a Dell Inspiron laptop and a Dell desktop.",
+                "The reader can refer to Table 3 for detailed information regarding the devices used herein.",
+                "By embedding the pruned model into these devices, we were able to assess its performance in a simulated practical real-world environment.",
+                "Android devices currently offer limited support for well-known deep learning frameworks such as TensorFlow and PyTorch.",
+                "To handle this limitation, we converted the trained model into the TensorFlow Lite (tflite) format, which is a lightweight model format for mobile environments.",
+                "For practical application, we utilize a model trained on the CelebFaces dataset to classify images as male or female.",
+                "We evaluated the effectiveness of the pruning method by examining inference time and throughput.",
+                "Inference time refers to the duration required to perform a single inference operation on an image, excluding auxiliary tasks such as image loading and data processing.",
+                "Throughput is defined as the number of samples (images) the model can process per second.",
+                "This metric is crucial for evaluating the model’s ability to manage a high volume of predictions within a specific time frame.",
+                "Figure 4 describes the comparison in terms of inference time and throughput between the original and the pruned models across four different devices.",
+                "The results indicate that the pruned model cuts the inference time by nearly half and doubles the throughput on all tested devices, demonstrating a substantial improvement in efficiency.",
+                "For instance, in a standard convolutional architecture, the throughput on a Dell Desktop increased from 500 to 1000 samples per second.",
+                "When deploying deep learning models into real-world applications, it is crucial to consider several factors beyond inference time.",
+                "Figure 5 illustrates a comparison between the original and pruned models based on several criteria, including model size, accuracy, and memory usage.",
+                "The experiments were conducted using the tflite model format on an Ubuntu Dell Desktop.",
+                "The outcomes demonstrate that in all tested architectures, the proposed pruning method significantly reduced the required disk space when compared to their original counterpart, making our solution more suitable for devices with storage constraints.",
+                "Additionally, memory consumption (RAM) during the inference phase was significantly lower in the pruned models.",
+                "This reduction in both model size and memory usage enhances the feasibility of deploying these models on devices with limited resources."
+            ]
+        },
+        "4": {},
+        "5": {}
+    },
+    "image_result": {
+        "4": {
+            "4.3": {
+                "related_sentences_ids": [
+                    8,
+                    10,
+                    11,
+                    13,
+                    14
+                ]
+            }
+        },
+        "5": {
+            "4.3": {
+                "related_sentences_ids": [
+                    16,
+                    17,
+                    18,
+                    19,
+                    20
+                ]
+            }
+        },
+        "6": {
+            "4.4": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "7": {
+            "4.4": {
+                "related_sentences_ids": [
+                    14,
+                    15,
+                    16,
+                    17,
+                    18
+                ]
+            }
+        },
+        "8": {
+            "4.5": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    1,
+                    4
+                ]
+            },
+            "4.2": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    3,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20
+                ]
+            }
+        }
+    }
+}

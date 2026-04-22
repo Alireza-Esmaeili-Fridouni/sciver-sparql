@@ -1,0 +1,657 @@
+{
+    "title": "LISTN: Lexicon induction with socio-temporal nuance",
+    "abstract": "Research on extremist online communities frequently utilizes linguistic analysis to explore group dynamics and behaviour. Existing studies often rely on outdated lexicons that do not capture the evolving nature of in-group language, nor the social structure of the community. This paper proposes a novel method for inducing in-group lexicons which incorporates its socio-temporal context. Using dynamic word and user embeddings trained on conversations from online anti-women communities, our approach outperforms prior methods for lexicon induction. We provide a new lexicon of manosphere terms, validated by human experts, which quantifies the relevance of each term to a specific sub-community. We present novel insights on in-group language which illustrate the utility of this approach.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Language cues are often used to investigate extremist movements (Baele et al., 2023  ###reference_b2###; Vergani and Bliuc, 2015  ###reference_b25###) or to analyse the behaviour of group members (Fernandez et al., 2018  ###reference_b13###). One reason for this is that groups have a tendency to develop distinctive vernaculars, also known as in-group language. According to Drake (1980  ###reference_b9###), in-group language plays two important social roles within groups: first, it can obscure the discussions of the group from out-group onlookers or moderators, which is of particular importance to deviant and extremist online communities (Chancellor et al., 2016  ###reference_b4###); and second, it signals cohesion and solidarity with a group by illustrating an awareness and acceptance of their norms. Since this type of informal language evolves rapidly (Stewart and Eisenstein, 2018  ###reference_b24###), the use of recent lexical innovations of the group is a strong signal of group belonging (Danescu-Niculescu-Mizil et al., 2013  ###reference_b5###; Zhang et al., 2017  ###reference_b28###).\nStudies that use hand-compiled lexicons are dependent on the skill of the lexicon builders (Havaldar et al., 2024  ###reference_b15###). In the case of in-group language, there are subtle signals that are challenging to identify as an out-group member (Mendelsohn et al., 2023  ###reference_b17###), especially given the scale of modern text corpora. Since manual lexicon building is expensive, there is a tendency not to update lexicons frequently. For example, Rowe and Saif (2016  ###reference_b22###) include a 7 year old lexicon in their study on online pro-ISIS language. These factors impact the value of the lexicon with resulting negative effect on the quality of downstream studies.\nDespite the highly dynamic and social nature of groups and their language, existing methods for computationally inducing in-group language tend to focus only on linguistic information. For example, Lucy and Bamman (2021  ###reference_b16###) use statistical properties of word occurrences and contextualised word embeddings. Similarly, Farrell et al. (2020  ###reference_b11###) and Yoder et al. (2023  ###reference_b27###) use approaches based on topic models and static word embeddings.\nIn this work, we propose methods for lexicon induction with socio-temporal nuance (LISTN). Our approach leverages dynamic word and user embeddings, developed in a recent work by De Kock (2024  ###reference_b7###), in the context of online anti-women communities collectively known as the manosphere. Our experiments indicate that LISTN-based methods outperform a range of baselines based on prior work, achieving an average precision score of 0.77 on a newly crafted test set for lexicon induction. We use existing lexicons of manosphere language and human expert validation in our evaluation, and release a lexicon of 455 new manosphere terms with scores representing their relevance to specific manosphere subcommunities.\nUsing this lexicon, we further find that word embeddings of in-group terms tend to be more static (i.e. showing less variation across timesteps) compared to words of similar frequencies in the general vocabulary. We further investigate the interaction of in-group language and violent language in the manosphere, finding that there is a positive correlation () but that the strength of the relationship varies for different subcommunities. Finally, we look at the overlap in vernacular between the different groups, finding that Incels are the most distinctive in their in-group language. Our findings provide quantitative support for prior claims in sociological studies of relationships between different sub-groups of the manosphere."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Socio-temporal models of language",
+            "text": "As mentioned in Section 1  ###reference_###, we leverage word and user embeddings from prior work. The architecture of Yao et al. (2018  ###reference_b26###) deconstructs user-content representations over different timesteps, which yields dynamic user embeddings and word embeddings. A recent work by De Kock (2024  ###reference_b7###) extended this model, proposing a joint model for community structure and language, which accounts for temporal evolution in both factors. They show that the resulting embeddings capture finegrained changes in the relevance of a term to a community, and to sub-groups within the community.\nTo induce lexicons with such a joint model, we use pretrained embeddings for both of the abovementioned architectures, as produced by De Kock (2024  ###reference_b7###), in this work. The models are pretrained on data from the manosphere, which is known to have highly distinctive and dynamic in-group language (Bogetić, 2023  ###reference_b3###; Farrell et al., 2020  ###reference_b11###) and sub-group structure (Ribeiro et al., 2021  ###reference_b20###), making it well-suited for our focus on socio-temporal context. Below we review the architectures and the training data used. Full details are provided in the respective papers."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "LISTN",
+            "text": "Using the models described in Section 2  ###reference_###, we evaluate a number of approaches for inducing lexicons. We refer to these methods as LISTN: lexicon-induction with socio-temporal nuance, and distinguish between LISTN-CA (jointly training on content and adjacency matrices) and LISTN-C (using only the content matrix).\nRecall that the user-content matrix  is constructed using PMI to compare how often a user uses a term compared to a large background corpus. To use the resulting word embeddings  and user embeddings  for lexicon induction, we evaluate several methods based on the low-rank reconstruction , referred to as the relevance of a word to a user by De Kock (2024  ###reference_b7###). The rationale is that we hope to find words which are used more often than expected (as indicated by PMI), using embeddings to provide a more nuanced view of a word or user compared to word frequencies. Farrell et al. (2020  ###reference_b11###) find that the usage of in-group terms varies between the different manosphere subcommunities.\nTherefore, we explore several methods that allow for sub-group specialisation."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experimental setup",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Task definition",
+            "text": "The goal of this work is to induce lexicons of manosphere language. For the purpose of evaluation, we focus on single-token lexical innovations. Our rationale for this task definition is provided below.\nA challenge in evaluating lexicons is that they are not a precise science and often rely on subjective expert judgment, as discussed in Section 1  ###reference_###. For example, the lexica in Table 3  ###reference_### contain words such as hurt and dumb, which represent borderline cases in deciding whether they are sufficiently relevant for inclusion. A further challenge is that dogwhistles (words that take on a special meaning within an in-group that is different from its meaning to the general population) are difficult for researchers to identify (Lucy and Bamman, 2021  ###reference_b16###; Mendelsohn et al., 2023  ###reference_b17###).\nTo address these challenges, we focus on lexical innovations in our evaluation. Lexical innovations are a form of in-group language which involve non-standard or extragrammatical words (Slotta, 2016  ###reference_b23###); for example, “foid” is a common derogatory term for a woman in the Incel community. Lexical innovations provide a clearer decision boundary as they tend to be more easily attributed to a specific community. Notably, this is a constraint on the evaluation and not a limitation of the method; all methods used in this work can produce scores for standard and non-standard language alike.\nA set of standard words are required in order to identify non-standard words, or lexical innovations. For this purpose, we use the vocabulary of GloVe-400k (Pennington et al., 2014  ###reference_b19###), which is based on news and Wikipedia articles. We make an exception to include in-vocabulary words from existing manosphere lexicons in our evaluation, irrespective of whether they are lexical innovations. Since prior work has deemed these terms to be of particular importance to the manosphere, we consider them to be relevant and useful for evaluation.\nFinally, we consider only single-token words to limit the vocabulary size. Future work may investigate N-gram models, since multi-word in-group expressions are also observed in the data. However, the common multi-word expressions are often made into acronyms; for example, AWALT is an acronym of “all women are like that”."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Baselines",
+            "text": "We use baselines based on two prior lexicon induction approaches:\nWe train a word2vec model (Mikolov et al., 2013  ###reference_b18###) on the same subset of posts used to train the LISTN models. We then use a bootstrap method to find the nearest neighbours of a lexicon of known manosphere terms using cosine similarity. Similar approaches are followed by Yoder et al. (2023  ###reference_b27###), Farrell et al. (2020  ###reference_b11###) and Havaldar et al. (2024  ###reference_b15###) for lexicon expansion.\nSimilar to Lucy and Bamman (2021  ###reference_b16###) and Zhang et al. (2017  ###reference_b28###), we evaluate variants of PMI, including normalised PMI (NPMI). Given a word  and a particular setting (e.g. subreddit or community) :\nProbabilities are calculated based on word frequencies. To determine  and , we use the same background corpus used to construct the  matrix. The (N)PMI of a term is then calculated based on its probability in our training set compared to the background corpus. To account for potential sub-group specialisation, we also evaluate (N)PMI on a subreddit and category level. We use the maximum PMI for a given word across the set of subcommunities to produce its score. Finally, we evaluate the (N)PMI of the full community using monthly slices of data and maximum aggregation."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Existing lexicons",
+            "text": "We use existing lexicons of manosphere language as basis for evaluating our methods. The lexicons and the number of terms, filtered to include only terms that are in our corpus, are shown in Table 1  ###reference_###.\nFor the Farrell et al. (2019  ###reference_b12###) dataset, we follow Ribeiro et al. (2021  ###reference_b20###) in excluding the lexicon categories that are not specific to the manosphere (e.g. racism). The Hatebase and IncelWiki lexica are crawled by us and will be released to the community. Combined, this provides a set of 483 terms."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Evaluation",
+            "text": "To evaluate our methods, we first perform a preliminary scoring step that is used to construct a test set. This test set is used as gold standard in our main evaluation.\nIn this step, we evaluate each of the approaches in Sections 3  ###reference_### & 4.2  ###reference_### against the lexicons in Section 4.3  ###reference_###. Terms in the lexicons are assigned a True label and all others are considered False. An issue with this approach, however, is that the lexicons suffer from low recall (a known issue; see Lucy and Bamman, 2021  ###reference_b16###), meaning that true in-group terms identified by the methods are often evaluated as false positives. For this reason, we use this scoring only to identify terms to include in our test set (described below). The average precision and area under the receiver-operator characteristic curve of each method are provided in Appendix A  ###reference_###.\nWe retrieve the top-scoring 1000 terms produced by the best baseline and best LISTN approaches from the preliminary scoring step. These terms are manually evaluated by an social psychology PhD student who is a specialist on the manosphere, as well as an author of this paper. Annotators are tasked with assigning a binary label to each word, based on whether or not it strongly signals membership of the manosphere. They are also provided with three example usages of each word and the name of the subreddit where it was observed. Following the expert annotator’s advice, we also annotate “cultural exports” – terms that originated within the manosphere but have spread to be used more widely. In our evaluation, we treat these terms as positives. We further include the terms from the existing lexicons in Table 1  ###reference_### as positive samples.\nThe resulting test set consists of 1803 words with binary labels, with an inter-annotator agreement score of 0.726 using Cohen’s Kappa, indicating substantial agreement. In cases of disagreement, we revert to the label from the expert annotator. The test set is reasonably balanced, consisting of 944 positive and 859 negative samples. This dataset will be released to the public.\nThis dataset is used for evaluation in all experiments in this paper. We report the average precision (AP) and area under the receiver-operator characteristic curve (AUROC) for each method. The AP provides a measure of the model’s precision over all possible recall values; that is, how well the model avoids false positives. AUROC is a measure of its ability to distinguish between positive and negative cases. Davis and Goadrich (2006  ###reference_b6###) show that a model dominates in AUROC space if and only if it dominates in AP space, whereas the converse is not true; as such, we prioritise the AP. We use the randomised permutation test with Monte Carlo approximation ( and ) for significance testing."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Results",
+            "text": "###table_1### Results are shown in Table 2  ###reference_###. The best LISTN-CA and LISTN-C methods both outperform the best baseline method (statistically significant, ). Using LISTN-C produces a higher AP score compared to LISTN-CA for 6 out of the 8 induction methods, including the top-performing method (not statistically significant; ). This is a surprising result, as it indicates that the induction does not benefit from the added author adjacency information (i.e. shared thread interaction) in LISTN-CA. A benefit of this outcome is that the LISTN-C model has fewer parameters and is more computationally efficient to train. The LISTN-C model does still contain social information, in that the source matrix is a user-content representation, meaning that users are represented as being similar if they use the same words. By comparison, the standard word2vec matrix factorisation formulation only considers linguistic context – words are similar if they co-occur with the same context words (Goldberg and Levy, 2014  ###reference_b14###)."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Analysis",
+            "text": "Beyond the improved performance of lexicon induction methods (as illustrated in Section 5  ###reference_###), an advantage of this approach is that it produces temporal embeddings for words and for users. In this section, we use these embeddings to investigate changes in words over time and sub-group specialisation of in-group language in the manosphere."
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "Change in word representations",
+            "text": "###figure_1### Recall that the training objective includes a regularisation term that penalises changes between successive word representations, meaning that changes in embeddings are only permitted if they reduce the reconstruction error sufficiently. In other words, word embeddings change as much as is needed to represent the data, but no more. To determine how much a word changes between two successive timesteps, we use the cosine distance between the embeddings. Its sum over all timesteps is calculated as a measure for how much the word representation varies over the training window.\nUsing this metric, we find that the words with the lowest variation are stopwords, e.g. from, here, there. This makes sense as the embeddings are a function of how a word is used throughout a community, and these words are not expected to be impacted by the social evolution of the group. At the opposite end of the spectrum, we observe less common words, including betta, lackeys, wooo, fragment, thirstiest, and booklet. Noting that there seems to be a relation between word frequency and embedding variation, we calculate their Spearman correlation and find a strongly negative correlation,  ().\nFigure 1  ###reference_### shows the relation between the log frequency of a word and its cumulative embedding variation, for all words in the training data (grey dots). The strong negative correlation only appears to hold for frequencies under approx. 10 000; beyond this point, changes become close to zero. We also observe that the variance in the amount of change covaries with the log frequency, such that a large range of values is observed for low-frequency words. We have two hypotheses for why this might be. Firstly, it may simply be a computational issue, whereby words that are less common do not have high-quality representations due to insufficient training data, and therefore their embeddings are less stable. The second option is that words that are less common truly have more pliability in their colloquial usage, and are used in more subtle, differentiated ways. We expect the reality is a combination of the two.\nTo investigate this idea, we also plot the confirmed in-group language along the same axes (colourful dots) in Figure 1  ###reference_###. Dotted lines indicate straight-line regressions to the whole population and to the in-group language sub-population; we observe that the regression to the in-group population is less steep. This seems to suggest that in-group language terms are more stable and less pliable in how they are used within this community – providing some support for the idea that the variation is only partly explained by frequency. The different colours represent the predictions made by the best models in Section 5  ###reference_###, showing the top 1000 words predicted by each approach. The two methods appear to favour different areas in the frequency distribution, with the NPMI-based model being biased to the lower end of the spectrum, and the LISTN-based model to the mid and higher side. Future work may investigate combining these methods for lexicon induction, as they appear to have different strengths.\nFurther investigating the low-frequency, low-variation terms, we find that it includes several mentions of medications (e.g. lamictal, pristiq, seroquel). These are concepts with very specific, technical meanings that are not likely to vary due to socio-temporal changes in the community. We also note the term thotaudit, which refers to the hashtag of a harassment campaign targeting sex workers333https://www.vice.com/en/article/thotaudit-databases-of-sex-workers-and-reporting-them-to-paypal/  ###reference_databases-of-sex-workers-and-reporting-them-to-paypal/###. On the other end of the spectrum, the terms submission and bimbo display a large amount of variation relative to their frequency. A possible reason for this might be that these terms occupy different niches for the subcommunities of the manosphere, or that they underwent a socio-semantic change during the training period. While more exploration of this embedding space is warranted, it is evident that it captures some interesting and useful qualities of the data."
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "Correlation with violent language",
+            "text": "###figure_2### In this section, we explore how violence interacts with in-group language, using the lexicon of confirmed manosphere language from Section 5  ###reference_###. Chancellor et al. (2016  ###reference_b4###) found that lexical variation is associated with more extreme content in pro-anorexia communities, but this has not been explored in the context of the manosphere.\nSimilar to De Kock (2024  ###reference_b7###), we calculate centroids for each of the 50 subreddits in the dataset as the mean of all users who participated in that subreddit at a given timestep. Then, the relevance score of the lexicon is given by the dot product of the lexicon centroid with each of the sub-community centroids. For each subreddit, a score is calculated at each timestep, since the community and word embeddings are both dynamic. Figure 2  ###reference_### shows the relevance scores for the manosphere lexicon (top) and the violence lexicon (bottom). Community sizes are reflected by the relative sizes of the different dots.\nBased on this characterisation, Incel subreddits display the highest relevance scores for the manosphere lexicon, with the exception of the r/foreveralonedating and r/foreveralone subreddits, who also have the lowest violence scores of the incel groups. Although the taxonomy of Ribeiro et al. (2021  ###reference_b20###) placed this subreddit in the Incels category, Bachaud (2024  ###reference_b1###) states r/foreveralone actively distances itself from Incels, which is supported by our analysis.\nThe Pick-up Artists, who have relatively low violence scores, also have relatively low in-group language scores. On the other hand, the MGTOW and MRA groups have higher violence scores but relatively low in-group language scores, showing that these metrics are not always correlated. Calculating the Spearman correlation between the violence and in-group language scores of all users in the dataset, we find a moderate positive correlation of , . Breaking this down per manosphere category, we observe the highest correlation () for the Incels, and the lowest for MRA ().\nThe relevance of the manosphere lexicon is the lowest for the mental health subreddits, which is consistent with our expectations for the control group. The r/suicidewatch group has an above average violence score, whereas the r/depression subreddit is on par with the community average."
+        },
+        {
+            "section_id": "6.3",
+            "parent_section_id": "6",
+            "section_name": "Sub-group linguistic specialisation",
+            "text": "The analysis in Section 6.2  ###reference_### indicates that there is a complex relationship between the utilisation of in-group language (as defined by our lexicon) and violent language, which differs at the sub-group level. This, again, points to the existence of sub-group linguistic specialisation among manosphere groups, as mentioned in Section 1  ###reference_###. In this section, we further investigate this idea. The hypothesis is as follows: if manosphere sub-groups share a similar vernacular but express it to varying degrees, we would expect there to be a (nonlinear) correlation between their utilisation of different words in the lexicon. On the other hand, if the groups favour disjoint parts of the lexicon, there would be no such correlation.\nTo evaluate this idea, we investigate the relevance of individual terms in the lexicon to each of the subcommunities. Table 3  ###reference_### shows the highest-ranking lexicon terms for each sub-community. These words align with the known focuses for the different groups; for example, the Pick-up Artists use terms such as IOI (indicators of interest) and SMV (sexual market value) and LTR (long-term relationship). To enable future reseach on these communities, we will publish the score of each term in the lexicon for each sub-community along with the lexicon.\nThe Spearman correlations of the word relevance across different subcommunities are shown in Figure 3  ###reference_###. The Incels have negative correlations with all other communities (with a minimum  compared to the Men’s Rights Activists), showing that they are distinctive in their in-group language.\nThe largest correlation () is observed between the Pick-up Artists (PuA) and The Red Pill (TRP). This has been observed in prior work in sociology: Bachaud (2024  ###reference_b1###) states that PuA terminology is plentiful in the TRP community, as they have a shared focus on seduction. The MGTOWs have a fairly strong correlation with TRP () and MRA (). This aligns with their historical connections: Bachaud (2024  ###reference_b1###) states that MGTOW was created by a group of MRAs and that their ideology is “close to both Red Pillers (critical about female nature) and MRAs (denouncing feminism and structural biases against men)”. A much weaker correlation is observed between MGTOW and PuA (), which can be explained by their conflicting ideologies: PuAs are intent on pursuing women, whereas the main premise of MGTOW is to eschew contact with women. This captures an interesting insight into the relationship between PuAs, MGTOWs and TRPs: non-overlapping parts of the TRP interests are shared by both other groups.\nThe Criticism groups, who are reformed manosphere members, also correlate positively with MGTOW, MRA, TRP and PuA. Investigating their most relevant words (Table 3  ###reference_###), we note that it mostly lists references to the manosphere itself.\n###figure_3###"
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Related work",
+            "text": "A number of interesting prior works relate to ours. We highlight some of their findings here.\nChancellor et al. (2016  ###reference_b4###) investigate linguistic variation and the processes by which existing words are modified to create neologisms in the context of pro-anorexia groups, finding that lexical innovations are associated with increased engagement and more extreme content in the context of pro-anorexia online communities. Danescu-Niculescu-Mizil et al. (2013  ###reference_b5###) explored the role of linguistic evolution in groups, using snapshot n-gram language models to measure the deviation of a user from the community. They illustrate that the non-adoption of lexical innovations is predictive of user churn in online communities. Zhang et al. (2017  ###reference_b28###) characterises how distinctive and temporally dynamic online communities are in their language, finding that communities with more dynamic and distinctive language are likely to have higher retention of members.\nFinally, Stewart and Eisenstein (2018  ###reference_b24###) and Del Tredici and Fernández (2018  ###reference_b8###) investigate factors that influence the dissemination of new lexical innovations, finding that linguistic and social factors both play a role in this process."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we introduced and evaluated a novel framework for lexicon induction based on pretrained word embeddings. We compare several approaches based on two different basic models to methods from prior work, finding that the proposed methods achieve better scores on a newly crafted, expert-validated test set. A set of 455 new manosphere terms are to be released based on this analysis, with relevance scores for each manosphere sub-group.\nOur work further provides novel insights into in-group language, including its embedding stability and correlation to violent language. The investigation into sub-group linguistic specialisation provides insight into the relationships between the manosphere subcommunities, which is supported by claims from prior work in sociology.\nTo our knowledge, this is the first work to incorporate social and temporal information to induce lexicons of in-group language. As the methodology is not specific to a particular group or language, we hope that it will be applied to create lexical resources for other communities in future."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Preliminary evaluation",
+            "text": "Results for the first step of the evaluation are shown in Table 4  ###reference_###.\n###table_2###"
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.2.1.1.1.1\">Source</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.2.1.1.2\"># <span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.2.1.1.2.1\">words</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.2.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.2.2.1.1\">IncelWiki<span class=\"ltx_note ltx_role_footnote\" id=\"footnote1\"><sup class=\"ltx_note_mark\">1</sup><span class=\"ltx_note_outer\"><span class=\"ltx_note_content\"><sup class=\"ltx_note_mark\">1</sup><span class=\"ltx_tag ltx_tag_note\">1</span><a class=\"ltx_ref ltx_url ltx_font_typewriter\" href=\"https://incels.wiki/w/Incel_Glossary\" title=\"\">https://incels.wiki/w/Incel_Glossary</a></span></span></span>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T1.2.2.1.2\">189</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.2.3.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T1.2.3.2.1\"><cite class=\"ltx_cite ltx_citemacro_citet\">Farrell et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.19257v1#bib.bib12\" title=\"\">2019</a>)</cite></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T1.2.3.2.2\">194</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.2.4.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T1.2.4.3.1\"><cite class=\"ltx_cite ltx_citemacro_citet\">Baele et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.19257v1#bib.bib2\" title=\"\">2023</a>)</cite></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T1.2.4.3.2\">122</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.2.5.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T1.2.5.4.1\"><cite class=\"ltx_cite ltx_citemacro_citet\">Lucy and Bamman (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.19257v1#bib.bib16\" title=\"\">2021</a>)</cite></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T1.2.5.4.2\">52</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.2.6.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S4.T1.2.6.5.1\">Hatebase<span class=\"ltx_note ltx_role_footnote\" id=\"footnote2\"><sup class=\"ltx_note_mark\">2</sup><span class=\"ltx_note_outer\"><span class=\"ltx_note_content\"><sup class=\"ltx_note_mark\">2</sup><span class=\"ltx_tag ltx_tag_note\">2</span><a class=\"ltx_ref ltx_url ltx_font_typewriter\" href=\"https://hatebase.org/search_results/gender_id%3D6%7Clanguage_id%3Deng\" title=\"\">https://hatebase.org/search_results/gender_id%3D6%7Clanguage_id%3Deng</a></span></span></span>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T1.2.6.5.2\">29</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.2.7.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.2.7.6.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.2.7.6.1.1\">Total (deduplicated)</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T1.2.7.6.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.2.7.6.2.1\">483</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T1.3.1.1\" style=\"font-size:90%;\">Table 1</span>: </span><span class=\"ltx_text\" id=\"S4.T1.4.2\" style=\"font-size:90%;\">Pre-existing lexicons used in the evaluation, and the number of terms from each lexicon that occur in the training data.</span></figcaption>\n</figure>",
+            "capture": "Table 1: Pre-existing lexicons used in the evaluation, and the number of terms from each lexicon that occur in the training data."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S5.T2.2\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.2.1.1\">\n<td class=\"ltx_td ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.2.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.1.1.2.1\">AP</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.1.1.3.1\">AUROC</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.1\">Random</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.2\">0.52</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.2.2.3\">0.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T2.2.3.3.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.3.3.1.1\">Baselines</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.2.4.4.1\">Word2Vec bootstrap</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.4.4.2\">0.5563</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.4.4.3\">0.5427</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.5.5.1\">PPMI</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.5.5.2\">0.6333</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.5.5.3\">0.6709</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.6.6.1\">PPMI-subreddit</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.6.6.2\">0.5910</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.6.6.3\">0.5916</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.7.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.7.7.1\">PPMI-category</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.7.7.2\">0.6517</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.7.7.3\">0.6470</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.8.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.8.8.1\">PPMI-month</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.8.8.2\">0.6165</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.8.8.3\">0.6071</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.9.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.9.9.1\">NPMI</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.9.9.2\">0.6709</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.9.9.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.9.9.3.1\">0.7034</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.10.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.10.10.1\">NPMI-subredit</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.10.10.2\">0.6170</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.10.10.3\">0.6187</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.11.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.11.11.1\">NPMI-category</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.11.11.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.11.11.2.1\">0.6790</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.11.11.3\">0.6647</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.12.12\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.12.12.1\">NPMI-month</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.12.12.2\">0.6449</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.12.12.3\">0.6386</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.13.13\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T2.2.13.13.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.13.13.1.1\">LISTN-CA</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.14.14\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.2.14.14.1\">Community centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.14.14.2\">0.6228</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.14.14.3\">0.5131</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.15.15\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.15.15.1\">Category centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.15.15.2\">0.7231</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.15.15.3\">0.6713</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.16.16\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.16.16.1\">Subreddit centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.16.16.2\">0.5519</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.16.16.3\">0.5043</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.17.17\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.17.17.1\">Cluster-5</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.17.17.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.17.17.2.1\">0.7620</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.17.17.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.17.17.3.1\">0.7403</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.18.18\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.18.18.1\">Cluster-20</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.18.18.2\">0.7069</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.18.18.3\">0.6954</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.19.19\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.19.19.1\">Cluster-100</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.19.19.2\">0.6950</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.19.19.3\">0.6566</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.20.20\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.20.20.1\">Bootstrap</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.20.20.2\">0.5349</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.20.20.3\">0.5206</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.21.21\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.21.21.1\">Bias</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.21.21.2\">0.6190</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.21.21.3\">0.5560</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.22.22\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T2.2.22.22.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.22.22.1.1\">LISTN-C</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.23.23\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.2.23.23.1\">Community centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.23.23.2\">0.6297</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T2.2.23.23.3\">0.5255</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.24.24\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.24.24.1\">Category centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.24.24.2\">0.7272</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.24.24.3\">0.6809</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.25.25\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.25.25.1\">Subreddit centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.25.25.2\">0.5891</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.25.25.3\">0.5461</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.26.26\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.26.26.1\">Cluster-5</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.26.26.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.26.26.2.1\">0.7679</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.26.26.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.2.26.26.3.1\">0.7363</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.27.27\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.27.27.1\">Cluster-20</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.27.27.2\">0.7554</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.27.27.3\">0.7289</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.28.28\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.28.28.1\">Cluster-100</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.28.28.2\">0.7040</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.28.28.3\">0.6864</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.29.29\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"S5.T2.2.29.29.1\">Bootstrap</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.29.29.2\">0.5276</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T2.2.29.29.3\">0.5077</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.2.30.30\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_l ltx_border_r\" id=\"S5.T2.2.30.30.1\">Bias</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S5.T2.2.30.30.2\">0.6016</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S5.T2.2.30.30.3\">0.5383</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T2.3.1.1\" style=\"font-size:90%;\">Table 2</span>: </span><span class=\"ltx_text\" id=\"S5.T2.4.2\" style=\"font-size:90%;\">Comparison of different lexicon induction approaches.</span></figcaption>\n</figure>",
+            "capture": "Table 2: Comparison of different lexicon induction approaches."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S6.T3.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.1.1.1.1.1\" style=\"width:73.7pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.1.1.1.1.1.1\">Group</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S6.T3.2.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.1.1.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.1.1.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.1.1.2.1.1.1\">Top words</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.2.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.1.1.1\" style=\"width:73.7pt;\">MGTOW</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S6.T3.2.2.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.1\">thot</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.2\">awalt</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.3\">gyow</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.4\">thots</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.5\">simps</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.6\">simp</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.7\">beta</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.8\">mgtow</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.9\">cucked</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.10\">alpha</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.11\">cuck</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.2.1.2.1.1.12\">bitches</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.3.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.1.1.1\" style=\"width:73.7pt;\">Incels</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S6.T3.2.3.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.1\">normie</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.2\">blackpill</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.3\">jfl</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.4\">volcel</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.5\">suifuel</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.6\">braincels</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.7\">normies</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.8\">foids</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.9\">incels</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.10\">foid</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.11\">blackpilled</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.3.2.2.1.1.12\">stacy</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.4.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.1.1.1\" style=\"width:73.7pt;\">Mental health</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S6.T3.2.4.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.1\">hurt</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.2\">failure</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.3\">personality</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.4\">killing</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.5\">cope</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.6\">harm</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.7\">kill</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.8\">hit</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.9\">tbh</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.10\">sa</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.11\">hurt</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.12\">dumb</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.4.3.2.1.1.13\">beat</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.5.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.5.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.5.4.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.5.4.1.1.1\" style=\"width:73.7pt;\">TRP</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S6.T3.2.5.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.5.4.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.5.4.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.1\">trp</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.2\">smv</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.3\">rp</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.4\">ltr</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.5\">oneitis</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.6\">alpha</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.7\">beta</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.8\">awalt</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.9\">redpill</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.10\">bp</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.11\">asktrp</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.5.4.2.1.1.12\">hamstering</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.6.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.6.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.6.5.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.6.5.1.1.1\" style=\"width:73.7pt;\">MRA</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S6.T3.2.6.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.6.5.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.6.5.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.1\">rape</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.2\">raped</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.3\">assault</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.4\">patriarchy</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.5\">female</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.6\">abused</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.7\">mras</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.8\">dumb</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.9\">hurt</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.10\">mgtow</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.11\">raping</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.6.5.2.1.1.12\">fgm</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.7.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.7.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.7.6.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.7.6.1.1.1\" style=\"width:73.7pt;\">PuA</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S6.T3.2.7.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.7.6.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.7.6.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.1\">ioi</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.2\">trp</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.3\">smv</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.4\">ltr</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.5\">oneitis</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.6\">alpha</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.7\">iois</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.8\">personality</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.9\">beta</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.10\">seddit</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.11\">daygame</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.7.6.2.1.1.12\">gf</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.8.7\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S6.T3.2.8.7.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.8.7.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.8.7.1.1.1\" style=\"width:73.7pt;\">Criticism</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_r ltx_border_t\" id=\"S6.T3.2.8.7.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.8.7.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.8.7.2.1.1\" style=\"width:346.9pt;\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.1\">trp</span>, <span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.2\">incels</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.3\">manosphere</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.4\">alpha</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.5\">beta</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.6\">rp</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.7\">dumb</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.8\">personality</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.9\">asshole</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.10\">redpill</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.11\">redpilled</span>, <span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.2.8.7.2.1.1.12\">mgtow</span></span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S6.T3.3.1.1\" style=\"font-size:90%;\">Table 3</span>: </span><span class=\"ltx_text\" id=\"S6.T3.4.2\" style=\"font-size:90%;\">Highest relevance lexicon terms per category. Words in bold are novel contributions, i.e. not included in the lexicons in Table <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.19257v1#S4.T1\" title=\"Table 1 ‣ 4.3 Existing lexicons ‣ 4 Experimental setup ‣ LISTN: Lexicon induction with socio-temporal nuance\"><span class=\"ltx_text ltx_ref_tag\">1</span></a>.</span></figcaption>\n</figure>",
+            "capture": "Table 3: Highest relevance lexicon terms per category. Words in bold are novel contributions, i.e. not included in the lexicons in Table 1."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A1.T4.2\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T4.2.1.1\">\n<td class=\"ltx_td ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.2.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.1.1.2.1\">AP</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.1.1.3.1\">AUROC</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"3\" id=\"A1.T4.2.2.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.2.2.1.1\">Baselines</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.2.3.3.1\">PPMI</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.3.3.2\">0.2162</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.3.3.3\">0.3576</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.4.4.1\">PPMI-subreddit</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.4.4.2\">0.2564</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.4.4.3\">0.4293</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.5.5.1\">PPMI-category</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.5.5.2\">0.2103</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.5.5.3\">0.3470</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.6.6.1\">NPMI</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.6.6.2\">0.2864</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.6.6.3\">0.4171</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.7.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.7.7.1\">NPMI-subredit</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.7.7.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.7.7.2.1\">0.3377</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.7.7.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.7.7.3.1\">0.5322</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.8.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.8.8.1\">NPMI-category</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.8.8.2\">0.2748</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.8.8.3\">0.4114</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.9.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"3\" id=\"A1.T4.2.9.9.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.9.9.1.1\">LISTN-CA</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.10.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.2.10.10.1\">Community centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.10.10.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.10.10.2.1\">0.6147</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.10.10.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.10.10.3.1\">0.7344</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.11.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.11.11.1\">Category centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.11.11.2\">0.5577</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.11.11.3\">0.6997</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.12.12\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.12.12.1\">Subreddit centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.12.12.2\">0.3987</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.12.12.3\">0.6287</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.13.13\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.13.13.1\">Cluster-5</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.13.13.2\">0.4302</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.13.13.3\">0.637</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.14.14\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.14.14.1\">Cluster-100</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.14.14.2\">0.3399</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.14.14.3\">0.5554</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.15.15\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.15.15.1\">Bootstrap</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.15.15.2\">0.2811</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.15.15.3\">0.4960</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.16.16\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.16.16.1\">Bias</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.16.16.2\">0.5690</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.16.16.3\">0.7065</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.17.17\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"3\" id=\"A1.T4.2.17.17.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.17.17.1.1\">LISTN-C</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.18.18\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.2.18.18.1\">Community centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.18.18.2\">0.6147</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A1.T4.2.18.18.3\">0.7288</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.19.19\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.19.19.1\">Category centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.19.19.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.19.19.2.1\">0.6809</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.19.19.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.2.19.19.3.1\">0.7272</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.20.20\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.20.20.1\">Subreddit centroid</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.20.20.2\">0.5461</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.20.20.3\">0.5891</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.21.21\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.21.21.1\">Cluster-5</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.21.21.2\">0.491</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.21.21.3\">0.6827</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.22.22\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.22.22.1\">Cluster-100</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.22.22.2\">0.4007</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.22.22.3\">0.6184</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.23.23\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r\" id=\"A1.T4.2.23.23.1\">Bootstrap</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.23.23.2\">0.5276</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A1.T4.2.23.23.3\">0.5077</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.2.24.24\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_l ltx_border_r\" id=\"A1.T4.2.24.24.1\">Bias</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"A1.T4.2.24.24.2\">0.6015</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"A1.T4.2.24.24.3\">0.5382</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A1.T4.3.1.1\" style=\"font-size:90%;\">Table 4</span>: </span><span class=\"ltx_text\" id=\"A1.T4.4.2\" style=\"font-size:90%;\">Results for preliminary experiments, used to construct the gold label test set.</span></figcaption>\n</figure>",
+            "capture": "Table 4: Results for preliminary experiments, used to construct the gold label test set."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.19257v1_figure_1.png",
+            "caption": "Figure 1: The relationship between word frequency and embedding stability .",
+            "url": "http://arxiv.org/html/2409.19257v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.19257v1_figure_2.png",
+            "caption": "Figure 2: Relevance of violence lexicon and in-group lexicon to different subreddits.",
+            "url": "http://arxiv.org/html/2409.19257v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.19257v1_figure_3.png",
+            "caption": "Figure 3: Spearman correlations between in-group language of different manosphere sub-groups.",
+            "url": "http://arxiv.org/html/2409.19257v1/x3.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "The Manosphere: History, Sociology, and Ideology of Contemporary Manosphere Groups.",
+                "author": "Louis Bachaud. 2024.",
+                "venue": "Preprint.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "A diachronic cross-platforms analysis of violent extremist language in the incel online ecosystem.",
+                "author": "Stephane Baele, Lewys Brace, and Debbie Ging. 2023.",
+                "venue": "Terrorism and Political Violence, pages 1–24.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Race and the language of incels: Figurative neologisms in an emerging english cryptolect.",
+                "author": "Ksenija Bogetić. 2023.",
+                "venue": "English Today, 39(2):89–99.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "# thyghgapp: Instagram content moderation and lexical variation in pro-eating disorder communities.",
+                "author": "Stevie Chancellor, Jessica Annette Pater, Trustin Clear, Eric Gilbert, and Munmun De Choudhury. 2016.",
+                "venue": "In Proceedings of the 19th ACM conference on computer-supported cooperative work & social computing, pages 1201–1213.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "No country for old members: User lifecycle and linguistic change in online communities.",
+                "author": "Cristian Danescu-Niculescu-Mizil, Robert West, Dan Jurafsky, Jure Leskovec, and Christopher Potts. 2013.",
+                "venue": "In Proceedings of the 22nd international conference on World Wide Web, pages 307–318.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "The relationship between precision-recall and roc curves.",
+                "author": "Jesse Davis and Mark Goadrich. 2006.",
+                "venue": "In Proceedings of the 23rd international conference on Machine learning, pages 233–240.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Jointly modelling the evolution of community structure and language in online extremist groups.",
+                "author": "Christine De Kock. 2024.",
+                "venue": "In Arxiv preprint.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "The road to success: Assessing the fate of linguistic innovations in online communities.",
+                "author": "Marco Del Tredici and Raquel Fernández. 2018.",
+                "venue": "In Proceedings of the 27th International Conference on Computational Linguistics, pages 1591–1603, Santa Fe, New Mexico, USA. Association for Computational Linguistics.",
+                "url": "https://aclanthology.org/C18-1135"
+            }
+        },
+        {
+            "9": {
+                "title": "The social role of slang.",
+                "author": "Glendon Frank Drake. 1980.",
+                "venue": "In Language, pages 63–70. Elsevier.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Augmenting neural response generation with context-aware topical attention.",
+                "author": "Nouha Dziri, Ehsan Kamalloo, Kory Mathewson, and Osmar R Zaiane. 2019.",
+                "venue": "In Proceedings of the First Workshop on NLP for Conversational AI, pages 18–31.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "On the use of jargon and word embeddings to explore subculture within the reddit’s manosphere.",
+                "author": "Tracie Farrell, Oscar Araque, Miriam Fernandez, and Harith Alani. 2020.",
+                "venue": "In Proceedings of the 12th ACM conference on web science, pages 221–230.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Exploring misogyny across the manosphere in reddit.",
+                "author": "Tracie Farrell, Miriam Fernandez, Jakub Novotny, and Harith Alani. 2019.",
+                "venue": "In Proceedings of the 10th ACM conference on web science, pages 87–96.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Understanding the roots of radicalisation on twitter.",
+                "author": "Miriam Fernandez, Moizzah Asif, and Harith Alani. 2018.",
+                "venue": "In Proceedings of the 10th ACM conference on web science, pages 1–10.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "word2vec explained: deriving mikolov et al.’s negative-sampling word-embedding method.",
+                "author": "Yoav Goldberg and Omer Levy. 2014.",
+                "venue": "arXiv preprint arXiv:1402.3722.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Building knowledge-guided lexica to model cultural variation.",
+                "author": "Shreya Havaldar, Salvatore Giorgi, Sunny Rai, Thomas Talhelm, Sharath Chandra Guntuku, and Lyle Ungar. 2024.",
+                "venue": "In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pages 211–226.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Characterizing english variation across social media communities with bert.",
+                "author": "Li Lucy and David Bamman. 2021.",
+                "venue": "Transactions of the Association for Computational Linguistics, 9:538–556.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "From dogwhistles to bullhorns: Unveiling coded rhetoric with language models.",
+                "author": "Julia Mendelsohn, Ronan Le Bras, Yejin Choi, and Maarten Sap. 2023.",
+                "venue": "In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pages 15162–15180.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Distributed representations of words and phrases and their compositionality.",
+                "author": "Tomas Mikolov, Ilya Sutskever, Kai Chen, Greg S Corrado, and Jeff Dean. 2013.",
+                "venue": "Advances in neural information processing systems, 26.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Glove: Global vectors for word representation.",
+                "author": "Jeffrey Pennington, Richard Socher, and Christopher D Manning. 2014.",
+                "venue": "In Proceedings of the 2014 conference on empirical methods in natural language processing (EMNLP), pages 1532–1543.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "The evolution of the manosphere across the web.",
+                "author": "Manoel Horta Ribeiro, Jeremy Blackburn, Barry Bradlyn, Emiliano De Cristofaro, Gianluca Stringhini, Summer Long, Stephanie Greenberg, and Savvas Zannettou. 2021.",
+                "venue": "In Proceedings of the International AAAI Conference on Web and Social Media, volume 15, pages 196–207.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Ethical research standards in a world of big data.",
+                "author": "Caitlin M Rivers and Bryan L Lewis. 2014.",
+                "venue": "F1000Research, 3:38.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Mining pro-isis radicalisation signals from social media users.",
+                "author": "Matthew Rowe and Hassan Saif. 2016.",
+                "venue": "In Proceedings of the International AAAI Conference on Web and Social Media, volume 10, pages 329–338.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Slang and the semantic sense of identity.",
+                "author": "James Slotta. 2016.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Making “fetch” happen: The influence of social and linguistic context on nonstandard word growth and decline.",
+                "author": "Ian Stewart and Jacob Eisenstein. 2018.",
+                "venue": "In Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing, pages 4360–4370.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "The evolution of the isis’language: a quantitative analysis of the language of the first year of dabiq magazine.",
+                "author": "Matteo Vergani and Ana-Maria Bliuc. 2015.",
+                "venue": "Sicurezza, Terrorismo e Società= Security, Terrorism and Society, pages 7–20.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Dynamic word embeddings for evolving semantic discovery.",
+                "author": "Zijun Yao, Yifan Sun, Weicong Ding, Nikhil Rao, and Hui Xiong. 2018.",
+                "venue": "In Proceedings of the eleventh acm international conference on web search and data mining, pages 673–681.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Identity construction in a misogynist incels forum.",
+                "author": "Michael Yoder, Chloe Perry, David Brown, Kathleen M Carley, and Meredith Pruden. 2023.",
+                "venue": "In The 7th Workshop on Online Abuse and Harms (WOAH), pages 1–13.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Community identity and user engagement in a multi-community landscape.",
+                "author": "Justine Zhang, William Hamilton, Cristian Danescu-Niculescu-Mizil, Dan Jurafsky, and Jure Leskovec. 2017.",
+                "venue": "In Proceedings of the international AAAI conference on web and social media, volume 11, pages 377–386.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.19257v1",
+    "Chart": [
+        "1",
+        "2",
+        "3"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "6.1": [
+                "Recall that the training objective includes a regularisation term that penalises changes between successive word representations, meaning that changes in embeddings are only permitted if they reduce the reconstruction error sufficiently.",
+                "In other words, word embeddings change as much as is needed to represent the data, but no more.",
+                "To determine how much a word changes between two successive timesteps, we use the cosine distance between the embeddings.",
+                "Its sum over all timesteps is calculated as a measure for how much the word representation varies over the training window.",
+                "Using this metric, we find that the words with the lowest variation are stopwords, e.g.",
+                "from, here, there.",
+                "This makes sense as the embeddings are a function of how a word is used throughout a community, and these words are not expected to be impacted by the social evolution of the group.",
+                "At the opposite end of the spectrum, we observe less common words, including betta, lackeys, wooo, fragment, thirstiest, and booklet.",
+                "Noting that there seems to be a relation between word frequency and embedding variation, we calculate their Spearman correlation and find a strongly negative correlation, ().",
+                "Figure 1 shows the relation between the log frequency of a word and its cumulative embedding variation, for all words in the training data (grey dots).",
+                "The strong negative correlation only appears to hold for frequencies under approx.",
+                "10 000; beyond this point, changes become close to zero.",
+                "We also observe that the variance in the amount of change covaries with the log frequency, such that a large range of values is observed for low-frequency words.",
+                "We have two hypotheses for why this might be.",
+                "Firstly, it may simply be a computational issue, whereby words that are less common do not have high-quality representations due to insufficient training data, and therefore their embeddings are less stable.",
+                "The second option is that words that are less common truly have more pliability in their colloquial usage, and are used in more subtle, differentiated ways.",
+                "We expect the reality is a combination of the two.",
+                "To investigate this idea, we also plot the confirmed in-group language along the same axes (colourful dots) in Figure 1 .",
+                "Dotted lines indicate straight-line regressions to the whole population and to the in-group language sub-population; we observe that the regression to the in-group population is less steep.",
+                "This seems to suggest that in-group language terms are more stable and less pliable in how they are used within this community – providing some support for the idea that the variation is only partly explained by frequency.",
+                "The different colours represent the predictions made by the best models in Section 5 , showing the top 1000 words predicted by each approach.",
+                "The two methods appear to favour different areas in the frequency distribution, with the NPMI-based model being biased to the lower end of the spectrum, and the LISTN-based model to the mid and higher side.",
+                "Future work may investigate combining these methods for lexicon induction, as they appear to have different strengths.",
+                "Further investigating the low-frequency, low-variation terms, we find that it includes several mentions of medications (e.g.",
+                "lamictal, pristiq, seroquel).",
+                "These are concepts with very specific, technical meanings that are not likely to vary due to socio-temporal changes in the community.",
+                "We also note the term thotaudit, which refers to the hashtag of a harassment campaign targeting sex workers333https://www.vice.com/en/article/thotaudit-databases-of-sex-workers-and-reporting-them-to-paypal/ .",
+                "On the other end of the spectrum, the terms submission and bimbo display a large amount of variation relative to their frequency.",
+                "A possible reason for this might be that these terms occupy different niches for the subcommunities of the manosphere, or that they underwent a socio-semantic change during the training period.",
+                "While more exploration of this embedding space is warranted, it is evident that it captures some interesting and useful qualities of the data."
+            ]
+        },
+        "2": {
+            "6.2": [
+                "In this section, we explore how violence interacts with in-group language, using the lexicon of confirmed manosphere language from Section 5 .",
+                "Chancellor et al.",
+                "(2016 ) found that lexical variation is associated with more extreme content in pro-anorexia communities, but this has not been explored in the context of the manosphere.",
+                "Similar to De Kock (2024 ), we calculate centroids for each of the 50 subreddits in the dataset as the mean of all users who participated in that subreddit at a given timestep.",
+                "Then, the relevance score of the lexicon is given by the dot product of the lexicon centroid with each of the sub-community centroids.",
+                "For each subreddit, a score is calculated at each timestep, since the community and word embeddings are both dynamic.",
+                "Figure 2 shows the relevance scores for the manosphere lexicon (top) and the violence lexicon (bottom).",
+                "Community sizes are reflected by the relative sizes of the different dots.",
+                "Based on this characterisation, Incel subreddits display the highest relevance scores for the manosphere lexicon, with the exception of the r/foreveralonedating and r/foreveralone subreddits, who also have the lowest violence scores of the incel groups.",
+                "Although the taxonomy of Ribeiro et al.",
+                "(2021 ) placed this subreddit in the Incels category, Bachaud (2024 ) states r/foreveralone actively distances itself from Incels, which is supported by our analysis.",
+                "The Pick-up Artists, who have relatively low violence scores, also have relatively low in-group language scores.",
+                "On the other hand, the MGTOW and MRA groups have higher violence scores but relatively low in-group language scores, showing that these metrics are not always correlated.",
+                "Calculating the Spearman correlation between the violence and in-group language scores of all users in the dataset, we find a moderate positive correlation of , .",
+                "Breaking this down per manosphere category, we observe the highest correlation () for the Incels, and the lowest for MRA ().",
+                "The relevance of the manosphere lexicon is the lowest for the mental health subreddits, which is consistent with our expectations for the control group.",
+                "The r/suicidewatch group has an above average violence score, whereas the r/depression subreddit is on par with the community average."
+            ]
+        },
+        "3": {
+            "6.3": [
+                "The analysis in Section 6.2 indicates that there is a complex relationship between the utilisation of in-group language (as defined by our lexicon) and violent language, which differs at the sub-group level.",
+                "This, again, points to the existence of sub-group linguistic specialisation among manosphere groups, as mentioned in Section 1 .",
+                "In this section, we further investigate this idea.",
+                "The hypothesis is as follows: if manosphere sub-groups share a similar vernacular but express it to varying degrees, we would expect there to be a (nonlinear) correlation between their utilisation of different words in the lexicon.",
+                "On the other hand, if the groups favour disjoint parts of the lexicon, there would be no such correlation.",
+                "To evaluate this idea, we investigate the relevance of individual terms in the lexicon to each of the subcommunities.",
+                "Table 3 shows the highest-ranking lexicon terms for each sub-community.",
+                "These words align with the known focuses for the different groups; for example, the Pick-up Artists use terms such as IOI (indicators of interest) and SMV (sexual market value) and LTR (long-term relationship).",
+                "To enable future reseach on these communities, we will publish the score of each term in the lexicon for each sub-community along with the lexicon.",
+                "The Spearman correlations of the word relevance across different subcommunities are shown in Figure 3 .",
+                "The Incels have negative correlations with all other communities (with a minimum compared to the Men’s Rights Activists), showing that they are distinctive in their in-group language.",
+                "The largest correlation () is observed between the Pick-up Artists (PuA) and The Red Pill (TRP).",
+                "This has been observed in prior work in sociology: Bachaud (2024 ) states that PuA terminology is plentiful in the TRP community, as they have a shared focus on seduction.",
+                "The MGTOWs have a fairly strong correlation with TRP () and MRA ().",
+                "This aligns with their historical connections: Bachaud (2024 ) states that MGTOW was created by a group of MRAs and that their ideology is “close to both Red Pillers (critical about female nature) and MRAs (denouncing feminism and structural biases against men)”.",
+                "A much weaker correlation is observed between MGTOW and PuA (), which can be explained by their conflicting ideologies: PuAs are intent on pursuing women, whereas the main premise of MGTOW is to eschew contact with women.",
+                "This captures an interesting insight into the relationship between PuAs, MGTOWs and TRPs: non-overlapping parts of the TRP interests are shared by both other groups.",
+                "The Criticism groups, who are reformed manosphere members, also correlate positively with MGTOW, MRA, TRP and PuA.",
+                "Investigating their most relevant words (Table 3 ), we note that it mostly lists references to the manosphere itself."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.3": [
+                "We use existing lexicons of manosphere language as basis for evaluating our methods.",
+                "The lexicons and the number of terms, filtered to include only terms that are in our corpus, are shown in Table 1 .",
+                "For the Farrell et al.",
+                "(2019 ) dataset, we follow Ribeiro et al.",
+                "(2021 ) in excluding the lexicon categories that are not specific to the manosphere (e.g.",
+                "racism).",
+                "The Hatebase and IncelWiki lexica are crawled by us and will be released to the community.",
+                "Combined, this provides a set of 483 terms."
+            ],
+            "4.4": [
+                "To evaluate our methods, we first perform a preliminary scoring step that is used to construct a test set.",
+                "This test set is used as gold standard in our main evaluation.",
+                "In this step, we evaluate each of the approaches in Sections 3 & 4.2 against the lexicons in Section 4.3 .",
+                "Terms in the lexicons are assigned a True label and all others are considered False.",
+                "An issue with this approach, however, is that the lexicons suffer from low recall (a known issue; see Lucy and Bamman, 2021 ), meaning that true in-group terms identified by the methods are often evaluated as false positives.",
+                "For this reason, we use this scoring only to identify terms to include in our test set (described below).",
+                "The average precision and area under the receiver-operator characteristic curve of each method are provided in Appendix A .",
+                "We retrieve the top-scoring 1000 terms produced by the best baseline and best LISTN approaches from the preliminary scoring step.",
+                "These terms are manually evaluated by an social psychology PhD student who is a specialist on the manosphere, as well as an author of this paper.",
+                "Annotators are tasked with assigning a binary label to each word, based on whether or not it strongly signals membership of the manosphere.",
+                "They are also provided with three example usages of each word and the name of the subreddit where it was observed.",
+                "Following the expert annotator’s advice, we also annotate “cultural exports” – terms that originated within the manosphere but have spread to be used more widely.",
+                "In our evaluation, we treat these terms as positives.",
+                "We further include the terms from the existing lexicons in Table 1 as positive samples.",
+                "The resulting test set consists of 1803 words with binary labels, with an inter-annotator agreement score of 0.726 using Cohen’s Kappa, indicating substantial agreement.",
+                "In cases of disagreement, we revert to the label from the expert annotator.",
+                "The test set is reasonably balanced, consisting of 944 positive and 859 negative samples.",
+                "This dataset will be released to the public.",
+                "This dataset is used for evaluation in all experiments in this paper.",
+                "We report the average precision (AP) and area under the receiver-operator characteristic curve (AUROC) for each method.",
+                "The AP provides a measure of the model’s precision over all possible recall values; that is, how well the model avoids false positives.",
+                "AUROC is a measure of its ability to distinguish between positive and negative cases.",
+                "Davis and Goadrich (2006 ) show that a model dominates in AUROC space if and only if it dominates in AP space, whereas the converse is not true; as such, we prioritise the AP.",
+                "We use the randomised permutation test with Monte Carlo approximation ( and ) for significance testing."
+            ]
+        },
+        "2": {
+            "5": [
+                "Results are shown in Table 2 .",
+                "The best LISTN-CA and LISTN-C methods both outperform the best baseline method (statistically significant, ).",
+                "Using LISTN-C produces a higher AP score compared to LISTN-CA for 6 out of the 8 induction methods, including the top-performing method (not statistically significant; ).",
+                "This is a surprising result, as it indicates that the induction does not benefit from the added author adjacency information (i.e.",
+                "shared thread interaction) in LISTN-CA.",
+                "A benefit of this outcome is that the LISTN-C model has fewer parameters and is more computationally efficient to train.",
+                "The LISTN-C model does still contain social information, in that the source matrix is a user-content representation, meaning that users are represented as being similar if they use the same words.",
+                "By comparison, the standard word2vec matrix factorisation formulation only considers linguistic context – words are similar if they co-occur with the same context words (Goldberg and Levy, 2014 )."
+            ]
+        },
+        "3": {
+            "4.1": [
+                "The goal of this work is to induce lexicons of manosphere language.",
+                "For the purpose of evaluation, we focus on single-token lexical innovations.",
+                "Our rationale for this task definition is provided below.",
+                "A challenge in evaluating lexicons is that they are not a precise science and often rely on subjective expert judgment, as discussed in Section 1 .",
+                "For example, the lexica in Table 3 contain words such as hurt and dumb, which represent borderline cases in deciding whether they are sufficiently relevant for inclusion.",
+                "A further challenge is that dogwhistles (words that take on a special meaning within an in-group that is different from its meaning to the general population) are difficult for researchers to identify (Lucy and Bamman, 2021 ; Mendelsohn et al., 2023 ).",
+                "To address these challenges, we focus on lexical innovations in our evaluation.",
+                "Lexical innovations are a form of in-group language which involve non-standard or extragrammatical words (Slotta, 2016 ); for example, “foid” is a common derogatory term for a woman in the Incel community.",
+                "Lexical innovations provide a clearer decision boundary as they tend to be more easily attributed to a specific community.",
+                "Notably, this is a constraint on the evaluation and not a limitation of the method; all methods used in this work can produce scores for standard and non-standard language alike.",
+                "A set of standard words are required in order to identify non-standard words, or lexical innovations.",
+                "For this purpose, we use the vocabulary of GloVe-400k (Pennington et al., 2014 ), which is based on news and Wikipedia articles.",
+                "We make an exception to include in-vocabulary words from existing manosphere lexicons in our evaluation, irrespective of whether they are lexical innovations.",
+                "Since prior work has deemed these terms to be of particular importance to the manosphere, we consider them to be relevant and useful for evaluation.",
+                "Finally, we consider only single-token words to limit the vocabulary size.",
+                "Future work may investigate N-gram models, since multi-word in-group expressions are also observed in the data.",
+                "However, the common multi-word expressions are often made into acronyms; for example, AWALT is an acronym of “all women are like that”."
+            ],
+            "6.3": [
+                "The analysis in Section 6.2 indicates that there is a complex relationship between the utilisation of in-group language (as defined by our lexicon) and violent language, which differs at the sub-group level.",
+                "This, again, points to the existence of sub-group linguistic specialisation among manosphere groups, as mentioned in Section 1 .",
+                "In this section, we further investigate this idea.",
+                "The hypothesis is as follows: if manosphere sub-groups share a similar vernacular but express it to varying degrees, we would expect there to be a (nonlinear) correlation between their utilisation of different words in the lexicon.",
+                "On the other hand, if the groups favour disjoint parts of the lexicon, there would be no such correlation.",
+                "To evaluate this idea, we investigate the relevance of individual terms in the lexicon to each of the subcommunities.",
+                "Table 3 shows the highest-ranking lexicon terms for each sub-community.",
+                "These words align with the known focuses for the different groups; for example, the Pick-up Artists use terms such as IOI (indicators of interest) and SMV (sexual market value) and LTR (long-term relationship).",
+                "To enable future reseach on these communities, we will publish the score of each term in the lexicon for each sub-community along with the lexicon.",
+                "The Spearman correlations of the word relevance across different subcommunities are shown in Figure 3 .",
+                "The Incels have negative correlations with all other communities (with a minimum compared to the Men’s Rights Activists), showing that they are distinctive in their in-group language.",
+                "The largest correlation () is observed between the Pick-up Artists (PuA) and The Red Pill (TRP).",
+                "This has been observed in prior work in sociology: Bachaud (2024 ) states that PuA terminology is plentiful in the TRP community, as they have a shared focus on seduction.",
+                "The MGTOWs have a fairly strong correlation with TRP () and MRA ().",
+                "This aligns with their historical connections: Bachaud (2024 ) states that MGTOW was created by a group of MRAs and that their ideology is “close to both Red Pillers (critical about female nature) and MRAs (denouncing feminism and structural biases against men)”.",
+                "A much weaker correlation is observed between MGTOW and PuA (), which can be explained by their conflicting ideologies: PuAs are intent on pursuing women, whereas the main premise of MGTOW is to eschew contact with women.",
+                "This captures an interesting insight into the relationship between PuAs, MGTOWs and TRPs: non-overlapping parts of the TRP interests are shared by both other groups.",
+                "The Criticism groups, who are reformed manosphere members, also correlate positively with MGTOW, MRA, TRP and PuA.",
+                "Investigating their most relevant words (Table 3 ), we note that it mostly lists references to the manosphere itself."
+            ]
+        },
+        "4": {}
+    },
+    "image_result": {
+        "1": {
+            "6.1": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28
+                ]
+            }
+        },
+        "2": {
+            "6.2": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17
+                ]
+            }
+        },
+        "3": {
+            "6.3": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.3": {
+                "related_sentences_ids": [
+                    1,
+                    7
+                ]
+            },
+            "4.4": {
+                "related_sentences_ids": [
+                    14
+                ]
+            }
+        },
+        "2": {
+            "5": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "3": {
+            "4.1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    7,
+                    8,
+                    13,
+                    14
+                ]
+            },
+            "6.3": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    18
+                ]
+            }
+        }
+    }
+}

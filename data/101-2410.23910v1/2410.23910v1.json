@@ -1,0 +1,1023 @@
+{
+    "title": "Uncertainty Estimation for 3D Object Detection via Evidential Learning",
+    "abstract": "3D object detection is an essential task for computer vision applications in autonomous vehicles and robotics.\nHowever, models often struggle to quantify detection reliability, leading to poor performance on unfamiliar scenes.\nWe introduce a framework for quantifying uncertainty in 3D object detection by leveraging an evidential learning loss on Bird’s Eye View representations in the 3D detector.\nThese uncertainty estimates require minimal computational overhead and are generalizable across different architectures.\nWe demonstrate both the efficacy and importance of these uncertainty estimates on identifying out-of-distribution scenes, poorly localized objects, and missing (false negative) detections; our framework consistently improves over baselines by 10-20% on average.\nFinally, we integrate this suite of tasks into a system where a 3D object detector auto-labels driving scenes and our uncertainty estimates verify label correctness before the labels are used to train a second model. Here, our uncertainty-driven verification results in a 1% improvement in mAP and a 1-2% improvement in NDS.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Detecting 3D objects from LiDAR and multiple camera images is crucial for autonomous driving. Recent techniques mostly rely on bird’s eye view (BEV) representations (Zhou & Tuzel, 2018  ###reference_b56###; Lang et al., 2019  ###reference_b30###; Philion & Fidler, 2020  ###reference_b43###; Yin et al., 2021  ###reference_b53###), where information from the different sensors is fused to generate a consistent representation within the ego-vehicle’s coordinate system. BEV effectively captures the relative position and size of objects, making it well-suited for perception and planning (Ng et al., 2020  ###reference_b41###; Liang et al., 2022  ###reference_b34###; Chen et al., 2023  ###reference_b11###).\nDeep neural networks are excellent at performing detections but assessing their reliability remains a challenge. Sampling-based uncertainty estimation methods, like MC-Dropout (Gal & Ghahramani, 2016  ###reference_b22###) and Deep Ensembles (Lakshminarayanan et al., 2017  ###reference_b29###), are among the most common approaches used for this purpose. MC-Dropout works by randomly deactivating network weights and observing the impact, while Deep Ensembles involve training several networks with different initializations.\nAlthough intuitive, these methods typically require a multiplier on the nominal compute, memory, or training costs of the neural network.\nConsequently, these methods are inviable for large-scale applications including the 3D detection systems used for autonomous vehicles.\nMoreover for common tasks such as classification or regression, sampling-free uncertainty estimation methods are easier to implement and deploy (Amersfoort et al., 2020  ###reference_b2###; Malinin & Gales, 2018  ###reference_b39###; Postels et al., 2019  ###reference_b44###; Choi et al., 2021  ###reference_b12###; Durasov et al., 2024a  ###reference_b17###; b  ###reference_b18###).\nIn this space, Evidential Deep Learning (EDL) has recently emerged as a promising alternative for providing high-quality epistemic uncertainty estimates at low computational overhead (Sensoy et al., 2018  ###reference_b46###; Amini et al., 2020  ###reference_b3###).\nIn this paper, we introduce a computationally efficient uncertainty estimation framework for 3D object detection motivated by EDL.\nThe 3D detection task differs from classical uncertainty estimation applications due to the multi-faceted nature of detection uncertainty in class label and localization, as well as the variety of representations of the data.\nConsequently, we propose a generic approach to measure the uncertainty of estimates in each cell of the BEV representation.\nWe transform the BEV heatmap head found in modern 3D detection models to an EDL-based head and employ a regularized training loss to learn to generate these uncertainties. By aggregating these BEV-level uncertainty estimates, we can simultaneously predict objectness probabilities and uncertainties associated with class and location.\nTo demonstrate the efficacy of this method, we adapt it to several downstream uncertainty-quantification tasks in autonomous driving, including:\nOut-of-distribution (OOD) scene detection: By using EDL-based uncertainty estimates, the model can effectively detect scenes that differ significantly from the training distribution (8% improvement compared to other uncertainty baselines).\nBounding-box quality assessment: By using the provided uncertainty estimates, the model can effectively assess the quality of predicted bounding boxes, enabling more reliable predictions (7% improvement compared to other uncertainty baselines).\nMissed objects detection: By leveraging uncertainty estimation, the model can effectively highlight regions where objects are potentially missed, addressing the critical issue of false negatives (5% improvement compared to other uncertainty baselines).\nFinally, we integrate these experiments into a unified pipeline where a 3D object detector automatically labels driving scenes. Using uncertainty estimates, we identify which outputs — at the scene, bounding box, or missed object level — need human verification. This focused verification step enhances the performance of the secondary model, resulting in significant improvements in final detection metrics through uncertainty-driven refinement. Our approach is illustrated in Fig. 1  ###reference_###.\n###figure_1###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "3D Object Detection",
+            "text": "3D object detection has gained significant attention in recent years driven by advances in deep learning and large-scale datasets. This task is broadly classified into three main approaches (Chen et al., 2023  ###reference_b11###): camera-based, LiDAR-based, and multi-modal approaches. Recent camera-based methods predict 3D object from multi-view camera images (Wang et al., 2023  ###reference_b50###; Li et al., 2022  ###reference_b33###; Liu et al., 2022  ###reference_b36###). This method aggregates features from multiple camera views to construct a comprehensive understanding of geometry. LiDAR-based methods estimate 3D objects in given point clouds. This method projects point clouds onto a regular grid such as pillars (Lang et al., 2019  ###reference_b30###), voxels (Zhou & Tuzel, 2018  ###reference_b56###), or range images (Fan et al., 2021  ###reference_b21###) because of irregular nature of point clouds, and then deep model are used to get features for object detection. Recent advancements have explored the integration of camera with LiDAR to further enhance 3D detection capabilities (Bai et al., 2022  ###reference_b5###; Liang et al., 2022  ###reference_b34###; Wang et al., 2021  ###reference_b49###). This multi-modal strategy enables the model to leverage the complementary strengths of each sensor, yielding improved detection accuracy over single modality methods (Bai et al., 2022  ###reference_b5###). However, despite their development and effectiveness, these models struggle to adequately assess their own confidence in the predictions they make. It therefore does not know how uncertainty or reliable of estimation is."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Uncertainty Estimation",
+            "text": "Uncertainty estimation is the study of quantifying the reliability of a model’s predictions. Most uncertainty estimation methods must balance the quality of estimated uncertainties with the computational cost of generating such estimates.\nDeep Ensembles, which train multiple neural networks with different initializations, provide more reliable uncertainty estimates than most alternatives (Lakshminarayanan et al., 2017  ###reference_b29###; Ovadia et al., 2019  ###reference_b42###; J. Antoran & Hernandez-Lobato, 2020  ###reference_b26###; Gustafsson et al., 2020  ###reference_b24###; Ashukha et al., 2020  ###reference_b4###; E. Daxberger & Hernandez-Lobato, 2021  ###reference_b19###; Postels et al., 2022  ###reference_b45###). However, their high compute and memory demands make them impractical for large-scale 3D detection networks.\nMC-Dropout is a widely used method for generating uncertainty estimates with low computational cost by randomly deactivating network weights (Gal & Ghahramani, 2016  ###reference_b22###). However, its estimates are generally less reliable than those of Deep Ensembles (Ashukha et al., 2020  ###reference_b4###; Wen et al., 2020  ###reference_b52###; Durasov et al., 2021a  ###reference_b14###).\nIn between these two approaches lie a broad family of Bayesian Networks (Mackay, 1995  ###reference_b38###) that achieve varying performances by trading off compute (Blundell et al., 2015  ###reference_b8###; Graves, 2011  ###reference_b23###; Hernández-Lobato & Adams, 2015  ###reference_b25###; Kingma et al., 2015  ###reference_b28###).\nNonetheless, most of these uncertainty estimation methods require multiple forward passes during inference, making them impractical for fast inference.\nAs a result, sampling-free single-pass approaches will modify the network architecture or training process to generate fast estimates, albeit for task-specific settings (Choi et al., 2021  ###reference_b12###; Postels et al., 2019  ###reference_b44###; Malinin & Gales, 2018  ###reference_b39###; Amersfoort et al., 2020  ###reference_b2###; Malinin & Gales, 2018  ###reference_b39###; Mukhoti et al., 2021  ###reference_b40###; Durasov et al., 2024a  ###reference_b17###; Ashukha et al., 2020  ###reference_b4###).\nEDL is an increasingly popular single-pass paradigm for uncertainty estimation that use a single neural network to estimate a meta-distribution representing the uncertainty over the predicted distribution (Sensoy et al., 2018  ###reference_b46###; Amini et al., 2020  ###reference_b3###; Ulmer et al., 2021  ###reference_b48###). EDL methods are more computationally efficient than most Bayesian and ensemble methods, while requiring only minor architectural changes to the network. Most importantly, these methods have demonstrated strong performance in a variety of applications involving uncertainty quantification and in detecting out-of-distribution (OOD) or novel data (Bao et al., 2021  ###reference_b6###; Aguilar et al., 2023  ###reference_b1###; Zhao et al., 2023  ###reference_b54###)."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": "EDL adapts the model architecture and loss function of a nominal learning problem to generate uncertainty estimates along with predictions. Rather than class probabilities, a model designed for EDL outputs parameters for a distribution over these probabilities, referred to as a second-order distribution. Below, we first summarize this framework for a nominal problem of multi-label classification. We then extend this framework for 3D object detection."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Preliminaries of Evidential Deep Learning (EDL)",
+            "text": "Model architecture. Consider a -class multi-label classification problem where the neural network would generate a -dimensional probability vector . To adapt a neural network for EDL, we modify the head to generate two -dimensional vectors . The first vector represents positive “evidence” for each class,  (i.e., indicating that “the model input belongs to the th class”), and the second vector represents negative evidence,  (i.e., “the model input does not belong to the th class”). Here,  and  represent the parameters of  distributions generating the probabilities for the th class; further,  ensures .\nConsequently, the predicted probability for the th class is\n, and the model’s uncertainty is  (Jsang, 2018  ###reference_b27###).\nLoss function.\nTo train a model for multi-label classification using EDL, the loss function is derived by computing the Bayes risk with respect to the class predictor. Given the th data point, the probability of class  is modeled with a Beta distribution . The loss is:\nwhere  is the Beta function, and  is the digamma function (the logarithmic derivative of the gamma function, i.e., . We provide the derivation of equation 2  ###reference_### in Appendix A.2  ###reference_###."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Evidential Learning for 3D Detection",
+            "text": "###figure_2### While equation 2  ###reference_### is effective for simple tasks such as image classification (Sensoy et al., 2018  ###reference_b46###) and image-based action recognition (Bao et al., 2021  ###reference_b6###; Zhao et al., 2023  ###reference_b54###), it is not immediately effective for detection tasks.\nSpecifically, in 3D object detection, there are a variable number of detections consisting of a class prediction and object bounding box coordinates. This necessitates an uncertainty estimation method that can capture both class uncertainty (i.e., what type of object is detected) and location uncertainty (i.e., where the object is located). Moreover, the inherent imbalance towards the negative class can heavily bias uncertainty estimators, as most detections correspond to background, leading to underconfidence in positive detections.\nTo overcome these challenges, we propose to capture uncertainty at the Bird’s Eye View (BEV) level (Zhou et al., 2019  ###reference_b55###; Ma et al., 2021  ###reference_b37###; Chen et al., 2023  ###reference_b11###), which allows us to simultaneously account for both the object’s 3D position and class. Additionally, we adapt a customized EDL loss function that mitigates the negative class imbalance.\nModel architecture. In 3D object detection, a dedicated heatmap head can predict the probabilities of object centers from a BEV representation of scene (Chen et al., 2023  ###reference_b11###). In our approach, we replace the standard heatmap head with an EDL head, as illustrated in Fig. 2  ###reference_###.\nSpecifically, we follow the multiclass EDL model setup discussed in Sec. 3.1  ###reference_###. Instead of predicting  probability values for each BEV cell, we now predict  and , enabling the model to estimate not only the probability of an object’s presence but also the uncertainty associated with the prediction. Technically, we double the number of output dimensions, treating the first  as  and the second  as .\nLoss function for 3D. Common loss functions for EDL, as discussed in Section 3.1  ###reference_###, are not directly applicable to object detection due to high class imbalance. In 3D object detection, especially for center-based methods, specialized techniques like Gaussian Focal Loss (GFL) are often employed to address these imbalances (Law & Deng, 2018  ###reference_b32###; Zhou et al., 2019  ###reference_b55###). GFL accounts for areas near object centers using a Gaussian-distributed ground truth heatmap, enhancing localization precision. For further details on GFL and related methods, we refer the reader to Appendix A.1  ###reference_###.\nTo adapt EDL for 3D object detection, we propose a combined loss function: , where  is the number of training scenes, and  is a regularization parameter. Below, we discuss each component of this loss in detail. We begin by introducing the first term, , which is defined as follows:\nThe above loss function is composed of two main terms:\nThe first term in the sum corresponds to the BEV grid cells where an actual object center is located (i.e., ). Since we are training an EDL model, we compute the digamma-based Bayes risk loss for each of these cells. This risk is further scaled by a GFL-based factor , which helps reduce the impact of well-classified examples and focus on harder, misclassified examples during training. This is particularly important in object detection, where a large portion of the training examples can be relatively easy (e.g., background regions), and the model needs to pay more attention to difficult examples, such as object boundaries.\nThe second term handles locations where there are no objects (i.e., ). Here, the Bayes risk is computed similarly, also weighted by a GFL-based factor focusing more on difficult negative examples. In addition, we apply a discounting term , which reduces the penalty for predictions made in the vicinity of an object’s center. This means that if the model predicts a high probability for a cell being an object’s center when it is not, but the cell is close to the object center, the penalty is smaller. In contrast, if the model predicts high probabilities for locations far away from any objects, the penalty is much larger. This encourages the model to be more precise in localizing object centers while tolerating small errors near the true center.\n###figure_3### Regularization term. In our method, we include a regularization term to manage uncertainty by penalizing the model when it generates incorrect or overconfident predictions, following a similar strategy to the one used in the original EDL framework (Sensoy et al., 2018  ###reference_b46###). The goal is to minimize misleading evidence, particularly when the model makes incorrect predictions.\nIn Sensoy et al. (2018  ###reference_b46###); Amini et al. (2020  ###reference_b3###), regularization is applied by encouraging the model to revert to a uniform Dirichlet prior (representing high uncertainty) when predictions are incorrect, thereby penalizing misleading evidence and avoiding overconfident mistakes. In our approach, we use adjust evidences  and  for such regularization as follows:\nThese adjustments adapt based on the correctness of the predictions, aiming to minimize evidence for incorrect predictions. To achieve this, we introduce a divergence-based regularization term that minimizes the Kullback-Leibler divergence between the modified Beta distribution  and the prior , which encourages the model to express total uncertainty (i.e., a uniform distribution) when necessary. In other words, we have .\nOur regularization term can be rewritten as follows:\nUsing equation 5  ###reference_### as regularization term prevents the model from being overconfident in its predictions. We provide the derivation of equation 5  ###reference_### in Appendix A.3  ###reference_###."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "We demonstrate the value of EDL-based uncertainty estimates across three different downstream applications: (i) detecting out-of-distribution scenes; (ii) estimating the localization quality of predicted bounding boxes; and (iii) identifying missing detections in a scene.\nOur estimated uncertainties consistently yield better downstream performance than existing baselines.\nFinally, we integrate these tasks into an auto-labeling pipeline where estimated pseudo-labels from a 3D object detector are flagged and verified accordingly to uncertainty scores. These “corrected” pseudo-labels are used to train a downstream detector that achieves improved performance over baselines that use unverified pseudo-labels for training."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Experimental Setup",
+            "text": "Dataset and metric. We evaluate our approach on the nuScenes and Waymo 3D detection datasets.\nThe nuScenes Dataset (Caesar et al., 2020  ###reference_b9###) is a comprehensive large-scale driving dataset with 1,000 scenes of multi-modal data, including 32-beam LiDAR at 20 FPS and images from six different camera views. We explore two settings: LiDAR-only and LiDAR-Camera fusion. We evaluate detection performance on mean average precision (mAP) and the nuScenes detection score (NDS), defined by averaging the matching thresholds of center distance  meters.\nThe Waymo Open Dataset (Sun et al., 2020  ###reference_b47###) includes 798 scenes for training and 202 scenes for validation. The nuScenes and Waymo Open datasets were recorded in different locations over different vehicles. They differ significantly in terms of detection range, scene composition, and sensor configuration, making the Waymo dataset a suitable choice for out-of-distribution (OOD) testing.\n3D Detection Baselines. We use two 3D detection models for the nuScenes dataset: 1) FocalFormer3D (Chen et al., 2023  ###reference_b11###), a state-of-the-art architecture for both Lidar and Lidar + Camera configurations, and 2) DeformFormer3D, a Lidar-based architecture built upon DETR (Carion et al., 2020  ###reference_b10###) and Deformable DETR (Zhu et al., 2021  ###reference_b57###). In our experiments, we refer to FocalFormer3D Lidar experiments as FF (L), FocalFormer3D Lidar+Camera experiments as FF (L+C), and DeformFormer3D Lidar experiments as DF (L).\nImplementation details.\nOur implementation is built on the open-source MMDetection3D codebase (Contributors, 2020  ###reference_b13###). For the LiDAR backbone, we use CenterPoint-Voxel as the feature extractor for point clouds. The multi-stage heatmap encoder operates in 3 stages, producing 600 queries by default. Data augmentation techniques include random double flips along the  and  axes, random global rotation within the range of [, ], scaling randomly between [, ], and random translations with a standard deviation of  across all axes. Training is conducted with a batch size of 16 across eight V100 GPUs. Similar to Amini et al. (2020  ###reference_b3###), we set the regularization parameter  in the loss function to  to prevent over-regularization of the model. For further details on training, please refer to Chen et al. (2023  ###reference_b11###).\nUncertainty Baselines. We compare against the standard Entropy (Malinin & Gales, 2018  ###reference_b39###) baseline, along with recent sample-based approaches: MC-Dropout (Gal & Ghahramani, 2016  ###reference_b22###) (MC-D), Deep Ensembles (Lakshminarayanan et al., 2017  ###reference_b29###) (DeepE), BatchEnsemble (Wen et al., 2020  ###reference_b52###) (BatchE), Masksembles (Durasov et al., 2021a  ###reference_b14###) (MaskE), and Packed-Ensembles (Laurent et al., 2023  ###reference_b31###) (PackE), which are known for producing state-of-the-art uncertainty estimates (Ashukha et al., 2020  ###reference_b4###; Postels et al., 2022  ###reference_b45###). For all four sampling-based methods, we use five samples to estimate uncertainty at inference time, a setting shown to work well across multiple tasks (Durasov et al., 2021a  ###reference_b14###; Wen et al., 2020  ###reference_b52###; Malinin & Gales, 2018  ###reference_b39###)."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Detecting OOD Scenes",
+            "text": "###table_1### ###figure_4### ###figure_5### ###figure_6### To demonstrate the quality of uncertainty estimates generated by our framework, we apply it to detect scene-level OOD samples, under the assumption that a network will be more uncertain about predictions made on OOD scenes than on scenes in the training distribution.\nAs in Malinin & Gales (2018  ###reference_b39###); Durasov et al. (2021a  ###reference_b14###), given both in-distribution and OOD samples, we classify high-uncertainty samples as OOD and rely on standard classification metrics (i.e., ROC and PR AUC) to quantify the classification performance. To estimate the uncertainty score for the whole scenes, we first produce uncertainty values for each class and BEV cell, then we average the generated uncertainty values across all cells in a scene, as it is illustrated in Fig. 3  ###reference_### (a).\nWe train the model on the training set of the nuScenes dataset and consider scenes from the nuScenes test set as in-distribution samples. At the same time, we take scenes from the Waymo test set and treat them as OOD samples since the nuScenes and Waymo datasets have different statistics, objects, and lidar specifications. This leads to a significant drop in performance (Wang et al., 2020  ###reference_b51###) when a model trained on one dataset is applied to another. We report results in terms of ROC and PR curves in Fig. 4  ###reference_###, and we report aggregated ROC and PR-AUC in Tab 1  ###reference_###.\nOur approach significantly outperforms other methods in detecting OOD scenes when using FocalFormer (L) and (L+C), as shown in Fig. 4  ###reference_### and Tab. 1  ###reference_###. This is due to FocalFormer’s multi-stage procedure for BEV embedding generation, which produces richer and more detailed feature representations. In contrast, DeformFormer uses a single-stage process, limiting its ability to fully refine spatial and object-level features, which affects the performance of most uncertainty baselines. This could explain its slightly lower performance, as its simpler approach leads to less detailed BEV embeddings."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Identifying Bounding-Box Localization Errors",
+            "text": "Uncertainty estimates produced via our framework can be used to predict whether the model will generate poorly localized bounding boxes.\nTo classify a poorly localized bounding box, we calculate the Intersection-over-Union (IoU) between predicted and ground truth boxes; we denote a poorly localized “erroneous” box if the IoU is below an arbitrary threshold , and “accurate” otherwise. We set , which ensures that boxes classified as erroneous exhibit sufficiently low overlap with the ground truth, indicating poor localization accuracy. We then transform the task of detecting erroneous boxes into a binary classification based on the overall uncertainty in the predicted box, allowing us to compute standard ROC and PR curves (and their corresponding AUCs).\nTo assign an uncertainty value to each predicted box, we follow a consistent procedure across all uncertainty methods. After generating an uncertainty map for each BEV cell and class, i.e.,  where  is the number of classes, and  and  are the BEV height and depth, respectively. For any predicted bounding box, we then collect the set of uncertainty values within the given box  (see Fig. 3  ###reference_### (b)), where  corresponds to the class index and  corresponds to the cell. Finally, we aggregate these estimates into a single uncertainty score for the predicted bounding box .\nWe use the model trained on the nuScenes training set and run inference on the test set. After generating predicted boxes for all scenes in the test set, we compute the uncertainty and IoU for each box, followed by the AUC metrics as described earlier. The results are reported in Fig. 5  ###reference_### and Tab. 2  ###reference_###. Our approach consistently outperforms other uncertainty baselines by .\n###table_2### ###figure_7### ###figure_8### ###figure_9###"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Identifying Undetected Objects",
+            "text": "We also focus on recall, which can be reframed as minimizing the number of false negative detections, and is an important metric for a 3D detector suitable for deployment in autonomous vehicles. As discussed in Sec. 3.2  ###reference_###, modern 3D object detection models typically include a stage where the model estimates the probability of an object being in a specific BEV cell. If a cell has a low predicted probability, it is less likely that any bounding box will be generated with its center in that BEV cell. This means that if the cell actually contains a ground truth object, it will not be detected, resulting in a false negative. In some cases, our heatmap may assign low probabilities to locations where there is an actual object, but this is often accompanied by higher uncertainty in the prediction. This indicates the model’s uncertainty in identifying objects in certain areas. As a result, we are motivated to leverage these predicted uncertainties to identify potentially missed objects and improve detection performance in such challenging scenarios.\nTo address this, we implemented a separate head  that processes the BEV embeddings , predicted probabilities , and uncertainty  from our EDL head for each BEV cell, using the concatenated vector  to estimate the confidence of potentially missed objects in the given cells as . Technically, we only consider BEV cells where the heatmapping head produces low probabilities ( less than 5% in our experiments) as candidates for locations where objects could have been missed. This threshold was chosen because cells with such low probabilities are excluded from the second stage, and no bounding boxes are generated for them in the final predictions. By focusing on these ignored cells, we aim to identify potential false negatives that would otherwise go undetected by the model. The  head is trained using the same targets, loss, and training procedure as the original heatmap head, with the only difference being that it is trained on cells with low probability  and uses  and  in addition to  as input.\nAs in Sec. 4.3  ###reference_###, we use the model trained on the nuScenes training set and run inference on the test set. To evaluate the quality of the newly detected locations with potential missed objects, we followed this evaluation procedure: First, we generated the final bounding box predictions and compared them against the ground truth boxes from the test set to identify the missed ground truth boxes. Next, using our new probability head, we predicted  for each BEV cell and identified 15 new locations with potential missed objects (this number was chosen to balance precision and recall), selecting the locations with the highest  scores. If a missed ground truth box was found within a radius of  meters ( and  in our experiments) from the predicted location, it was considered a true positive detection. By treating this as a classification task, we calculated precision, recall, and F1-score for these detections, and the results are reported in Tab. 3  ###reference_###. As in the previous tasks, our method significantly outperformed other approaches."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "Putting It All Together: Auto-Labeling with Verification",
+            "text": "Finally, we introduce an auto-labeling framework with verification that leverages uncertainty estimates to improve 3D object detection. Auto-labeling is crucial in contexts where acquiring annotated data is expensive or time-consuming, allowing models to generate labels for unlabeled data (Elezi et al., 2022  ###reference_b20###; Beck et al., 2024  ###reference_b7###). However, traditional auto-labeling approaches lack mechanisms to verify the reliability of the generated labels, leading to potential noise or mislabeling.\nOur framework addresses this issue by incorporating uncertainty-driven verification as a core component. After generating initial pseudo-targets (bounding boxes) with a 3D detector, we estimate uncertainties at multiple levels: (1) scene-level (Sec. 4.2  ###reference_###) — identifying scenes with high uncertainty and relabeling the entire scene, (2) box-level (Sec. 4.3  ###reference_###) — detecting pseudo-labels with high uncertainty for relabeling or verification, and (3) missed objects (Sec. 4.4  ###reference_###) — identifying potential missed objects through uncertainty and labeling them accordingly. To ensure balanced coverage, we allocate an equal budget across these categories, resulting in approximately 10,000 boxes and 30,000 labels in total.\nWe compare our approach to two baselines in two configurations. For the first baseline (referred to as “k-R” in Tab. 4  ###reference_###), we use  thousand scenes (where ) from the nuScenes training set, train on them, and then evaluate on the test set. The second baseline (referred to as “k-P”) also trains on  thousand scenes but generates pseudo-labels for the unlabeled portion of the training set, retrains on the entire dataset, and then evaluates on the test set. Our method “k-U”, on the other hand, begins by training on  thousand scenes from the training set, applies our uncertainty-based verification to relabel 1,000 scenes (or 30,000 boxes) from the unlabeled set, retrains on the fully auto-labeled dataset, and evaluates on the test set. As shown in Tab. 4  ###reference_###, our method significantly improves regular auto-labeling by incorporating uncertainty into the label verification pipeline."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "We have introduced an Evidential Deep Learning framework for uncertainty estimation in 3D object detection using Bird’s Eye View representations. Our method improves out-of-distribution detection, bounding box quality, and missed object identification, all while being computationally efficient. By incorporating uncertainty into the auto-labeling pipeline, we achieve significant gains in mAP and NDS on the nuScenes dataset, which also leads to enhanced auto-label quality.\nOne limitation of our current approach is that we only update the head of the model. Expanding to end-to-end learning could potentially yield better results by enabling the model to learn uncertainty more holistically across all layers. Despite this, our method remains computationally efficient, offering a practical alternative to deep ensembles, and is well-suited for large-scale, real-time applications like autonomous driving.\nThe ability to integrate seamlessly into an auto-labeling pipeline highlights its practical utility, reducing the cost and effort of manual labeling while improving data quality in scenarios where high-quality annotations are critical."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Appendix",
+            "text": "Focal Loss. Focal Loss (Lin et al., 2017  ###reference_b35###) is designed to address class imbalance by down-weighting well-classified examples and focusing on harder, misclassified examples. The Focal Loss function is defined as:\nwhere  is the model’s estimated probability for the correct class, and  is a tunable parameter that controls the focus on harder examples. When , Focal Loss reduces to standard cross-entropy loss. As  increases, the loss function places greater emphasis on difficult examples, which is useful in contexts like object detection where class imbalance is common. This is particularly effective when most examples are easy negatives (e.g., background) and would otherwise dominate the loss.\nGaussian Focal Loss. Gaussian Focal Loss (GFL) (Law & Deng, 2018  ###reference_b32###; Zhou et al., 2019  ###reference_b55###) is a variant of Focal Loss specifically designed for 3D object detection. In this approach, object centers are represented using a Gaussian heatmap, and the loss function focuses on the points near the center of the object. The Gaussian Focal Loss function is given by:\nwhere  is the Gaussian-distributed ground truth centered around the object, and  is the predicted probability. The term  down-weights points far from the object’s center, ensuring that the model focuses on improving localization precision for points near the center. The parameter  controls the degree to which points further from the center are down-weighted.\nLoss function. We aim to derive the loss function for multi-label classification using the Beta distribution by computing the Bayes risk with respect to the class predictor. The probability of class  for instance  is modeled as a Beta distribution, . The resulting loss is given by:\nwhere  is the Beta function, defined as:\nand  is the Gamma function. For each class , we consider the individual term:\nThe integral term is the expected value of  with respect to a Beta distribution. The expectation of  under a Beta distribution  is given by:\n.\nThus, applying the expectation for both  and , the loss function becomes:\nWe want to compute the Kullback-Leibler (KL) divergence between the predicted Beta distribution  and the prior Beta distribution . The KL divergence between two distributions  and  is given by:\nThe Beta distribution is parameterized by two values,  and , and is given by:\nwhere  is the Beta function that normalizes the distribution and is defined as:\nwith  being the Gamma function. For two Beta distributions  and , the KL divergence is computed as:\nSubstituting the expressions for both Beta distributions, we get:\nSimplifying, we obtain:\nThus, the KL divergence becomes:\nFrom known properties of the Beta distribution, we have the following results:\nand\nwhere  is the digamma function, defined as the derivative of the logarithm of the Gamma function, . Substituting these results into the KL divergence formula, we get the full expression:"
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.7.1\">Scene OOD detection ROC- and PR-AUCs evaluation.</span> The best result in each category is in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.8.2\">bold</span> and the second best is in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.9.3\" style=\"color:#808080;\">bold</span>. <span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.10.4\">Ours</span> outperforms the second-best on average by 0.09 <span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.11.5\">ROC-AUC</span> &amp; 0.16 <span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.12.6\">PR-AUC</span>, respectively.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.13\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.13.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T1.13.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.1.1.2.1\" style=\"font-size:80%;\">Entropy</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.1.1.3.1\" style=\"font-size:80%;\">MC-DP</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.1.1.4.1\" style=\"font-size:80%;\">BatchE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.5\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.1.1.5.1\" style=\"font-size:80%;\">MaskE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.6\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.1.1.6.1\" style=\"font-size:80%;\">PackE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.7\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.1.1.7.1\" style=\"font-size:80%;\">DeepE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.8\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.1.1.8.1\" style=\"font-size:80%;\">Ours</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.13.1.1.9\"><span class=\"ltx_text\" id=\"S4.T1.13.1.1.9.1\" style=\"font-size:80%;\">Model</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.13.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T1.13.2.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.2.1.1.1\" style=\"font-size:80%;\">ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.2\"><span class=\"ltx_text\" id=\"S4.T1.13.2.1.2.1\" style=\"font-size:80%;\">0.4893</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.3\"><span class=\"ltx_text\" id=\"S4.T1.13.2.1.3.1\" style=\"font-size:80%;\">0.4875</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.4\"><span class=\"ltx_text\" id=\"S4.T1.13.2.1.4.1\" style=\"font-size:80%;\">0.4972</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.5\"><span class=\"ltx_text\" id=\"S4.T1.13.2.1.5.1\" style=\"font-size:80%;\">0.4872</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.6\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.2.1.6.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5360</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.7\"><span class=\"ltx_text\" id=\"S4.T1.13.2.1.7.1\" style=\"font-size:80%;\">0.5059</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.2.1.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6282</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.2.1.9\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T1.13.2.1.9.1\" style=\"font-size:80%;\">FF (L)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.13.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.13.3.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.3.2.1.1\" style=\"font-size:80%;\">PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.3.2.2\"><span class=\"ltx_text\" id=\"S4.T1.13.3.2.2.1\" style=\"font-size:80%;\">0.4815</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.3.2.3\"><span class=\"ltx_text\" id=\"S4.T1.13.3.2.3.1\" style=\"font-size:80%;\">0.4917</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.3.2.4\"><span class=\"ltx_text\" id=\"S4.T1.13.3.2.4.1\" style=\"font-size:80%;\">0.4887</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.3.2.5\"><span class=\"ltx_text\" id=\"S4.T1.13.3.2.5.1\" style=\"font-size:80%;\">0.4836</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.3.2.6\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.3.2.6.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5292</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.3.2.7\"><span class=\"ltx_text\" id=\"S4.T1.13.3.2.7.1\" style=\"font-size:80%;\">0.4982</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.3.2.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.3.2.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.7168</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.13.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T1.13.4.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.4.3.1.1\" style=\"font-size:80%;\">ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.2\"><span class=\"ltx_text\" id=\"S4.T1.13.4.3.2.1\" style=\"font-size:80%;\">0.4074</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.3\"><span class=\"ltx_text\" id=\"S4.T1.13.4.3.3.1\" style=\"font-size:80%;\">0.5167</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.4.3.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.6020</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.5\"><span class=\"ltx_text\" id=\"S4.T1.13.4.3.5.1\" style=\"font-size:80%;\">0.5910</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.6\"><span class=\"ltx_text\" id=\"S4.T1.13.4.3.6.1\" style=\"font-size:80%;\">0.4214</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.7\"><span class=\"ltx_text\" id=\"S4.T1.13.4.3.7.1\" style=\"font-size:80%;\">0.5374</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.4.3.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.7694</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.4.3.9\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T1.13.4.3.9.1\" style=\"font-size:80%;\">FF (L+C)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.13.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.13.5.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.5.4.1.1\" style=\"font-size:80%;\">PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.5.4.2\"><span class=\"ltx_text\" id=\"S4.T1.13.5.4.2.1\" style=\"font-size:80%;\">0.4316</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.5.4.3\"><span class=\"ltx_text\" id=\"S4.T1.13.5.4.3.1\" style=\"font-size:80%;\">0.5310</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.5.4.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.5.4.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5594</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.5.4.5\"><span class=\"ltx_text\" id=\"S4.T1.13.5.4.5.1\" style=\"font-size:80%;\">0.5480</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.5.4.6\"><span class=\"ltx_text\" id=\"S4.T1.13.5.4.6.1\" style=\"font-size:80%;\">0.5314</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.5.4.7\"><span class=\"ltx_text\" id=\"S4.T1.13.5.4.7.1\" style=\"font-size:80%;\">0.4325</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.5.4.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.5.4.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.7424</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.13.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T1.13.6.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.6.5.1.1\" style=\"font-size:80%;\">ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.2\"><span class=\"ltx_text\" id=\"S4.T1.13.6.5.2.1\" style=\"font-size:80%;\">0.4378</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.3\"><span class=\"ltx_text\" id=\"S4.T1.13.6.5.3.1\" style=\"font-size:80%;\">0.5134</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.4\"><span class=\"ltx_text\" id=\"S4.T1.13.6.5.4.1\" style=\"font-size:80%;\">0.4485</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.5\"><span class=\"ltx_text\" id=\"S4.T1.13.6.5.5.1\" style=\"font-size:80%;\">0.5447</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.6\"><span class=\"ltx_text\" id=\"S4.T1.13.6.5.6.1\" style=\"font-size:80%;\">0.3494</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.7\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.6.5.7.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6622</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.8\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.6.5.8.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5806</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.13.6.5.9\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T1.13.6.5.9.1\" style=\"font-size:80%;\">DF (L)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.13.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.13.7.6.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.7.6.1.1\" style=\"font-size:80%;\">PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.7.6.2\"><span class=\"ltx_text\" id=\"S4.T1.13.7.6.2.1\" style=\"font-size:80%;\">0.4589</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.7.6.3\"><span class=\"ltx_text\" id=\"S4.T1.13.7.6.3.1\" style=\"font-size:80%;\">0.5100</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.7.6.4\"><span class=\"ltx_text\" id=\"S4.T1.13.7.6.4.1\" style=\"font-size:80%;\">0.4616</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.7.6.5\"><span class=\"ltx_text\" id=\"S4.T1.13.7.6.5.1\" style=\"font-size:80%;\">0.5177</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.7.6.6\"><span class=\"ltx_text\" id=\"S4.T1.13.7.6.6.1\" style=\"font-size:80%;\">0.4016</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.7.6.7\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.7.6.7.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.5894</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.13.7.6.8\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.7.6.8.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5495</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.13.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T1.13.8.7.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.8.7.1.1\" style=\"font-size:80%;\">Average ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.13.8.7.2\"><span class=\"ltx_text\" id=\"S4.T1.13.8.7.2.1\" style=\"font-size:80%;\">0.4448</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.13.8.7.3\"><span class=\"ltx_text\" id=\"S4.T1.13.8.7.3.1\" style=\"font-size:80%;\">0.5059</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.13.8.7.4\"><span class=\"ltx_text\" id=\"S4.T1.13.8.7.4.1\" style=\"font-size:80%;\">0.5159</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.13.8.7.5\"><span class=\"ltx_text\" id=\"S4.T1.13.8.7.5.1\" style=\"font-size:80%;\">0.5410</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.13.8.7.6\"><span class=\"ltx_text\" id=\"S4.T1.13.8.7.6.1\" style=\"font-size:80%;\">0.4356</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.13.8.7.7\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.8.7.7.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5685</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.13.8.7.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.8.7.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6594</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S4.T1.13.8.7.9\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T1.13.8.7.9.1\" style=\"font-size:80%;\">N/A</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.13.9.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T1.13.9.8.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.13.9.8.1.1\" style=\"font-size:80%;\">Average PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.13.9.8.2\"><span class=\"ltx_text\" id=\"S4.T1.13.9.8.2.1\" style=\"font-size:80%;\">0.4573</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.13.9.8.3\"><span class=\"ltx_text\" id=\"S4.T1.13.9.8.3.1\" style=\"font-size:80%;\">0.5109</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.13.9.8.4\"><span class=\"ltx_text\" id=\"S4.T1.13.9.8.4.1\" style=\"font-size:80%;\">0.5032</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.13.9.8.5\"><span class=\"ltx_text\" id=\"S4.T1.13.9.8.5.1\" style=\"font-size:80%;\">0.5164</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.13.9.8.6\"><span class=\"ltx_text\" id=\"S4.T1.13.9.8.6.1\" style=\"font-size:80%;\">0.4874</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.13.9.8.7\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.9.8.7.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5067</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.13.9.8.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.13.9.8.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6696</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: Scene OOD detection ROC- and PR-AUCs evaluation. The best result in each category is in bold and the second best is in bold. Ours outperforms the second-best on average by 0.09 ROC-AUC & 0.16 PR-AUC, respectively."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.7.1\">Detection of erroneous boxes ROC- and PR-AUCs evaluation.</span> The best result in each category is in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.2\">bold</span> and the second best is in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.3\" style=\"color:#808080;\">bold</span>.\n<span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.10.4\">Ours</span> outperforms the second-best on average by 0.06 <span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.11.5\">ROC-AUC</span> &amp; 0.02 <span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.12.6\">PR-AUC</span>, respectively.\n</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.13\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.13.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T2.13.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.1.1.2.1\" style=\"font-size:80%;\">Entropy</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.1.1.3.1\" style=\"font-size:80%;\">MC-DP</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.1.1.4.1\" style=\"font-size:80%;\">BatchE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.5\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.1.1.5.1\" style=\"font-size:80%;\">MaskE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.6\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.1.1.6.1\" style=\"font-size:80%;\">PackE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.7\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.1.1.7.1\" style=\"font-size:80%;\">DeepE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.8\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.1.1.8.1\" style=\"font-size:80%;\">Ours</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.13.1.1.9\"><span class=\"ltx_text\" id=\"S4.T2.13.1.1.9.1\" style=\"font-size:80%;\">Model</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.13.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T2.13.2.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.2.1.1.1\" style=\"font-size:80%;\">ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.2\"><span class=\"ltx_text\" id=\"S4.T2.13.2.1.2.1\" style=\"font-size:80%;\">0.5615</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.3\"><span class=\"ltx_text\" id=\"S4.T2.13.2.1.3.1\" style=\"font-size:80%;\">0.5515</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.4\"><span class=\"ltx_text\" id=\"S4.T2.13.2.1.4.1\" style=\"font-size:80%;\">0.5829</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.5\"><span class=\"ltx_text\" id=\"S4.T2.13.2.1.5.1\" style=\"font-size:80%;\">0.5777</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.6\"><span class=\"ltx_text\" id=\"S4.T2.13.2.1.6.1\" style=\"font-size:80%;\">0.5890</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.7\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.2.1.7.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5923</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.2.1.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6329</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.2.1.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T2.13.2.1.9.1\" style=\"font-size:80%;\">FF (L)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.13.3.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.3.2.1.1\" style=\"font-size:80%;\">PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.3.2.2\"><span class=\"ltx_text\" id=\"S4.T2.13.3.2.2.1\" style=\"font-size:80%;\">0.3224</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.3.2.3\"><span class=\"ltx_text\" id=\"S4.T2.13.3.2.3.1\" style=\"font-size:80%;\">0.2874</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.3.2.4\"><span class=\"ltx_text\" id=\"S4.T2.13.3.2.4.1\" style=\"font-size:80%;\">0.3326</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.3.2.5\"><span class=\"ltx_text\" id=\"S4.T2.13.3.2.5.1\" style=\"font-size:80%;\">0.3253</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.3.2.6\"><span class=\"ltx_text\" id=\"S4.T2.13.3.2.6.1\" style=\"font-size:80%;\">0.3259</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.3.2.7\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.3.2.7.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.3340</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.3.2.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.3.2.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.3646</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.13.4.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.4.3.1.1\" style=\"font-size:80%;\">Corr</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.4.3.2\"><span class=\"ltx_text\" id=\"S4.T2.13.4.3.2.1\" style=\"font-size:80%;\">0.1623</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.4.3.3\"><span class=\"ltx_text\" id=\"S4.T2.13.4.3.3.1\" style=\"font-size:80%;\">0.2227</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.4.3.4\"><span class=\"ltx_text\" id=\"S4.T2.13.4.3.4.1\" style=\"font-size:80%;\">0.2151</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.4.3.5\"><span class=\"ltx_text\" id=\"S4.T2.13.4.3.5.1\" style=\"font-size:80%;\">0.2270</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.4.3.6\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.4.3.6.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.2604</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.4.3.7\"><span class=\"ltx_text\" id=\"S4.T2.13.4.3.7.1\" style=\"font-size:80%;\">0.2304</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.4.3.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.4.3.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.3142</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T2.13.5.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.5.4.1.1\" style=\"font-size:80%;\">ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.2\"><span class=\"ltx_text\" id=\"S4.T2.13.5.4.2.1\" style=\"font-size:80%;\">0.5609</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.3\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.5.4.3.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5692</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.4\"><span class=\"ltx_text\" id=\"S4.T2.13.5.4.4.1\" style=\"font-size:80%;\">0.5673</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.5\"><span class=\"ltx_text\" id=\"S4.T2.13.5.4.5.1\" style=\"font-size:80%;\">0.5663</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.6\"><span class=\"ltx_text\" id=\"S4.T2.13.5.4.6.1\" style=\"font-size:80%;\">0.5642</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.7\"><span class=\"ltx_text\" id=\"S4.T2.13.5.4.7.1\" style=\"font-size:80%;\">0.5478</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.5.4.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6148</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.5.4.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T2.13.5.4.9.1\" style=\"font-size:80%;\">FF (L+C)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.13.6.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.6.5.1.1\" style=\"font-size:80%;\">PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.6.5.2\"><span class=\"ltx_text\" id=\"S4.T2.13.6.5.2.1\" style=\"font-size:80%;\">0.3409</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.6.5.3\"><span class=\"ltx_text\" id=\"S4.T2.13.6.5.3.1\" style=\"font-size:80%;\">0.3328</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.6.5.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.6.5.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.3334</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.6.5.5\"><span class=\"ltx_text\" id=\"S4.T2.13.6.5.5.1\" style=\"font-size:80%;\">0.2993</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.6.5.6\"><span class=\"ltx_text\" id=\"S4.T2.13.6.5.6.1\" style=\"font-size:80%;\">0.3513</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.6.5.7\"><span class=\"ltx_text\" id=\"S4.T2.13.6.5.7.1\" style=\"font-size:80%;\">0.3219</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.6.5.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.6.5.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.3529</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.13.7.6.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.7.6.1.1\" style=\"font-size:80%;\">Corr</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.7.6.2\"><span class=\"ltx_text\" id=\"S4.T2.13.7.6.2.1\" style=\"font-size:80%;\">0.1379</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.7.6.3\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.7.6.3.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1909</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.7.6.4\"><span class=\"ltx_text\" id=\"S4.T2.13.7.6.4.1\" style=\"font-size:80%;\">0.1777</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.7.6.5\"><span class=\"ltx_text\" id=\"S4.T2.13.7.6.5.1\" style=\"font-size:80%;\">0.1614</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.7.6.6\"><span class=\"ltx_text\" id=\"S4.T2.13.7.6.6.1\" style=\"font-size:80%;\">0.1800</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.7.6.7\"><span class=\"ltx_text\" id=\"S4.T2.13.7.6.7.1\" style=\"font-size:80%;\">0.1270</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.7.6.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.7.6.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.3119</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T2.13.8.7.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.8.7.1.1\" style=\"font-size:80%;\">ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.2\"><span class=\"ltx_text\" id=\"S4.T2.13.8.7.2.1\" style=\"font-size:80%;\">0.5319</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.3\"><span class=\"ltx_text\" id=\"S4.T2.13.8.7.3.1\" style=\"font-size:80%;\">0.5512</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.8.7.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5760</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.5\"><span class=\"ltx_text\" id=\"S4.T2.13.8.7.5.1\" style=\"font-size:80%;\">0.5580</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.6\"><span class=\"ltx_text\" id=\"S4.T2.13.8.7.6.1\" style=\"font-size:80%;\">0.5565</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.7\"><span class=\"ltx_text\" id=\"S4.T2.13.8.7.7.1\" style=\"font-size:80%;\">0.5656</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.8.7.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6229</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.13.8.7.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T2.13.8.7.9.1\" style=\"font-size:80%;\">DF (L)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.9.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.13.9.8.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.9.8.1.1\" style=\"font-size:80%;\">PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.9.8.2\"><span class=\"ltx_text\" id=\"S4.T2.13.9.8.2.1\" style=\"font-size:80%;\">0.3227</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.9.8.3\"><span class=\"ltx_text\" id=\"S4.T2.13.9.8.3.1\" style=\"font-size:80%;\">0.3286</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.9.8.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.9.8.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.3503</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.9.8.5\"><span class=\"ltx_text\" id=\"S4.T2.13.9.8.5.1\" style=\"font-size:80%;\">0.3464</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.9.8.6\"><span class=\"ltx_text\" id=\"S4.T2.13.9.8.6.1\" style=\"font-size:80%;\">0.3373</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.9.8.7\"><span class=\"ltx_text\" id=\"S4.T2.13.9.8.7.1\" style=\"font-size:80%;\">0.3518</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.9.8.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.9.8.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.3726</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.10.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.13.10.9.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.10.9.1.1\" style=\"font-size:80%;\">Corr</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.10.9.2\"><span class=\"ltx_text\" id=\"S4.T2.13.10.9.2.1\" style=\"font-size:80%;\">0.1139</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.10.9.3\"><span class=\"ltx_text\" id=\"S4.T2.13.10.9.3.1\" style=\"font-size:80%;\">0.1401</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.10.9.4\"><span class=\"ltx_text\" id=\"S4.T2.13.10.9.4.1\" style=\"font-size:80%;\">0.1584</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.10.9.5\"><span class=\"ltx_text\" id=\"S4.T2.13.10.9.5.1\" style=\"font-size:80%;\">0.1495</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.10.9.6\"><span class=\"ltx_text\" id=\"S4.T2.13.10.9.6.1\" style=\"font-size:80%;\">0.1591</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.10.9.7\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.10.9.7.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1766</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.10.9.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.10.9.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.2716</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.11.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T2.13.11.10.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.11.10.1.1\" style=\"font-size:80%;\">Average ROC-AUC</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.13.11.10.2\"><span class=\"ltx_text\" id=\"S4.T2.13.11.10.2.1\" style=\"font-size:80%;\">0.5514</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.13.11.10.3\"><span class=\"ltx_text\" id=\"S4.T2.13.11.10.3.1\" style=\"font-size:80%;\">0.5573</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.13.11.10.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.11.10.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.5754</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.13.11.10.5\"><span class=\"ltx_text\" id=\"S4.T2.13.11.10.5.1\" style=\"font-size:80%;\">0.5673</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.13.11.10.6\"><span class=\"ltx_text\" id=\"S4.T2.13.11.10.6.1\" style=\"font-size:80%;\">0.5699</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.13.11.10.7\"><span class=\"ltx_text\" id=\"S4.T2.13.11.10.7.1\" style=\"font-size:80%;\">0.5686</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.13.11.10.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.11.10.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.6235</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S4.T2.13.11.10.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T2.13.11.10.9.1\" style=\"font-size:80%;\">N/A</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.12.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.13.12.11.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.12.11.1.1\" style=\"font-size:80%;\">Average PR-AUC</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.12.11.2\"><span class=\"ltx_text\" id=\"S4.T2.13.12.11.2.1\" style=\"font-size:80%;\">0.3287</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.12.11.3\"><span class=\"ltx_text\" id=\"S4.T2.13.12.11.3.1\" style=\"font-size:80%;\">0.3163</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.12.11.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.12.11.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.3388</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.12.11.5\"><span class=\"ltx_text\" id=\"S4.T2.13.12.11.5.1\" style=\"font-size:80%;\">0.3237</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.12.11.6\"><span class=\"ltx_text\" id=\"S4.T2.13.12.11.6.1\" style=\"font-size:80%;\">0.3382</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.12.11.7\"><span class=\"ltx_text\" id=\"S4.T2.13.12.11.7.1\" style=\"font-size:80%;\">0.3359</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.13.12.11.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.12.11.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.3634</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.13.13.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T2.13.13.12.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.13.13.12.1.1\" style=\"font-size:80%;\">Average Corr</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.13.13.12.2\"><span class=\"ltx_text\" id=\"S4.T2.13.13.12.2.1\" style=\"font-size:80%;\">0.1380</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.13.13.12.3\"><span class=\"ltx_text\" id=\"S4.T2.13.13.12.3.1\" style=\"font-size:80%;\">0.1846</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.13.13.12.4\"><span class=\"ltx_text\" id=\"S4.T2.13.13.12.4.1\" style=\"font-size:80%;\">0.1837</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.13.13.12.5\"><span class=\"ltx_text\" id=\"S4.T2.13.13.12.5.1\" style=\"font-size:80%;\">0.1793</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.13.13.12.6\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.13.12.6.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1998</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.13.13.12.7\"><span class=\"ltx_text\" id=\"S4.T2.13.13.12.7.1\" style=\"font-size:80%;\">0.1780</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.13.13.12.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.13.13.12.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.2992</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Detection of erroneous boxes ROC- and PR-AUCs evaluation. The best result in each category is in bold and the second best is in bold.\nOurs outperforms the second-best on average by 0.06 ROC-AUC & 0.02 PR-AUC, respectively.\n"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.5.1\">Missed object detection evaluation.</span> The best result in each category is in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.2\">bold</span> and the second best is in <span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.7.3\" style=\"color:#808080;\">bold</span>. <span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.8.4\">Ours</span> outperforms others by a significant margin.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.9\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.9.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S4.T3.9.1.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.1.1.2.1\" style=\"font-size:80%;\">Entropy</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.1.1.3.1\" style=\"font-size:80%;\">MC-DP</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.1.1.4.1\" style=\"font-size:80%;\">BatchE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.5\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.1.1.5.1\" style=\"font-size:80%;\">MaskE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.6\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.1.1.6.1\" style=\"font-size:80%;\">PackE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.7\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.1.1.7.1\" style=\"font-size:80%;\">DeepE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.8\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.1.1.8.1\" style=\"font-size:80%;\">Ours</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.9\"><span class=\"ltx_text\" id=\"S4.T3.9.1.1.9.1\" style=\"font-size:80%;\">d, m</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.9.1.1.10\"><span class=\"ltx_text\" id=\"S4.T3.9.1.1.10.1\" style=\"font-size:80%;\">M</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.9.2.2.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.2.2.1.1\" style=\"font-size:80%;\">Precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.2\"><span class=\"ltx_text\" id=\"S4.T3.9.2.2.2.1\" style=\"font-size:80%;\">0.0766</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.3\"><span class=\"ltx_text\" id=\"S4.T3.9.2.2.3.1\" style=\"font-size:80%;\">0.0408</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.2.2.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1354</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.5\"><span class=\"ltx_text\" id=\"S4.T3.9.2.2.5.1\" style=\"font-size:80%;\">0.1015</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.6\"><span class=\"ltx_text\" id=\"S4.T3.9.2.2.6.1\" style=\"font-size:80%;\">0.0459</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.7\"><span class=\"ltx_text\" id=\"S4.T3.9.2.2.7.1\" style=\"font-size:80%;\">0.0792</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.2.2.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1512</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.2.2.9.1\" style=\"font-size:80%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.2.2.10\" rowspan=\"6\"><span class=\"ltx_text\" id=\"S4.T3.9.2.2.10.1\" style=\"font-size:80%;\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T3.9.2.2.10.1.1\" style=\"width:8.0pt;height:24.3pt;vertical-align:-24.3pt;\"><span class=\"ltx_transformed_inner\" style=\"width:24.3pt;transform:translate(-8.17pt,-13.17pt) rotate(-270deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T3.9.2.2.10.1.1.1\">FF (L)</span>\n</span></span></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.3.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.3.3.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.3.3.1.1\" style=\"font-size:80%;\">Recall</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.3.3.2\"><span class=\"ltx_text\" id=\"S4.T3.9.3.3.2.1\" style=\"font-size:80%;\">0.0367</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.3.3.3\"><span class=\"ltx_text\" id=\"S4.T3.9.3.3.3.1\" style=\"font-size:80%;\">0.0191</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.3.3.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.3.3.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0614</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.3.3.5\"><span class=\"ltx_text\" id=\"S4.T3.9.3.3.5.1\" style=\"font-size:80%;\">0.0491</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.3.3.6\"><span class=\"ltx_text\" id=\"S4.T3.9.3.3.6.1\" style=\"font-size:80%;\">0.0219</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.3.3.7\"><span class=\"ltx_text\" id=\"S4.T3.9.3.3.7.1\" style=\"font-size:80%;\">0.0379</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.3.3.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.3.3.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0735</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.4.4.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.4.4.1.1\" style=\"font-size:80%;\">F1-Score</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.4.4.2\"><span class=\"ltx_text\" id=\"S4.T3.9.4.4.2.1\" style=\"font-size:80%;\">0.0496</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.4.4.3\"><span class=\"ltx_text\" id=\"S4.T3.9.4.4.3.1\" style=\"font-size:80%;\">0.0260</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.4.4.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.4.4.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0758</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.4.4.5\"><span class=\"ltx_text\" id=\"S4.T3.9.4.4.5.1\" style=\"font-size:80%;\">0.0662</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.4.4.6\"><span class=\"ltx_text\" id=\"S4.T3.9.4.4.6.1\" style=\"font-size:80%;\">0.0296</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.4.4.7\"><span class=\"ltx_text\" id=\"S4.T3.9.4.4.7.1\" style=\"font-size:80%;\">0.0513</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.4.4.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.4.4.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0989</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.9.5.5.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.5.5.1.1\" style=\"font-size:80%;\">Precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.2\"><span class=\"ltx_text\" id=\"S4.T3.9.5.5.2.1\" style=\"font-size:80%;\">0.1367</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.3\"><span class=\"ltx_text\" id=\"S4.T3.9.5.5.3.1\" style=\"font-size:80%;\">0.0641</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.5.5.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1675</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.5\"><span class=\"ltx_text\" id=\"S4.T3.9.5.5.5.1\" style=\"font-size:80%;\">0.1662</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.6\"><span class=\"ltx_text\" id=\"S4.T3.9.5.5.6.1\" style=\"font-size:80%;\">0.0924</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.7\"><span class=\"ltx_text\" id=\"S4.T3.9.5.5.7.1\" style=\"font-size:80%;\">0.1410</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.5.5.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.2352</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.5.5.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.5.5.9.1\" style=\"font-size:80%;\">4</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.6.6.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.6.6.1.1\" style=\"font-size:80%;\">Recall</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.6.6.2\"><span class=\"ltx_text\" id=\"S4.T3.9.6.6.2.1\" style=\"font-size:80%;\">0.0667</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.6.6.3\"><span class=\"ltx_text\" id=\"S4.T3.9.6.6.3.1\" style=\"font-size:80%;\">0.0191</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.6.6.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.6.6.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0833</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.6.6.5\"><span class=\"ltx_text\" id=\"S4.T3.9.6.6.5.1\" style=\"font-size:80%;\">0.0829</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.6.6.6\"><span class=\"ltx_text\" id=\"S4.T3.9.6.6.6.1\" style=\"font-size:80%;\">0.0444</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.6.6.7\"><span class=\"ltx_text\" id=\"S4.T3.9.6.6.7.1\" style=\"font-size:80%;\">0.0688</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.6.6.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.6.6.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1135</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.7.7.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.7.7.1.1\" style=\"font-size:80%;\">F1-Score</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.7.7.2\"><span class=\"ltx_text\" id=\"S4.T3.9.7.7.2.1\" style=\"font-size:80%;\">0.0897</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.7.7.3\"><span class=\"ltx_text\" id=\"S4.T3.9.7.7.3.1\" style=\"font-size:80%;\">0.0260</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.7.7.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.7.7.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1113</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.7.7.5\"><span class=\"ltx_text\" id=\"S4.T3.9.7.7.5.1\" style=\"font-size:80%;\">0.1106</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.7.7.6\"><span class=\"ltx_text\" id=\"S4.T3.9.7.7.6.1\" style=\"font-size:80%;\">0.0600</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.7.7.7\"><span class=\"ltx_text\" id=\"S4.T3.9.7.7.7.1\" style=\"font-size:80%;\">0.0924</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.7.7.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.7.7.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1531</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.8.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.9.8.8.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.8.8.1.1\" style=\"font-size:80%;\">Precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.2\"><span class=\"ltx_text\" id=\"S4.T3.9.8.8.2.1\" style=\"font-size:80%;\">0.0476</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.3\"><span class=\"ltx_text\" id=\"S4.T3.9.8.8.3.1\" style=\"font-size:80%;\">0.0341</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.4\"><span class=\"ltx_text\" id=\"S4.T3.9.8.8.4.1\" style=\"font-size:80%;\">0.0363</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.8.8.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0786</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.6\"><span class=\"ltx_text\" id=\"S4.T3.9.8.8.6.1\" style=\"font-size:80%;\">0.0350</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.7\"><span class=\"ltx_text\" id=\"S4.T3.9.8.8.7.1\" style=\"font-size:80%;\">0.0478</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.8.8.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1032</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.8.8.9.1\" style=\"font-size:80%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.8.8.10\" rowspan=\"6\"><span class=\"ltx_text\" id=\"S4.T3.9.8.8.10.1\" style=\"font-size:80%;\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T3.9.8.8.10.1.1\" style=\"width:8.0pt;height:36.3pt;vertical-align:-36.3pt;\"><span class=\"ltx_transformed_inner\" style=\"width:36.3pt;transform:translate(-14.17pt,-19.17pt) rotate(-270deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T3.9.8.8.10.1.1.1\">FF (L+C)</span>\n</span></span></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.9.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.9.9.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.9.9.1.1\" style=\"font-size:80%;\">Recall</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.9.2\"><span class=\"ltx_text\" id=\"S4.T3.9.9.9.2.1\" style=\"font-size:80%;\">0.0207</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.9.3\"><span class=\"ltx_text\" id=\"S4.T3.9.9.9.3.1\" style=\"font-size:80%;\">0.0149</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.9.4\"><span class=\"ltx_text\" id=\"S4.T3.9.9.9.4.1\" style=\"font-size:80%;\">0.0173</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.9.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.9.9.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0375</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.9.6\"><span class=\"ltx_text\" id=\"S4.T3.9.9.9.6.1\" style=\"font-size:80%;\">0.0152</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.9.7\"><span class=\"ltx_text\" id=\"S4.T3.9.9.9.7.1\" style=\"font-size:80%;\">0.0208</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.9.9.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.9.9.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0463</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.10.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.10.10.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.10.10.1.1\" style=\"font-size:80%;\">F1-Score</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.10.10.2\"><span class=\"ltx_text\" id=\"S4.T3.9.10.10.2.1\" style=\"font-size:80%;\">0.0288</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.10.10.3\"><span class=\"ltx_text\" id=\"S4.T3.9.10.10.3.1\" style=\"font-size:80%;\">0.0208</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.10.10.4\"><span class=\"ltx_text\" id=\"S4.T3.9.10.10.4.1\" style=\"font-size:80%;\">0.0234</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.10.10.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.10.10.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0508</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.10.10.6\"><span class=\"ltx_text\" id=\"S4.T3.9.10.10.6.1\" style=\"font-size:80%;\">0.0212</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.10.10.7\"><span class=\"ltx_text\" id=\"S4.T3.9.10.10.7.1\" style=\"font-size:80%;\">0.0290</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.10.10.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.10.10.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0639</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.11.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.9.11.11.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.11.11.1.1\" style=\"font-size:80%;\">Precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.2\"><span class=\"ltx_text\" id=\"S4.T3.9.11.11.2.1\" style=\"font-size:80%;\">0.0970</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.3\"><span class=\"ltx_text\" id=\"S4.T3.9.11.11.3.1\" style=\"font-size:80%;\">0.0848</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.4\"><span class=\"ltx_text\" id=\"S4.T3.9.11.11.4.1\" style=\"font-size:80%;\">0.0813</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.11.11.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1418</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.6\"><span class=\"ltx_text\" id=\"S4.T3.9.11.11.6.1\" style=\"font-size:80%;\">0.0821</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.7\"><span class=\"ltx_text\" id=\"S4.T3.9.11.11.7.1\" style=\"font-size:80%;\">0.0972</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.11.11.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1501</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.11.11.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.11.11.9.1\" style=\"font-size:80%;\">4</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.12.12\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.12.12.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.12.12.1.1\" style=\"font-size:80%;\">Recall</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.12.12.2\"><span class=\"ltx_text\" id=\"S4.T3.9.12.12.2.1\" style=\"font-size:80%;\">0.0428</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.12.12.3\"><span class=\"ltx_text\" id=\"S4.T3.9.12.12.3.1\" style=\"font-size:80%;\">0.0371</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.12.12.4\"><span class=\"ltx_text\" id=\"S4.T3.9.12.12.4.1\" style=\"font-size:80%;\">0.0392</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.12.12.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.12.12.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0688</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.12.12.6\"><span class=\"ltx_text\" id=\"S4.T3.9.12.12.6.1\" style=\"font-size:80%;\">0.0360</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.12.12.7\"><span class=\"ltx_text\" id=\"S4.T3.9.12.12.7.1\" style=\"font-size:80%;\">0.0428</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.12.12.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.12.12.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0695</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.13.13\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.13.13.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.13.13.1.1\" style=\"font-size:80%;\">F1-Score</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.13.13.2\"><span class=\"ltx_text\" id=\"S4.T3.9.13.13.2.1\" style=\"font-size:80%;\">0.0593</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.13.13.3\"><span class=\"ltx_text\" id=\"S4.T3.9.13.13.3.1\" style=\"font-size:80%;\">0.0516</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.13.13.4\"><span class=\"ltx_text\" id=\"S4.T3.9.13.13.4.1\" style=\"font-size:80%;\">0.0529</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.13.13.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.13.13.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0926</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.13.13.6\"><span class=\"ltx_text\" id=\"S4.T3.9.13.13.6.1\" style=\"font-size:80%;\">0.0501</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.13.13.7\"><span class=\"ltx_text\" id=\"S4.T3.9.13.13.7.1\" style=\"font-size:80%;\">0.0595</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.13.13.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.13.13.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0950</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.14.14\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.9.14.14.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.14.14.1.1\" style=\"font-size:80%;\">Precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.2\"><span class=\"ltx_text\" id=\"S4.T3.9.14.14.2.1\" style=\"font-size:80%;\">0.0430</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.3\"><span class=\"ltx_text\" id=\"S4.T3.9.14.14.3.1\" style=\"font-size:80%;\">0.0182</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.14.14.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0671</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.5\"><span class=\"ltx_text\" id=\"S4.T3.9.14.14.5.1\" style=\"font-size:80%;\">0.0562</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.6\"><span class=\"ltx_text\" id=\"S4.T3.9.14.14.6.1\" style=\"font-size:80%;\">0.0459</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.7\"><span class=\"ltx_text\" id=\"S4.T3.9.14.14.7.1\" style=\"font-size:80%;\">0.0387</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.14.14.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1167</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.14.14.9.1\" style=\"font-size:80%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.14.14.10\" rowspan=\"6\"><span class=\"ltx_text\" id=\"S4.T3.9.14.14.10.1\" style=\"font-size:80%;\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T3.9.14.14.10.1.1\" style=\"width:8.0pt;height:25.2pt;vertical-align:-25.2pt;\"><span class=\"ltx_transformed_inner\" style=\"width:25.2pt;transform:translate(-8.61pt,-13.61pt) rotate(-270deg) ;\">\n<span class=\"ltx_p\" id=\"S4.T3.9.14.14.10.1.1.1\">DF (L)</span>\n</span></span></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.15.15\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.15.15.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.15.15.1.1\" style=\"font-size:80%;\">Recall</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.15.15.2\"><span class=\"ltx_text\" id=\"S4.T3.9.15.15.2.1\" style=\"font-size:80%;\">0.0200</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.15.15.3\"><span class=\"ltx_text\" id=\"S4.T3.9.15.15.3.1\" style=\"font-size:80%;\">0.0084</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.15.15.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.15.15.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0316</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.15.15.5\"><span class=\"ltx_text\" id=\"S4.T3.9.15.15.5.1\" style=\"font-size:80%;\">0.0262</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.15.15.6\"><span class=\"ltx_text\" id=\"S4.T3.9.15.15.6.1\" style=\"font-size:80%;\">0.0219</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.15.15.7\"><span class=\"ltx_text\" id=\"S4.T3.9.15.15.7.1\" style=\"font-size:80%;\">0.0180</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.15.15.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.15.15.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0557</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.16.16\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.16.16.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.16.16.1.1\" style=\"font-size:80%;\">F1-Score</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.16.16.2\"><span class=\"ltx_text\" id=\"S4.T3.9.16.16.2.1\" style=\"font-size:80%;\">0.0273</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.16.16.3\"><span class=\"ltx_text\" id=\"S4.T3.9.16.16.3.1\" style=\"font-size:80%;\">0.0115</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.16.16.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.16.16.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0429</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.16.16.5\"><span class=\"ltx_text\" id=\"S4.T3.9.16.16.5.1\" style=\"font-size:80%;\">0.0357</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.16.16.6\"><span class=\"ltx_text\" id=\"S4.T3.9.16.16.6.1\" style=\"font-size:80%;\">0.0296</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.16.16.7\"><span class=\"ltx_text\" id=\"S4.T3.9.16.16.7.1\" style=\"font-size:80%;\">0.0246</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.16.16.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.16.16.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0754</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.17.17\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.9.17.17.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.17.17.1.1\" style=\"font-size:80%;\">Precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.2\"><span class=\"ltx_text\" id=\"S4.T3.9.17.17.2.1\" style=\"font-size:80%;\">0.0810</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.3\"><span class=\"ltx_text\" id=\"S4.T3.9.17.17.3.1\" style=\"font-size:80%;\">0.0788</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.17.17.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1101</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.5\"><span class=\"ltx_text\" id=\"S4.T3.9.17.17.5.1\" style=\"font-size:80%;\">0.0999</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.6\"><span class=\"ltx_text\" id=\"S4.T3.9.17.17.6.1\" style=\"font-size:80%;\">0.0924</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.7\"><span class=\"ltx_text\" id=\"S4.T3.9.17.17.7.1\" style=\"font-size:80%;\">0.0810</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.17.17.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1743</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.17.17.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.17.17.9.1\" style=\"font-size:80%;\">4</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.18.18\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.18.18.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.18.18.1.1\" style=\"font-size:80%;\">Recall</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.18.18.2\"><span class=\"ltx_text\" id=\"S4.T3.9.18.18.2.1\" style=\"font-size:80%;\">0.0382</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.18.18.3\"><span class=\"ltx_text\" id=\"S4.T3.9.18.18.3.1\" style=\"font-size:80%;\">0.0364</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.18.18.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.18.18.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0525</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.18.18.5\"><span class=\"ltx_text\" id=\"S4.T3.9.18.18.5.1\" style=\"font-size:80%;\">0.0467</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.18.18.6\"><span class=\"ltx_text\" id=\"S4.T3.9.18.18.6.1\" style=\"font-size:80%;\">0.0444</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.18.18.7\"><span class=\"ltx_text\" id=\"S4.T3.9.18.18.7.1\" style=\"font-size:80%;\">0.0382</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.18.18.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.18.18.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0855</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.19.19\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.19.19.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.19.19.1.1\" style=\"font-size:80%;\">F1-Score</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.19.19.2\"><span class=\"ltx_text\" id=\"S4.T3.9.19.19.2.1\" style=\"font-size:80%;\">0.0519</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.19.19.3\"><span class=\"ltx_text\" id=\"S4.T3.9.19.19.3.1\" style=\"font-size:80%;\">0.0498</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.19.19.4\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.19.19.4.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0711</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.19.19.5\"><span class=\"ltx_text\" id=\"S4.T3.9.19.19.5.1\" style=\"font-size:80%;\">0.0637</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.19.19.6\"><span class=\"ltx_text\" id=\"S4.T3.9.19.19.6.1\" style=\"font-size:80%;\">0.0600</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.19.19.7\"><span class=\"ltx_text\" id=\"S4.T3.9.19.19.7.1\" style=\"font-size:80%;\">0.0519</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.19.19.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.19.19.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1147</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.20.20\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.9.20.20.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.20.20.1.1\" style=\"font-size:80%;\">Average Precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.20.20.2\"><span class=\"ltx_text\" id=\"S4.T3.9.20.20.2.1\" style=\"font-size:80%;\">0.0803</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.20.20.3\"><span class=\"ltx_text\" id=\"S4.T3.9.20.20.3.1\" style=\"font-size:80%;\">0.0534</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.20.20.4\"><span class=\"ltx_text\" id=\"S4.T3.9.20.20.4.1\" style=\"font-size:80%;\">0.0996</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.20.20.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.20.20.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.1073</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.20.20.6\"><span class=\"ltx_text\" id=\"S4.T3.9.20.20.6.1\" style=\"font-size:80%;\">0.0656</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.20.20.7\"><span class=\"ltx_text\" id=\"S4.T3.9.20.20.7.1\" style=\"font-size:80%;\">0.0808</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.9.20.20.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.20.20.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.15151</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.9.20.20.9\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.20.20.9.1\" style=\"font-size:80%;\">N/A</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.9.20.20.10\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T3.9.20.20.10.1\" style=\"font-size:80%;\">N/A</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.21.21\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.9.21.21.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.21.21.1.1\" style=\"font-size:80%;\">Average Recall</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.21.21.2\"><span class=\"ltx_text\" id=\"S4.T3.9.21.21.2.1\" style=\"font-size:80%;\">0.0375</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.21.21.3\"><span class=\"ltx_text\" id=\"S4.T3.9.21.21.3.1\" style=\"font-size:80%;\">0.0225</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.21.21.4\"><span class=\"ltx_text\" id=\"S4.T3.9.21.21.4.1\" style=\"font-size:80%;\">0.0475</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.21.21.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.21.21.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0518</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.21.21.6\"><span class=\"ltx_text\" id=\"S4.T3.9.21.21.6.1\" style=\"font-size:80%;\">0.0306</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.21.21.7\"><span class=\"ltx_text\" id=\"S4.T3.9.21.21.7.1\" style=\"font-size:80%;\">0.0377</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.9.21.21.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.21.21.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.0740</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.9.22.22\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S4.T3.9.22.22.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.9.22.22.1.1\" style=\"font-size:80%;\">Average F1-Score</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.9.22.22.2\"><span class=\"ltx_text\" id=\"S4.T3.9.22.22.2.1\" style=\"font-size:80%;\">0.0511</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.9.22.22.3\"><span class=\"ltx_text\" id=\"S4.T3.9.22.22.3.1\" style=\"font-size:80%;\">0.0309</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.9.22.22.4\"><span class=\"ltx_text\" id=\"S4.T3.9.22.22.4.1\" style=\"font-size:80%;\">0.0629</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.9.22.22.5\" style=\"background-color:#E6E6FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.22.22.5.1\" style=\"font-size:80%;color:#808080;background-color:#E6E6FF;\">0.0699</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.9.22.22.6\"><span class=\"ltx_text\" id=\"S4.T3.9.22.22.6.1\" style=\"font-size:80%;\">0.0418</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.9.22.22.7\"><span class=\"ltx_text\" id=\"S4.T3.9.22.22.7.1\" style=\"font-size:80%;\">0.0514</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.9.22.22.8\" style=\"background-color:#C8C8FF;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.9.22.22.8.1\" style=\"font-size:80%;background-color:#C8C8FF;\">0.1002</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Missed object detection evaluation. The best result in each category is in bold and the second best is in bold. Ours outperforms others by a significant margin."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.1\">NuScenes auto-labeling results.</span> We compare our uncertainty-based verification method against two baselines: standard training on the smaller training set and auto-labeling without uncertainty-based verification. <span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.4.2\">FT</span> represents training on the entire dataset, which we consider as an upper bound for quality. The results show that our approach consistently outperforms both baselines, achieving higher mAP and NDS scores across all configurations, with significant relative improvements over the auto-labeling without uncertainty baseline, as shown in the “Imp, %” column.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T4.5\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"S4.T4.5.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.5.1.1.2.1\" style=\"font-size:80%;\">10k R</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.5.1.1.3.1\" style=\"font-size:80%;\">10k P</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.5.1.1.4.1\" style=\"font-size:80%;\">10k U</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.5\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.5.1.1.5.1\" style=\"font-size:80%;\">20k R</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.6\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.5.1.1.6.1\" style=\"font-size:80%;\">20k P</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.7\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.5.1.1.7.1\" style=\"font-size:80%;\">20k U</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.8\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T4.5.1.1.8.1\" style=\"font-size:80%;\">FT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.9\"><span class=\"ltx_text\" id=\"S4.T4.5.1.1.9.1\" style=\"font-size:80%;\">Imp, %</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.5.1.1.10\"><span class=\"ltx_text\" id=\"S4.T4.5.1.1.10.1\" style=\"font-size:80%;\">Model</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T4.5.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T4.5.2.1.1\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.1.1\" style=\"font-size:80%;\">mAP (↑)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.2\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.2.1\" style=\"font-size:80%;\">0.5881</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.3\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.3.1\" style=\"font-size:80%;\">0.5942</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.4\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.4.1\" style=\"font-size:80%;\">0.5964</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.5\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.5.1\" style=\"font-size:80%;\">0.6299</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.6\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.6.1\" style=\"font-size:80%;\">0.6321</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.7\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.7.1\" style=\"font-size:80%;\">0.6398</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.8\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.8.1\" style=\"font-size:80%;\">0.6636</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.9\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.9.1\" style=\"font-size:80%;\">+0.785</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.2.1.10\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T4.5.2.1.10.1\" style=\"font-size:80%;\">FF (L)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T4.5.3.2.1\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.1.1\" style=\"font-size:80%;\">NDS (↑)</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.2\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.2.1\" style=\"font-size:80%;\">0.5474</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.3\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.3.1\" style=\"font-size:80%;\">0.5539</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.4\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.4.1\" style=\"font-size:80%;\">0.5577</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.5\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.5.1\" style=\"font-size:80%;\">0.5827</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.6\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.6.1\" style=\"font-size:80%;\">0.5859</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.7\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.7.1\" style=\"font-size:80%;\">0.6057</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.8\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.8.1\" style=\"font-size:80%;\">0.7093</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.3.2.9\"><span class=\"ltx_text\" id=\"S4.T4.5.3.2.9.1\" style=\"font-size:80%;\">+1.829</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T4.5.4.3.1\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.1.1\" style=\"font-size:80%;\">mAP (↑)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.2\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.2.1\" style=\"font-size:80%;\">0.6664</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.3\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.3.1\" style=\"font-size:80%;\">0.6767</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.4\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.4.1\" style=\"font-size:80%;\">0.6797</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.5\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.5.1\" style=\"font-size:80%;\">0.6966</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.6\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.6.1\" style=\"font-size:80%;\">0.6975</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.7\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.7.1\" style=\"font-size:80%;\">0.7002</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.8\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.8.1\" style=\"font-size:80%;\">0.7049</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.9\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.9.1\" style=\"font-size:80%;\">+0.412</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.4.3.10\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T4.5.4.3.10.1\" style=\"font-size:80%;\">FF (L+C)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T4.5.5.4.1\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.1.1\" style=\"font-size:80%;\">NDS (↑)</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.2\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.2.1\" style=\"font-size:80%;\">0.5868</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.3\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.3.1\" style=\"font-size:80%;\">0.5902</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.4\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.4.1\" style=\"font-size:80%;\">0.5931</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.5\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.5.1\" style=\"font-size:80%;\">0.6063</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.6\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.6.1\" style=\"font-size:80%;\">0.6057</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.7\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.7.1\" style=\"font-size:80%;\">0.6077</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.8\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.8.1\" style=\"font-size:80%;\">0.7314</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.5.5.4.9\"><span class=\"ltx_text\" id=\"S4.T4.5.5.4.9.1\" style=\"font-size:80%;\">+0.410</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T4.5.6.5.1\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.1.1\" style=\"font-size:80%;\">mAP (↑)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.2\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.2.1\" style=\"font-size:80%;\">0.5847</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.3\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.3.1\" style=\"font-size:80%;\">0.6091</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.4\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.4.1\" style=\"font-size:80%;\">0.6115</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.5\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.5.1\" style=\"font-size:80%;\">0.6429</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.6\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.6.1\" style=\"font-size:80%;\">0.6100</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.7\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.7.1\" style=\"font-size:80%;\">0.6151</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.8\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.8.1\" style=\"font-size:80%;\">0.6553</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.5.6.5.9\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.9.1\" style=\"font-size:80%;\">+0.618</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T4.5.6.5.10\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T4.5.6.5.10.1\" style=\"font-size:80%;\">DF (L)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T4.5.7.6.1\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.1.1\" style=\"font-size:80%;\">NDS (↑)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.2\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.2.1\" style=\"font-size:80%;\">0.5426</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.3\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.3.1\" style=\"font-size:80%;\">0.5734</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.4\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.4.1\" style=\"font-size:80%;\">0.5769</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.5\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.5.1\" style=\"font-size:80%;\">0.5777</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.6\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.6.1\" style=\"font-size:80%;\">0.5734</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.7\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.7.1\" style=\"font-size:80%;\">0.5782</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.8\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.8.1\" style=\"font-size:80%;\">0.7071</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.5.7.6.9\"><span class=\"ltx_text\" id=\"S4.T4.5.7.6.9.1\" style=\"font-size:80%;\">+0.722</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 4: NuScenes auto-labeling results. We compare our uncertainty-based verification method against two baselines: standard training on the smaller training set and auto-labeling without uncertainty-based verification. FT represents training on the entire dataset, which we consider as an upper bound for quality. The results show that our approach consistently outperforms both baselines, achieving higher mAP and NDS scores across all configurations, with significant relative improvements over the auto-labeling without uncertainty baseline, as shown in the “Imp, %” column."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.23910v1_figure_1.png",
+            "caption": "Figure 1: \n3D Object Detection Uncertainty Estimation Framework. Our Evidential Deep Learning approach jointly generates heatmap probabilities for objects within Bird’s Eye View and their corresponding uncertainty values, which allows us to detect several critical problems within autonomous driving, namely (left) identifying out-of-distribution scenes (e.g., with bad weather conditions), (middle) erroneous predicted boxes, and (right) missed objects (e.g., missed grey and white cars in the image). The uncertainty estimates guide selective human verification, leading to improvements in detection metrics (e.g., mean Average Precision (mAP) and nuScenes Detection Score (NDS)).",
+            "url": "http://arxiv.org/html/2410.23910v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2410.23910v1_figure_2.png",
+            "caption": "Figure 2:  Model architecture with EDL Heatmap Head. We replace the standard heatmap head with an Evidential Deep Learning (EDL) head, which predicts both object presence probabilities and uncertainty by outputting 𝜶isubscript𝜶𝑖\\bm{\\alpha}_{i}bold_italic_α start_POSTSUBSCRIPT italic_i end_POSTSUBSCRIPT and 𝜷isubscript𝜷𝑖\\bm{\\beta}_{i}bold_italic_β start_POSTSUBSCRIPT italic_i end_POSTSUBSCRIPT for each BEV cell.",
+            "url": "http://arxiv.org/html/2410.23910v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2410.23910v1_figure_3.png",
+            "caption": "Figure 3: Uncertainty at different levels. (a) Scene-level uncertainty aggregates uncertainty values across all BEV cells in a scene to produce an overall uncertainty score, which help detect OOD scenes. (b) Box-level uncertainty focuses on each predicted bounding box’s uncertainty using ROI pooling, allowing for the identification of poorly localized bounding boxes.",
+            "url": "http://arxiv.org/html/2410.23910v1/x3.png"
+        },
+        "4(a)": {
+            "figure_path": "2410.23910v1_figure_4(a).png",
+            "caption": "Figure 4: \nScene out-of-distribution detection ROC and PR curves evaluation. ROC and PR curves for the OOD detection task using the uncertainty measure described in Section 4.2. A higher position of the curve indicates a better ability of the uncertainty measure to detect OOD scenes. Our uncertainty measure outperforms other methods by a significant margin across various setups.",
+            "url": "http://arxiv.org/html/2410.23910v1/x4.png"
+        },
+        "4(b)": {
+            "figure_path": "2410.23910v1_figure_4(b).png",
+            "caption": "Figure 4: \nScene out-of-distribution detection ROC and PR curves evaluation. ROC and PR curves for the OOD detection task using the uncertainty measure described in Section 4.2. A higher position of the curve indicates a better ability of the uncertainty measure to detect OOD scenes. Our uncertainty measure outperforms other methods by a significant margin across various setups.",
+            "url": "http://arxiv.org/html/2410.23910v1/x5.png"
+        },
+        "4(c)": {
+            "figure_path": "2410.23910v1_figure_4(c).png",
+            "caption": "Figure 4: \nScene out-of-distribution detection ROC and PR curves evaluation. ROC and PR curves for the OOD detection task using the uncertainty measure described in Section 4.2. A higher position of the curve indicates a better ability of the uncertainty measure to detect OOD scenes. Our uncertainty measure outperforms other methods by a significant margin across various setups.",
+            "url": "http://arxiv.org/html/2410.23910v1/x6.png"
+        },
+        "5(a)": {
+            "figure_path": "2410.23910v1_figure_5(a).png",
+            "caption": "Figure 5: \nROC and PR curve evaluation for the detection of erroneous boxes. ROC and PR curves for the erroneous box detection task using the uncertainty measure in Section 4.3. A higher position of the curve indicates a better ability of the uncertainty measure to detect erroneous boxes predicted by the model. Our uncertainty measure outperforms baselines across various setups.",
+            "url": "http://arxiv.org/html/2410.23910v1/x7.png"
+        },
+        "5(b)": {
+            "figure_path": "2410.23910v1_figure_5(b).png",
+            "caption": "Figure 5: \nROC and PR curve evaluation for the detection of erroneous boxes. ROC and PR curves for the erroneous box detection task using the uncertainty measure in Section 4.3. A higher position of the curve indicates a better ability of the uncertainty measure to detect erroneous boxes predicted by the model. Our uncertainty measure outperforms baselines across various setups.",
+            "url": "http://arxiv.org/html/2410.23910v1/x8.png"
+        },
+        "5(c)": {
+            "figure_path": "2410.23910v1_figure_5(c).png",
+            "caption": "Figure 5: \nROC and PR curve evaluation for the detection of erroneous boxes. ROC and PR curves for the erroneous box detection task using the uncertainty measure in Section 4.3. A higher position of the curve indicates a better ability of the uncertainty measure to detect erroneous boxes predicted by the model. Our uncertainty measure outperforms baselines across various setups.",
+            "url": "http://arxiv.org/html/2410.23910v1/x9.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Continual evidential deep learning for out-of-distribution detection.",
+                "author": "E. Aguilar, B. Raducanu, P. Radeva, and J. Van de Weijer.",
+                "venue": "In International Conference on Computer Vision, pp. 3444–3454, 2023.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Uncertainty estimation using a single deep deterministic neural\nnetwork.",
+                "author": "L. Van Amersfoort, J. A. Smith, L. A. Teh, Y. W. Teh, and Y. Gal.",
+                "venue": "In International Conference on Machine Learning, pp. 9690–9700, 2020.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Deep evidential regression.",
+                "author": "A. Amini, W. Schwarting, A. Soleimany, and D. Rus.",
+                "venue": "In Advances in Neural Information Processing Systems, 2020.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Pitfalls of In-Domain Uncertainty Estimation and Ensembling in Deep\nLearning.",
+                "author": "A. Ashukha, A. Lyzhov, D. Molchanov, and D. Vetrov.",
+                "venue": "In International Conference on Learning Representations, 2020.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Transfusion: Robust lidar-camera fusion for 3d object detection with\ntransformers.",
+                "author": "X. Bai, Z. Hu, X. Zhu, Q. Huang, Y. Chen, H. Fu, and C.-L. Tai.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 1090–1099, 2022.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Evidential deep learning for open set action recognition.",
+                "author": "W. Bao, Q. Yu, and Y. Kong.",
+                "venue": "In International Conference on Computer Vision, pp. 13349–13358, 2021.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Beyond active learning: Leveraging the full potential of human\ninteraction via auto-labeling, human correction, and human verification.",
+                "author": "N. Beck, K. Killamsetty, S. Kothawade, and R. Iyer.",
+                "venue": "In IEEE Winter Conference on Applications of Computer Vision,\npp.  2881–2889, 2024.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Weight Uncertainty in Neural Network.",
+                "author": "C. Blundell, J. Cornebise, K. Kavukcuoglu, and D. Wierstra.",
+                "venue": "In International Conference on Machine Learning, pp. 1613–1622, 2015.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "nuscenes: A multimodal dataset for autonomous driving.",
+                "author": "H. Caesar, V. Bankiti, A. H. Lang, S. Vora, V. E. Liong, Q. Xu, A. Krishnan,\nY. Pan, G. Baldan, and O. Beijbom.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 11621–11631, 2020.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "End-to-end object detection with transformers.",
+                "author": "N. Carion, F. Massa, G. Synnaeve, N. Usunier, A. Kirillov, and S. Zagoruyko.",
+                "venue": "In European Conference on Computer Vision, pp.  213–229,\n2020.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Focalformer3d: Focusing on hard instance for 3d object detection.",
+                "author": "Y. Chen, Z. Yu, Y. Chen, S. Lan, A. Anandkumar, J. Jia, and J. M. Alvarez.",
+                "venue": "In International Conference on Computer Vision, pp. 8394–8405, 2023.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Active learning for deep object detection via probabilistic modeling.",
+                "author": "J. Choi, I. Elezi, H.-J. Lee, C. Farabet, and J. M. Alvarez.",
+                "venue": "In International Conference on Computer Vision, pp. 10264–10273, 2021.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "MMDetection3D: OpenMMLab next-generation platform for general 3D\nobject detection.",
+                "author": "MMDetection3D Contributors.",
+                "venue": "https://github.com/open-mmlab/mmdetection3d, 2020.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Masksembles for Uncertainty Estimation.",
+                "author": "N. Durasov, T. Bagautdinov, P. Baque, and P. Fua.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition,\n2021a.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Debosh: Deep bayesian shape optimization.",
+                "author": "N. Durasov, A. Lukoyanov, J. Donier, and P. Fua.",
+                "venue": "arXiv Preprint, 2021b.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "PartAL: Efficient Partial Active Learning in Multi-Task Visual\nSettings.",
+                "author": "N. Durasov, N. Dorndorf, and P. Fua.",
+                "venue": "arXiv Preprint, 2022.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "ZigZag: Universal Sampling-free Uncertainty Estimation Through\nTwo-Step Inference.",
+                "author": "N. Durasov, N. Dorndorf, H. Le, and P. Fua.",
+                "venue": "Transactions on Machine Learning Research, 2024a.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Enabling Uncertainty Estimation in Iterative Neural Networks.",
+                "author": "N. Durasov, D. Oner, Hi. Le, J. Donier, and P. Fua.",
+                "venue": "In International Conference on Machine Learning,\n2024b.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Bayesian deep learning via subnetwork inference.",
+                "author": "J. U. Allingham J. Antoran E. Daxberger, E. Nalisnick and J. M.\nHernandez-Lobato.",
+                "venue": "In International Conference on Machine Learning, pp. 2510–2521. PMLR, 2021.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Not all labels are equal: Rationalizing the labeling costs for\ntraining object detection.",
+                "author": "I. Elezi, Z. Yu, A. Anandkumar, L. Leal-Taixe, and J. M. Alvarez.",
+                "venue": "In CVPT, pp.  14492–14501, 2022.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Rangedet: In defense of range view for lidar-based 3d object\ndetection.",
+                "author": "L. Fan, X. Xiong, F. Wang, N. Wang, and Z. Zhang.",
+                "venue": "In International Conference on Computer Vision, pp. 2918–2927, 2021.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Dropout as a Bayesian Approximation: Representing Model Uncertainty\nin Deep Learning.",
+                "author": "Y. Gal and Z. Ghahramani.",
+                "venue": "In International Conference on Machine Learning, pp. 1050–1059, 2016.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Practical variational inference for neural networks.",
+                "author": "A. Graves.",
+                "venue": "Advances in Neural Information Processing Systems, 24, 2011.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Evaluating Scalable Bayesian Deep Learning Methods for Robust\nComputer Vision.",
+                "author": "F. K. Gustafsson, M. Danelljan, and T. B. Schön.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition,\n2020.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Probabilistic Backpropagation for Scalable Learning of Bayesian\nNeural Networks.",
+                "author": "J. M. Hernández-Lobato and R. Adams.",
+                "venue": "In International Conference on Machine Learning, pp. 1861–1869, 2015.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Depth uncertainty in neural networks.",
+                "author": "J. Allingham J. Antoran and J. M. Hernandez-Lobato.",
+                "venue": "33:10620–10634, 2020.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Subjective Logic: A formalism for reasoning under uncertainty.",
+                "author": "A. Jsang.",
+                "venue": "Springer Publishing Company, Incorporated, 2018.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Variational Dropout and the Local Parameterization Trick.",
+                "author": "D. P. Kingma, T. Salimans, and M. Welling.",
+                "venue": "Advances in Neural Information Processing Systems, 28, 2015.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Simple and Scalable Predictive Uncertainty Estimation Using Deep\nEnsembles.",
+                "author": "B. Lakshminarayanan, A. Pritzel, and C. Blundell.",
+                "venue": "In Advances in Neural Information Processing Systems, 2017.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Pointpillars: Fast encoders for object detection from point clouds.",
+                "author": "A. H. Lang, S. Vora, H. Caesar, L. Zhou, J. Yang, and O. Beijbom.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 12697–12705, 2019.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Packed ensembles for efficient uncertainty estimation.",
+                "author": "O. Laurent, A. Lafage, E. Tartaglione, G. Daniel, J.-M. Martinez, A. Bursuc,\nand G. Franchi.",
+                "venue": "In International Conference on Learning Representations, 2023.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Cornernet: Detecting objects as paired keypoints.",
+                "author": "H. Law and J. Deng.",
+                "venue": "In European Conference on Computer Vision, pp.  734–750,\n2018.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Bevformer: Learning bird’s-eye-view representation from\nmulti-camera images via spatiotemporal transformers.",
+                "author": "Z. Li, W. Wang, H. Li, E. Xie, C. Sima, T. Lu, Y. Qiao, and J. Dai.",
+                "venue": "In European Conference on Computer Vision, pp.  1–18.\nSpringer, 2022.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Bevfusion: A simple and robust lidar-camera fusion framework.",
+                "author": "T. Liang, H. Xie, K. Yu, Z. Xia, Z. Lin, Y. Wang, T. Tang, B. Wang, and\nZ. Tang.",
+                "venue": "35:10421–10434, 2022.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Focal Loss for Dense Object Detection.",
+                "author": "T.-Y. Lin, P. Goyal, R. Girshick, K. He, and P. Dollár.",
+                "venue": "In International Conference on Computer Vision, 2017.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Petr: Position embedding transformation for multi-view 3d object\ndetection.",
+                "author": "Y. Liu, T. Wang, X. Zhang, and J. Sun.",
+                "venue": "In European Conference on Computer Vision, pp.  531–548.\nSpringer, 2022.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Transfusion: Cross-View Fusion with Transformer for 3D Human Pose\nEstimation.",
+                "author": "H. Ma, L. Chen, D. Kong, Z. Wang, X. Liu, H. Tang, X. Yan, Y. Xie, S.-Y. Lin,\nand X. Xie.",
+                "venue": "In British Machine Vision Conference, 2021.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Bayesian Neural Networks and Density Networks.",
+                "author": "D. J. Mackay.",
+                "venue": "Nuclear Instruments and Methods in Physics Research Section A:\nAccelerators, Spectrometers, Detectors and Associated Equipment,\n354(1):73–80, 1995.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Predictive Uncertainty Estimation via Prior Networks.",
+                "author": "A. Malinin and M. Gales.",
+                "venue": "In Advances in Neural Information Processing Systems, 2018.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Deep Deterministic Uncertainty for Semantic Segmentation.",
+                "author": "J. Mukhoti, van Amersfoort, J. A. Torr, P. HS, and Y. Gal.",
+                "venue": "In arXiv Preprint, 2021.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Bev-seg: Bird’s eye view semantic segmentation using geometry and\nsemantic point cloud.",
+                "author": "M. H. Ng, K. Radia, J. Chen, D. Wang, I. Gog, and J. E. Gonzalez.",
+                "venue": "arXiv Preprint, 2020.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Can You Trust Your Model’s Uncertainty? Evaluating Predictive\nUncertainty Under Dataset Dhift.",
+                "author": "Y. Ovadia, E. Fertig, J. Ren, Z. Nado, D. Sculley, S. Nowozin, J. Dillon,\nB. Lakshminarayanan, and J. Snoek.",
+                "venue": "In Advances in Neural Information Processing Systems, pp. 13991–14002, 2019.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Lift, splat, shoot: Encoding images from arbitrary camera rigs by\nimplicitly unprojecting to 3d.",
+                "author": "J. Philion and S. Fidler.",
+                "venue": "In European Conference on Computer Vision, pp.  194–210.\nSpringer, 2020.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Sampling-Free Epistemic Uncertainty Estimation Using Approximated\nVariance Propagation.",
+                "author": "J. Postels, F. Ferroni, H. Coskun, N. Navab, and F. Tombari.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 2931–2940, 2019.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "On the Practicality of Deterministic Epistemic Uncertainty.",
+                "author": "J. Postels, M. Segu, T. Sun, L. Van Gool, F. Yu, and F. Tombari.",
+                "venue": "In International Conference on Machine Learning, pp. 17870–17909, 2022.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Evidential deep learning to quantify classification uncertainty.",
+                "author": "M. Sensoy, L. Kaplan, and M. Kandemir.",
+                "venue": "In Advances in Neural Information Processing Systems,\nvolume 31, 2018.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Scalability in perception for autonomous driving: Waymo open dataset.",
+                "author": "P. Sun, H. Kretzschmar, X. Dotiwalla, A. Chouard, V. Patnaik, P. Tsui, J. Guo,\nY. Zhou, Y. Chai, B. Caine, et al.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 2446–2454, 2020.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Prior and posterior networks: A survey on evidential deep learning\nmethods for uncertainty estimation.",
+                "author": "D. Ulmer, C. Hardmeier, and J. Frellsen.",
+                "venue": "arXiv Preprint, 2021.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Pointaugmenting: Cross-modal augmentation for 3d object detection.",
+                "author": "C. Wang, C. Ma, M. Zhu, and X. Yang.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 11794–11803, 2021.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Exploring object-centric temporal modeling for efficient multi-view\n3d object detection.",
+                "author": "S. Wang, Y. Liu, T. Wang, Y. Li, and X. Zhang.",
+                "venue": "In International Conference on Computer Vision, pp. 3621–3631, 2023.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Train in germany, test in the usa: Making 3d object detectors\ngeneralize.",
+                "author": "Y. Wang, X. Chen, Y. You, L. E. Li, B. Hariharan, M. Campbell, K. Q.\nWeinberger, and W.-L. Chao.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 11713–11723, 2020.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Batchensemble: An Alternative Approach to Efficient Ensemble and\nLifelong Learning.",
+                "author": "Y. Wen, D. Tran, and J. Ba.",
+                "venue": "In International Conference on Learning Representations, 2020.",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Center-based 3d object detection and tracking.",
+                "author": "T. Yin, X. Zhou, and P. Krahenbuhl.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 11784–11793, 2021.",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "Open set action recognition via multi-label evidential learning.",
+                "author": "C. Zhao, D. Du, A. Hoogs, and C. Funk.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 22982–22991, 2023.",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Objects as Points.",
+                "author": "X. Zhou, D. Wang, and P. Krähenbühl.",
+                "venue": "In arXiv Preprint, 2019.",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "Voxelnet: End-to-end learning for point cloud based 3d object\ndetection.",
+                "author": "Y. Zhou and O. Tuzel.",
+                "venue": "In Conference on Computer Vision and Pattern Recognition, pp. 4490–4499, 2018.",
+                "url": null
+            }
+        },
+        {
+            "57": {
+                "title": "Deformable detr: Deformable transformers for end-to-end object\ndetection.",
+                "author": "X. Zhu, W. Su, L. Lu, B. Li, X. Wang, and J. Dai.",
+                "venue": "In International Conference on Learning Representations, 2021.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.23910v1",
+    "Chart": [
+        "4(a)",
+        "4(b)",
+        "4(c)",
+        "5(a)",
+        "5(b)",
+        "5(c)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Detecting 3D objects from LiDAR and multiple camera images is crucial for autonomous driving.",
+                "Recent techniques mostly rely on bird’s eye view (BEV) representations (Zhou & Tuzel, 2018 ; Lang et al., 2019 ; Philion & Fidler, 2020 ; Yin et al., 2021 ), where information from the different sensors is fused to generate a consistent representation within the ego-vehicle’s coordinate system.",
+                "BEV effectively captures the relative position and size of objects, making it well-suited for perception and planning (Ng et al., 2020 ; Liang et al., 2022 ; Chen et al., 2023 ).",
+                "Deep neural networks are excellent at performing detections but assessing their reliability remains a challenge.",
+                "Sampling-based uncertainty estimation methods, like MC-Dropout (Gal & Ghahramani, 2016 ) and Deep Ensembles (Lakshminarayanan et al., 2017 ), are among the most common approaches used for this purpose.",
+                "MC-Dropout works by randomly deactivating network weights and observing the impact, while Deep Ensembles involve training several networks with different initializations.",
+                "Although intuitive, these methods typically require a multiplier on the nominal compute, memory, or training costs of the neural network.",
+                "Consequently, these methods are inviable for large-scale applications including the 3D detection systems used for autonomous vehicles.",
+                "Moreover for common tasks such as classification or regression, sampling-free uncertainty estimation methods are easier to implement and deploy (Amersfoort et al., 2020 ; Malinin & Gales, 2018 ; Postels et al., 2019 ; Choi et al., 2021 ; Durasov et al., 2024a ; b ).",
+                "In this space, Evidential Deep Learning (EDL) has recently emerged as a promising alternative for providing high-quality epistemic uncertainty estimates at low computational overhead (Sensoy et al., 2018 ; Amini et al., 2020 ).",
+                "In this paper, we introduce a computationally efficient uncertainty estimation framework for 3D object detection motivated by EDL.",
+                "The 3D detection task differs from classical uncertainty estimation applications due to the multi-faceted nature of detection uncertainty in class label and localization, as well as the variety of representations of the data.",
+                "Consequently, we propose a generic approach to measure the uncertainty of estimates in each cell of the BEV representation.",
+                "We transform the BEV heatmap head found in modern 3D detection models to an EDL-based head and employ a regularized training loss to learn to generate these uncertainties.",
+                "By aggregating these BEV-level uncertainty estimates, we can simultaneously predict objectness probabilities and uncertainties associated with class and location.",
+                "To demonstrate the efficacy of this method, we adapt it to several downstream uncertainty-quantification tasks in autonomous driving, including: Out-of-distribution (OOD) scene detection: By using EDL-based uncertainty estimates, the model can effectively detect scenes that differ significantly from the training distribution (8% improvement compared to other uncertainty baselines).",
+                "Bounding-box quality assessment: By using the provided uncertainty estimates, the model can effectively assess the quality of predicted bounding boxes, enabling more reliable predictions (7% improvement compared to other uncertainty baselines).",
+                "Missed objects detection: By leveraging uncertainty estimation, the model can effectively highlight regions where objects are potentially missed, addressing the critical issue of false negatives (5% improvement compared to other uncertainty baselines).",
+                "Finally, we integrate these experiments into a unified pipeline where a 3D object detector automatically labels driving scenes.",
+                "Using uncertainty estimates, we identify which outputs — at the scene, bounding box, or missed object level — need human verification.",
+                "This focused verification step enhances the performance of the secondary model, resulting in significant improvements in final detection metrics through uncertainty-driven refinement.",
+                "Our approach is illustrated in Figure 1 ."
+            ]
+        },
+        "2": {
+            "3.2": [
+                "While equation 2 is effective for simple tasks such as image classification (Sensoy et al., 2018 ) and image-based action recognition (Bao et al., 2021 ; Zhao et al., 2023 ), it is not immediately effective for detection tasks.",
+                "Specifically, in 3D object detection, there are a variable number of detections consisting of a class prediction and object bounding box coordinates.",
+                "This necessitates an uncertainty estimation method that can capture both class uncertainty (i.e., what type of object is detected) and location uncertainty (i.e., where the object is located).",
+                "Moreover, the inherent imbalance towards the negative class can heavily bias uncertainty estimators, as most detections correspond to background, leading to underconfidence in positive detections.",
+                "To overcome these challenges, we propose to capture uncertainty at the Bird’s Eye View (BEV) level (Zhou et al., 2019 ; Ma et al., 2021 ; Chen et al., 2023 ), which allows us to simultaneously account for both the object’s 3D position and class.",
+                "Additionally, we adapt a customized EDL loss function that mitigates the negative class imbalance.",
+                "Model architecture.",
+                "In 3D object detection, a dedicated heatmap head can predict the probabilities of object centers from a BEV representation of scene (Chen et al., 2023 ).",
+                "In our approach, we replace the standard heatmap head with an EDL head, as illustrated in Figure 2 .",
+                "Specifically, we follow the multiclass EDL model setup discussed in Sec.",
+                "Instead of predicting probability values for each BEV cell, we now predict and , enabling the model to estimate not only the probability of an object’s presence but also the uncertainty associated with the prediction.",
+                "Technically, we double the number of output dimensions, treating the first as and the second as .",
+                "Loss function for 3D.",
+                "Common loss functions for EDL, as discussed in Section 3.1 , are not directly applicable to object detection due to high class imbalance.",
+                "In 3D object detection, especially for center-based methods, specialized techniques like Gaussian Focal Loss (GFL) are often employed to address these imbalances (Law & Deng, 2018 ; Zhou et al., 2019 ).",
+                "GFL accounts for areas near object centers using a Gaussian-distributed ground truth heatmap, enhancing localization precision.",
+                "For further details on GFL and related methods, we refer the reader to Appendix A.1 .",
+                "To adapt EDL for 3D object detection, we propose a combined loss function: , where is the number of training scenes, and is a regularization parameter.",
+                "Below, we discuss each component of this loss in detail.",
+                "We begin by introducing the first term, , which is defined as follows: The above loss function is composed of two main terms: The first term in the sum corresponds to the BEV grid cells where an actual object center is located (i.e., ).",
+                "Since we are training an EDL model, we compute the digamma-based Bayes risk loss for each of these cells.",
+                "This risk is further scaled by a GFL-based factor , which helps reduce the impact of well-classified examples and focus on harder, misclassified examples during training.",
+                "This is particularly important in object detection, where a large portion of the training examples can be relatively easy (e.g., background regions), and the model needs to pay more attention to difficult examples, such as object boundaries.",
+                "The second term handles locations where there are no objects (i.e., ).",
+                "Here, the Bayes risk is computed similarly, also weighted by a GFL-based factor focusing more on difficult negative examples.",
+                "In addition, we apply a discounting term , which reduces the penalty for predictions made in the vicinity of an object’s center.",
+                "This means that if the model predicts a high probability for a cell being an object’s center when it is not, but the cell is close to the object center, the penalty is smaller.",
+                "In contrast, if the model predicts high probabilities for locations far away from any objects, the penalty is much larger.",
+                "This encourages the model to be more precise in localizing object centers while tolerating small errors near the true center.",
+                "Regularization term.",
+                "In our method, we include a regularization term to manage uncertainty by penalizing the model when it generates incorrect or overconfident predictions, following a similar strategy to the one used in the original EDL framework (Sensoy et al., 2018 ).",
+                "The goal is to minimize misleading evidence, particularly when the model makes incorrect predictions.",
+                "In Sensoy et al.",
+                "(2018 ); Amini et al.",
+                "(2020 ), regularization is applied by encouraging the model to revert to a uniform Dirichlet prior (representing high uncertainty) when predictions are incorrect, thereby penalizing misleading evidence and avoiding overconfident mistakes.",
+                "In our approach, we use adjust evidences and for such regularization as follows: These adjustments adapt based on the correctness of the predictions, aiming to minimize evidence for incorrect predictions.",
+                "To achieve this, we introduce a divergence-based regularization term that minimizes the Kullback-Leibler divergence between the modified Beta distribution and the prior , which encourages the model to express total uncertainty (i.e., a uniform distribution) when necessary.",
+                "In other words, we have .",
+                "Our regularization term can be rewritten as follows: Using equation 5 as regularization term prevents the model from being overconfident in its predictions.",
+                "We provide the derivation of equation 5 in Appendix A.3 ."
+            ]
+        },
+        "3": {
+            "4.2": [
+                "To demonstrate the quality of uncertainty estimates generated by our framework, we apply it to detect scene-level OOD samples, under the assumption that a network will be more uncertain about predictions made on OOD scenes than on scenes in the training distribution.",
+                "As in Malinin & Gales (2018 ); Durasov et al.",
+                "(2021a ), given both in-distribution and OOD samples, we classify high-uncertainty samples as OOD and rely on standard classification metrics (i.e., ROC and PR AUC) to quantify the classification performance.",
+                "To estimate the uncertainty score for the whole scenes, we first produce uncertainty values for each class and BEV cell, then we average the generated uncertainty values across all cells in a scene, as it is illustrated in Figure 3 (a).",
+                "We train the model on the training set of the nuScenes dataset and consider scenes from the nuScenes test set as in-distribution samples.",
+                "At the same time, we take scenes from the Waymo test set and treat them as OOD samples since the nuScenes and Waymo datasets have different statistics, objects, and lidar specifications.",
+                "This leads to a significant drop in performance (Wang et al., 2020 ) when a model trained on one dataset is applied to another.",
+                "We report results in terms of ROC and PR curves in Figure 4 , and we report aggregated ROC and PR-AUC in Tab 1 .",
+                "Our approach significantly outperforms other methods in detecting OOD scenes when using FocalFormer (L) and (L+C), as shown in Figure 4 and Table 1 .",
+                "This is due to FocalFormer’s multi-stage procedure for BEV embedding generation, which produces richer and more detailed feature representations.",
+                "In contrast, DeformFormer uses a single-stage process, limiting its ability to fully refine spatial and object-level features, which affects the performance of most uncertainty baselines.",
+                "This could explain its slightly lower performance, as its simpler approach leads to less detailed BEV embeddings."
+            ],
+            "4.3": [
+                "Uncertainty estimates produced via our framework can be used to predict whether the model will generate poorly localized bounding boxes.",
+                "To classify a poorly localized bounding box, we calculate the Intersection-over-Union (IoU) between predicted and ground truth boxes; we denote a poorly localized “erroneous” box if the IoU is below an arbitrary threshold , and “accurate” otherwise.",
+                "We set , which ensures that boxes classified as erroneous exhibit sufficiently low overlap with the ground truth, indicating poor localization accuracy.",
+                "We then transform the task of detecting erroneous boxes into a binary classification based on the overall uncertainty in the predicted box, allowing us to compute standard ROC and PR curves (and their corresponding AUCs).",
+                "To assign an uncertainty value to each predicted box, we follow a consistent procedure across all uncertainty methods.",
+                "After generating an uncertainty map for each BEV cell and class, i.e., where is the number of classes, and and are the BEV height and depth, respectively.",
+                "For any predicted bounding box, we then collect the set of uncertainty values within the given box (see Figure 3 (b)), where corresponds to the class index and corresponds to the cell.",
+                "Finally, we aggregate these estimates into a single uncertainty score for the predicted bounding box .",
+                "We use the model trained on the nuScenes training set and run inference on the test set.",
+                "After generating predicted boxes for all scenes in the test set, we compute the uncertainty and IoU for each box, followed by the AUC metrics as described earlier.",
+                "The results are reported in Figure 5 and Table 2 .",
+                "Our approach consistently outperforms other uncertainty baselines by ."
+            ]
+        },
+        "4(a)": {
+            "4.2": [
+                "To demonstrate the quality of uncertainty estimates generated by our framework, we apply it to detect scene-level OOD samples, under the assumption that a network will be more uncertain about predictions made on OOD scenes than on scenes in the training distribution.",
+                "As in Malinin & Gales (2018 ); Durasov et al.",
+                "(2021a ), given both in-distribution and OOD samples, we classify high-uncertainty samples as OOD and rely on standard classification metrics (i.e., ROC and PR AUC) to quantify the classification performance.",
+                "To estimate the uncertainty score for the whole scenes, we first produce uncertainty values for each class and BEV cell, then we average the generated uncertainty values across all cells in a scene, as it is illustrated in Figure 3 (a).",
+                "We train the model on the training set of the nuScenes dataset and consider scenes from the nuScenes test set as in-distribution samples.",
+                "At the same time, we take scenes from the Waymo test set and treat them as OOD samples since the nuScenes and Waymo datasets have different statistics, objects, and lidar specifications.",
+                "This leads to a significant drop in performance (Wang et al., 2020 ) when a model trained on one dataset is applied to another.",
+                "We report results in terms of ROC and PR curves in Figure 4 , and we report aggregated ROC and PR-AUC in Tab 1 .",
+                "Our approach significantly outperforms other methods in detecting OOD scenes when using FocalFormer (L) and (L+C), as shown in Figure 4 and Table 1 .",
+                "This is due to FocalFormer’s multi-stage procedure for BEV embedding generation, which produces richer and more detailed feature representations.",
+                "In contrast, DeformFormer uses a single-stage process, limiting its ability to fully refine spatial and object-level features, which affects the performance of most uncertainty baselines.",
+                "This could explain its slightly lower performance, as its simpler approach leads to less detailed BEV embeddings."
+            ]
+        },
+        "4(b)": {
+            "4.2": [
+                "To demonstrate the quality of uncertainty estimates generated by our framework, we apply it to detect scene-level OOD samples, under the assumption that a network will be more uncertain about predictions made on OOD scenes than on scenes in the training distribution.",
+                "As in Malinin & Gales (2018 ); Durasov et al.",
+                "(2021a ), given both in-distribution and OOD samples, we classify high-uncertainty samples as OOD and rely on standard classification metrics (i.e., ROC and PR AUC) to quantify the classification performance.",
+                "To estimate the uncertainty score for the whole scenes, we first produce uncertainty values for each class and BEV cell, then we average the generated uncertainty values across all cells in a scene, as it is illustrated in Figure 3 (a).",
+                "We train the model on the training set of the nuScenes dataset and consider scenes from the nuScenes test set as in-distribution samples.",
+                "At the same time, we take scenes from the Waymo test set and treat them as OOD samples since the nuScenes and Waymo datasets have different statistics, objects, and lidar specifications.",
+                "This leads to a significant drop in performance (Wang et al., 2020 ) when a model trained on one dataset is applied to another.",
+                "We report results in terms of ROC and PR curves in Figure 4 , and we report aggregated ROC and PR-AUC in Tab 1 .",
+                "Our approach significantly outperforms other methods in detecting OOD scenes when using FocalFormer (L) and (L+C), as shown in Figure 4 and Table 1 .",
+                "This is due to FocalFormer’s multi-stage procedure for BEV embedding generation, which produces richer and more detailed feature representations.",
+                "In contrast, DeformFormer uses a single-stage process, limiting its ability to fully refine spatial and object-level features, which affects the performance of most uncertainty baselines.",
+                "This could explain its slightly lower performance, as its simpler approach leads to less detailed BEV embeddings."
+            ]
+        },
+        "4(c)": {
+            "4.2": [
+                "To demonstrate the quality of uncertainty estimates generated by our framework, we apply it to detect scene-level OOD samples, under the assumption that a network will be more uncertain about predictions made on OOD scenes than on scenes in the training distribution.",
+                "As in Malinin & Gales (2018 ); Durasov et al.",
+                "(2021a ), given both in-distribution and OOD samples, we classify high-uncertainty samples as OOD and rely on standard classification metrics (i.e., ROC and PR AUC) to quantify the classification performance.",
+                "To estimate the uncertainty score for the whole scenes, we first produce uncertainty values for each class and BEV cell, then we average the generated uncertainty values across all cells in a scene, as it is illustrated in Figure 3 (a).",
+                "We train the model on the training set of the nuScenes dataset and consider scenes from the nuScenes test set as in-distribution samples.",
+                "At the same time, we take scenes from the Waymo test set and treat them as OOD samples since the nuScenes and Waymo datasets have different statistics, objects, and lidar specifications.",
+                "This leads to a significant drop in performance (Wang et al., 2020 ) when a model trained on one dataset is applied to another.",
+                "We report results in terms of ROC and PR curves in Figure 4 , and we report aggregated ROC and PR-AUC in Tab 1 .",
+                "Our approach significantly outperforms other methods in detecting OOD scenes when using FocalFormer (L) and (L+C), as shown in Figure 4 and Table 1 .",
+                "This is due to FocalFormer’s multi-stage procedure for BEV embedding generation, which produces richer and more detailed feature representations.",
+                "In contrast, DeformFormer uses a single-stage process, limiting its ability to fully refine spatial and object-level features, which affects the performance of most uncertainty baselines.",
+                "This could explain its slightly lower performance, as its simpler approach leads to less detailed BEV embeddings."
+            ]
+        },
+        "5(a)": {
+            "4.3": [
+                "Uncertainty estimates produced via our framework can be used to predict whether the model will generate poorly localized bounding boxes.",
+                "To classify a poorly localized bounding box, we calculate the Intersection-over-Union (IoU) between predicted and ground truth boxes; we denote a poorly localized “erroneous” box if the IoU is below an arbitrary threshold , and “accurate” otherwise.",
+                "We set , which ensures that boxes classified as erroneous exhibit sufficiently low overlap with the ground truth, indicating poor localization accuracy.",
+                "We then transform the task of detecting erroneous boxes into a binary classification based on the overall uncertainty in the predicted box, allowing us to compute standard ROC and PR curves (and their corresponding AUCs).",
+                "To assign an uncertainty value to each predicted box, we follow a consistent procedure across all uncertainty methods.",
+                "After generating an uncertainty map for each BEV cell and class, i.e., where is the number of classes, and and are the BEV height and depth, respectively.",
+                "For any predicted bounding box, we then collect the set of uncertainty values within the given box (see Figure 3 (b)), where corresponds to the class index and corresponds to the cell.",
+                "Finally, we aggregate these estimates into a single uncertainty score for the predicted bounding box .",
+                "We use the model trained on the nuScenes training set and run inference on the test set.",
+                "After generating predicted boxes for all scenes in the test set, we compute the uncertainty and IoU for each box, followed by the AUC metrics as described earlier.",
+                "The results are reported in Figure 5 and Table 2 .",
+                "Our approach consistently outperforms other uncertainty baselines by ."
+            ]
+        },
+        "5(b)": {
+            "4.3": [
+                "Uncertainty estimates produced via our framework can be used to predict whether the model will generate poorly localized bounding boxes.",
+                "To classify a poorly localized bounding box, we calculate the Intersection-over-Union (IoU) between predicted and ground truth boxes; we denote a poorly localized “erroneous” box if the IoU is below an arbitrary threshold , and “accurate” otherwise.",
+                "We set , which ensures that boxes classified as erroneous exhibit sufficiently low overlap with the ground truth, indicating poor localization accuracy.",
+                "We then transform the task of detecting erroneous boxes into a binary classification based on the overall uncertainty in the predicted box, allowing us to compute standard ROC and PR curves (and their corresponding AUCs).",
+                "To assign an uncertainty value to each predicted box, we follow a consistent procedure across all uncertainty methods.",
+                "After generating an uncertainty map for each BEV cell and class, i.e., where is the number of classes, and and are the BEV height and depth, respectively.",
+                "For any predicted bounding box, we then collect the set of uncertainty values within the given box (see Figure 3 (b)), where corresponds to the class index and corresponds to the cell.",
+                "Finally, we aggregate these estimates into a single uncertainty score for the predicted bounding box .",
+                "We use the model trained on the nuScenes training set and run inference on the test set.",
+                "After generating predicted boxes for all scenes in the test set, we compute the uncertainty and IoU for each box, followed by the AUC metrics as described earlier.",
+                "The results are reported in Figure 5 and Table 2 .",
+                "Our approach consistently outperforms other uncertainty baselines by ."
+            ]
+        },
+        "5(c)": {
+            "4.3": [
+                "Uncertainty estimates produced via our framework can be used to predict whether the model will generate poorly localized bounding boxes.",
+                "To classify a poorly localized bounding box, we calculate the Intersection-over-Union (IoU) between predicted and ground truth boxes; we denote a poorly localized “erroneous” box if the IoU is below an arbitrary threshold , and “accurate” otherwise.",
+                "We set , which ensures that boxes classified as erroneous exhibit sufficiently low overlap with the ground truth, indicating poor localization accuracy.",
+                "We then transform the task of detecting erroneous boxes into a binary classification based on the overall uncertainty in the predicted box, allowing us to compute standard ROC and PR curves (and their corresponding AUCs).",
+                "To assign an uncertainty value to each predicted box, we follow a consistent procedure across all uncertainty methods.",
+                "After generating an uncertainty map for each BEV cell and class, i.e., where is the number of classes, and and are the BEV height and depth, respectively.",
+                "For any predicted bounding box, we then collect the set of uncertainty values within the given box (see Figure 3 (b)), where corresponds to the class index and corresponds to the cell.",
+                "Finally, we aggregate these estimates into a single uncertainty score for the predicted bounding box .",
+                "We use the model trained on the nuScenes training set and run inference on the test set.",
+                "After generating predicted boxes for all scenes in the test set, we compute the uncertainty and IoU for each box, followed by the AUC metrics as described earlier.",
+                "The results are reported in Figure 5 and Table 2 .",
+                "Our approach consistently outperforms other uncertainty baselines by ."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.2": [
+                "To demonstrate the quality of uncertainty estimates generated by our framework, we apply it to detect scene-level OOD samples, under the assumption that a network will be more uncertain about predictions made on OOD scenes than on scenes in the training distribution.",
+                "As in Malinin & Gales (2018 ); Durasov et al.",
+                "(2021a ), given both in-distribution and OOD samples, we classify high-uncertainty samples as OOD and rely on standard classification metrics (i.e., ROC and PR AUC) to quantify the classification performance.",
+                "To estimate the uncertainty score for the whole scenes, we first produce uncertainty values for each class and BEV cell, then we average the generated uncertainty values across all cells in a scene, as it is illustrated in Figure 3 (a).",
+                "We train the model on the training set of the nuScenes dataset and consider scenes from the nuScenes test set as in-distribution samples.",
+                "At the same time, we take scenes from the Waymo test set and treat them as OOD samples since the nuScenes and Waymo datasets have different statistics, objects, and lidar specifications.",
+                "This leads to a significant drop in performance (Wang et al., 2020 ) when a model trained on one dataset is applied to another.",
+                "We report results in terms of ROC and PR curves in Figure 4 , and we report aggregated ROC and PR-AUC in Tab 1 .",
+                "Our approach significantly outperforms other methods in detecting OOD scenes when using FocalFormer (L) and (L+C), as shown in Figure 4 and Table 1 .",
+                "This is due to FocalFormer’s multi-stage procedure for BEV embedding generation, which produces richer and more detailed feature representations.",
+                "In contrast, DeformFormer uses a single-stage process, limiting its ability to fully refine spatial and object-level features, which affects the performance of most uncertainty baselines.",
+                "This could explain its slightly lower performance, as its simpler approach leads to less detailed BEV embeddings."
+            ]
+        },
+        "2": {
+            "4.3": [
+                "Uncertainty estimates produced via our framework can be used to predict whether the model will generate poorly localized bounding boxes.",
+                "To classify a poorly localized bounding box, we calculate the Intersection-over-Union (IoU) between predicted and ground truth boxes; we denote a poorly localized “erroneous” box if the IoU is below an arbitrary threshold , and “accurate” otherwise.",
+                "We set , which ensures that boxes classified as erroneous exhibit sufficiently low overlap with the ground truth, indicating poor localization accuracy.",
+                "We then transform the task of detecting erroneous boxes into a binary classification based on the overall uncertainty in the predicted box, allowing us to compute standard ROC and PR curves (and their corresponding AUCs).",
+                "To assign an uncertainty value to each predicted box, we follow a consistent procedure across all uncertainty methods.",
+                "After generating an uncertainty map for each BEV cell and class, i.e., where is the number of classes, and and are the BEV height and depth, respectively.",
+                "For any predicted bounding box, we then collect the set of uncertainty values within the given box (see Figure 3 (b)), where corresponds to the class index and corresponds to the cell.",
+                "Finally, we aggregate these estimates into a single uncertainty score for the predicted bounding box .",
+                "We use the model trained on the nuScenes training set and run inference on the test set.",
+                "After generating predicted boxes for all scenes in the test set, we compute the uncertainty and IoU for each box, followed by the AUC metrics as described earlier.",
+                "The results are reported in Figure 5 and Table 2 .",
+                "Our approach consistently outperforms other uncertainty baselines by ."
+            ]
+        },
+        "3": {
+            "4.4": [
+                "We also focus on recall, which can be reframed as minimizing the number of false negative detections, and is an important metric for a 3D detector suitable for deployment in autonomous vehicles.",
+                "As discussed in Sec.",
+                "3.2 , modern 3D object detection models typically include a stage where the model estimates the probability of an object being in a specific BEV cell.",
+                "If a cell has a low predicted probability, it is less likely that any bounding box will be generated with its center in that BEV cell.",
+                "This means that if the cell actually contains a ground truth object, it will not be detected, resulting in a false negative.",
+                "In some cases, our heatmap may assign low probabilities to locations where there is an actual object, but this is often accompanied by higher uncertainty in the prediction.",
+                "This indicates the model’s uncertainty in identifying objects in certain areas.",
+                "As a result, we are motivated to leverage these predicted uncertainties to identify potentially missed objects and improve detection performance in such challenging scenarios.",
+                "To address this, we implemented a separate head that processes the BEV embeddings , predicted probabilities , and uncertainty from our EDL head for each BEV cell, using the concatenated vector to estimate the confidence of potentially missed objects in the given cells as .",
+                "Technically, we only consider BEV cells where the heatmapping head produces low probabilities ( less than 5% in our experiments) as candidates for locations where objects could have been missed.",
+                "This threshold was chosen because cells with such low probabilities are excluded from the second stage, and no bounding boxes are generated for them in the final predictions.",
+                "By focusing on these ignored cells, we aim to identify potential false negatives that would otherwise go undetected by the model.",
+                "The head is trained using the same targets, loss, and training procedure as the original heatmap head, with the only difference being that it is trained on cells with low probability and uses and in addition to as input.",
+                "As in Sec.",
+                "4.3 , we use the model trained on the nuScenes training set and run inference on the test set.",
+                "To evaluate the quality of the newly detected locations with potential missed objects, we followed this evaluation procedure: First, we generated the final bounding box predictions and compared them against the ground truth boxes from the test set to identify the missed ground truth boxes.",
+                "Next, using our new probability head, we predicted for each BEV cell and identified 15 new locations with potential missed objects (this number was chosen to balance precision and recall), selecting the locations with the highest scores.",
+                "If a missed ground truth box was found within a radius of meters ( and in our experiments) from the predicted location, it was considered a true positive detection.",
+                "By treating this as a classification task, we calculated precision, recall, and F1-score for these detections, and the results are reported in Table 3 .",
+                "As in the previous tasks, our method significantly outperformed other approaches."
+            ]
+        },
+        "4": {
+            "4.5": [
+                "Finally, we introduce an auto-labeling framework with verification that leverages uncertainty estimates to improve 3D object detection.",
+                "Auto-labeling is crucial in contexts where acquiring annotated data is expensive or time-consuming, allowing models to generate labels for unlabeled data (Elezi et al., 2022 ; Beck et al., 2024 ).",
+                "However, traditional auto-labeling approaches lack mechanisms to verify the reliability of the generated labels, leading to potential noise or mislabeling.",
+                "Our framework addresses this issue by incorporating uncertainty-driven verification as a core component.",
+                "After generating initial pseudo-targets (bounding boxes) with a 3D detector, we estimate uncertainties at multiple levels: (1) scene-level (Sec.",
+                "4.2 ) — identifying scenes with high uncertainty and relabeling the entire scene, (2) box-level (Sec.",
+                "4.3 ) — detecting pseudo-labels with high uncertainty for relabeling or verification, and (3) missed objects (Sec.",
+                "4.4 ) — identifying potential missed objects through uncertainty and labeling them accordingly.",
+                "To ensure balanced coverage, we allocate an equal budget across these categories, resulting in approximately 10,000 boxes and 30,000 labels in total.",
+                "We compare our approach to two baselines in two configurations.",
+                "For the first baseline (referred to as “k-R” in Table 4 ), we use thousand scenes (where ) from the nuScenes training set, train on them, and then evaluate on the test set.",
+                "The second baseline (referred to as “k-P”) also trains on thousand scenes but generates pseudo-labels for the unlabeled portion of the training set, retrains on the entire dataset, and then evaluates on the test set.",
+                "Our method “k-U”, on the other hand, begins by training on thousand scenes from the training set, applies our uncertainty-based verification to relabel 1,000 scenes (or 30,000 boxes) from the unlabeled set, retrains on the fully auto-labeled dataset, and evaluates on the test set.",
+                "As shown in Table 4 , our method significantly improves regular auto-labeling by incorporating uncertainty into the label verification pipeline."
+            ]
+        }
+    },
+    "image_result": {
+        "4(a)": {
+            "4.2": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "4(b)": {
+            "4.2": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    5,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "4(c)": {
+            "4.2": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    5,
+                    7,
+                    8
+                ]
+            }
+        },
+        "5(a)": {
+            "4.3": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "5(b)": {
+            "4.3": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "5(c)": {
+            "4.3": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.2": {
+                "related_sentences_ids": [
+                    7,
+                    8
+                ]
+            }
+        },
+        "2": {
+            "4.3": {
+                "related_sentences_ids": [
+                    10,
+                    11
+                ]
+            }
+        },
+        "3": {
+            "4.4": {
+                "related_sentences_ids": [
+                    17,
+                    18,
+                    19
+                ]
+            }
+        },
+        "4": {
+            "4.5": {
+                "related_sentences_ids": [
+                    10,
+                    11,
+                    12,
+                    13
+                ]
+            }
+        }
+    }
+}

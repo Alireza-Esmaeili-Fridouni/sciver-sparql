@@ -1,0 +1,1023 @@
+{
+    "title": "Dissecting Conditional Branch Predictors of Apple Firestorm and Qualcomm Oryon for Software Optimization and Architectural Analysis",
+    "abstract": "Branch predictor (BP) is a critical component of modern processors, and its accurate modeling is essential for compilers and applications. However, processor vendors have disclosed limited details about their BP implementations.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Modern processors heavily rely on branch prediction to sustain high instruction throughput. To achieve this, the branch predictor (BP) records recent branches and predicts the direction and target address of the current one well before instruction decoding and execution (combining,  ###reference_b15###; study,  ###reference_b22###). Given that branch instructions constitute approximately 15% to 30% of the total number of executed instructions (reduction,  ###reference_b23###), the design of accurate BPs and software optimization based on accurate BP modeling are of significant importance.\nAlthough the general structure of the branch predictor (BP) is well-known and has been published by some CPU vendors (zen2analysis,  ###reference_b10###), the detailed behavior, including the characteristics of branch history recording, the algorithm for conditional branch prediction, and the capacity of prediction tables (if any), remains largely undocumented. While limited performance monitoring counters (PMCs) can indicate which branches are most frequently mispredicted, programmers may still struggle with optimization, as the BP operates as a black box. In contrast, with an accurate model of the BP of commercial processors, we can simulate the application using the model and pinpoint the actual sources of mispredictions.\nRecently, several studies (spectre,  ###reference_b28###; halfhalf,  ###reference_b26###; trustzonetunnel,  ###reference_b25###) have successfully reverse-engineered the conditional branch predictor (CBP) of Intel and ARM Cortex processors. However, our analysis reveals that their reverse engineering pipelines rely on strong assumptions that do not hold for other processors. For instance, the existing method is tailored to the relatively simple PHT index and tag functions of Intel and assumes that the path history register (PHR) can be easily cleared to zero. In contrast, Apple Firestorm (Apple M1 P-core) and Qualcomm Oryon (in Qualcomm X Elite) exhibit much greater complexity in these aspects, rendering the existing method inapplicable.\nTherefore, we propose a new and more general pipeline to additionally reverse-engineer the CBPs of Apple Firestorm and Qualcomm Oryon. Specifically, we design new microbenchmarks with minimal assumptions about CBP internals and develop a comprehensive approach to recover all possible combinations of bits in the index/tag functions of all pattern history tables (PHT). Based on this proposal, we recover the novel branch history organization used in these two microarchitectures, as well as the six pattern history tables in their TAGE branch predictor. Furthermore, we reveal the index and tag functions of the PHTs and the set-associative structure of each table. Notably, we identify some hidden PMCs that record conditional branch mispredictions in Oryon, enabling the isolation of CBP from other BP components, which is a prerequisite for the viability of the aforementioned microbenchmarks.\nUtilizing the reverse engineered results, we construct an accurate CBP model and use it to locate the root cause of two previously undisclosed effects, named Scatter and Annihilation, which contribute to increased branch misprediction rates. Scatter occurs when one branch maps to an excessive number of PHT entries, while Annihilation refers to the scenario where two or more branches leave identical traces in the branch history. We also devise solutions to mitigate these effects. It is important to note that these phenomena also exist in other general-purpose processors, such as Intel.\nFinally, we compare the CBPs of several microarchitectures from Intel, Apple, and Qualcomm by porting them to an in-house standalone branch predictor model and evaluating their branch prediction accuracy on SPEC INT 2017 (spec2017,  ###reference_b9###) and Geekbench 5 (geekbench5,  ###reference_b13###) benchmarks. Our analysis reveals that capacity significantly impacts MPKI, far more than other microarchitecture-specific functions. We also provide microarchitectural insights on optimizing CBP accuracy and bandwidth that may guide future iterations of branch predictors for both open-source and commercial processors: incorporating additional PC bits into the PHR footprint, increasing the CBP capacity, and partitioning PHTs by one PC bit to enable the prediction of two conditional branches per cycle without a second SRAM read port.\nThe contributions of this paper are as follows:\nFor the first time, we recover the CBPs of Apple Firestorm and Qualcomm Oryon. We design a new reverse engineering pipeline that is less restrictive and more general than existing methods.\nWe construct a CBP model and identify two previously undisclosed effects that impair branch prediction accuracy. Using this model, we identify the root causes of these effects and enhance performance through minimal software/hardware modifications.\nWe compare the CBPs of commercial processors in terms of their design and MPKI on SPEC INT 2017 and Geekbench 5 benchmarks, providing insights that support future branch prediction development."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Background and Related Work",
+            "text": "In this section, we provide an overview of the structure of modern branch predictors and discuss recent advancements in reverse engineering conditional branch predictors."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Branch Prediction",
+            "text": "Modern out-of-order processors typically comprise a frontend and a backend. The frontend is responsible for fetching and decoding instructions, while the backend executes and commits them. Branches are prevalent in applications (reduction,  ###reference_b23###), and accurate branch prediction is crucial for ensuring correct instruction fetching and maintaining the continuity of execution flow, which is essential for enhancing program performance.\nAs a key functional unit, the branch predictor (BP) often includes the following components to predict branch outcomes (direction and target address) early in the frontend: The Branch Target Buffer (BTB) records branch information, including branch type and target address, for branches encountered in recent executions.\nThe Conditional Branch Predictor (CBP) predicts the direction of conditional branches, which can be either taken (T) or not-taken (NT).\nThe Indirect Branch Predictor (IBP) predicts the target addresses of indirect branches, which may jump to various addresses.\nThe Return Address Stack (RAS) predicts the return address of functions.\nThis paper primarily focuses on the CBP. For the CBP to function effectively, the predictor may utilize local history or global history as input. Local history records the previous directions of the same branch, while global history records the directions or addresses of recent branches. The former correlates a branch with itself, whereas the latter identifies correlations between different branches.\nGlobal history is typically maintained in a Global History Register (GHR) (ghr,  ###reference_b27###), which is a shift register storing the directions of recent branches. For each executed conditional branch, the GHR is shifted by one and updated with the direction (0 for not-taken, 1 for taken) of the last branch. While the GHR scheme is simpler and less costly to implement, it cannot distinguish between different conditional branches or capture correlations between conditional and unconditional branches.\nAn alternative global history scheme is the Path History Register (PHR) (phr,  ###reference_b16###; ogehl,  ###reference_b20###; ogehl2,  ###reference_b19###), which is also a shift register. However, instead of storing directions, it records the branch and target address of taken branches. Taken branches typically include conditional branches that are taken, unconditional jumps, indirect jumps, calls and returns. Not-taken conditional branches are not recorded in the PHR. Since storing the entire branch and target address would require significant space, the address bits are typically XOR-ed into a fixed-width footprint, which is then XOR-ed into the shifted PHR. The PHR update function is as follows:\nThe definition of branch address varies: in Intel processors, it points to the last byte of the branch instruction, whereas in ARMv8 processors, it points to the first byte. The PHR scheme provides more detailed history but is more expensive to update and recover.\nFor both global history schemes, the history register and the branch address are used together to predict the direction of conditional branches.\nA state-of-the-art conditional branch predictor, TAGE, was proposed by Seznec (tage,  ###reference_b21###) in 2006 and has won several branch predictor championships (cbp4,  ###reference_b1###; cbp5,  ###reference_b2###). TAGE is widely used in commercial processors, including AMD Zen 2 (zen2analysis,  ###reference_b10###), ARM Cortex-A53 (trustzonetunnel,  ###reference_b25###), and Intel Alder Lake (halfhalf,  ###reference_b26###).\nTAGE consists of multiple pattern history tables (PHTs) using different history lengths of the history register and program counter (PC) as inputs. During prediction, the PC and history register are sent to the base predictor and multiple PHTs, and the predicted direction is computed from the matching entries.\nEach PHT is a set-associative structure where each entry contains tag, counter, and useful bits. The tag and index are computed from the PC and truncated history register. If there is a tag match, the counter value predicts the direction. The history lengths of the PHT inputs  form a geometric series. The structure of the TAGE conditional branch predictor is illustrated in Figure 1  ###reference_###.\n###figure_1### In addition to prediction accuracy, prediction bandwidth is also critical. A simple implementation predicts at most one branch per cycle, making the branch prediction structures easier to implement with low area and high clock frequency. However, many applications execute a large fraction of branches, such as loops with small bodies, where the frontend can deliver at most one loop body’s worth of instructions per cycle. Therefore, predicting more branches per cycle is necessary for better performance.\nA common method to improve branch prediction bandwidth is to predict two adjacent conditional branches in a cycle. If the first conditional branch is predicted as taken, the branch prediction unit redirects to the target address of the branch. Otherwise, the prediction result of the second conditional branch is examined. Since the two branches are adjacent, it is possible to save these two branches in one BTB entry to be accessed in one cycle (btb,  ###reference_b17###; exynos,  ###reference_b12###; zen1,  ###reference_b5###; zen2,  ###reference_b3###; zen3,  ###reference_b4###; zen4,  ###reference_b6###; zen5,  ###reference_b7###). However, some implementations only support predicting at most one taken branch per cycle (btb,  ###reference_b17###; exynos,  ###reference_b12###; zen1,  ###reference_b5###; zen2,  ###reference_b3###; zen3,  ###reference_b4###). AMD Zen 4 and Zen 5 support predicting two taken branches per cycle, further enhancing branch prediction bandwidth (zen4,  ###reference_b6###; zen5,  ###reference_b7###)."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. Reverse Engineering Branch Prediction",
+            "text": "In 2019 Google Zero identified the Spectre and Meltdown vulnerabilities in commercial processors which exploit branch target injection (spectre,  ###reference_b28###). To inject arbitrary addresses into the branch predictor, they reverse-engineered the branch predictors in the Intel Haswell microarchitecture. By leveraging the branch prediction internals, it is possible to attack a victim process via branch target injection.\nHalf&Half (halfhalf,  ###reference_b26###) extended the PHR reverse engineering to more recent Intel microarchitectures, from Haswell to Alder Lake. It revealed that Intel has maintained the same CBP design for many years, primarily increasing history lengths to capture longer branch histories. In addition to the PHR, Half&Half provided the first detailed implementation of the TAGE CBP in Intel processors, including the set-associative structure of pattern history tables and the index and tag functions used to access the tables. Building on Half&Half, TrustZoneTunnel (trustzonetunnel,  ###reference_b25###) reverse-engineered the CBP of the ARM Cortex-A53 CPU.\nThe aforementioned work forms the basis for the microbenchmarks used in this paper. However, there are significant differences. For instance, Half&Half (halfhalf,  ###reference_b26###) is designed for the simple design of Intel CBP, which combines branch and target addresses into one footprint and uses only one PC bit in the index function of the PHT, along with typical PHR folding schemes in both index and tag functions.\nAdditionally, the microbenchmarks in Half&Half heavily rely on setting the PHR to known values, which is not applicable to Firestorm and Oryon.\nNotably, no prior work has revealed the CBPs of the Firestorm and Oryon microarchitectures. Our work addresses this gap by reverse-engineering their CBPs, including the special design of the PHR and the six pattern history tables."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Reverse Engineering CBPs of Apple Firestorm and Qualcomm Oryon",
+            "text": "In this section, we introduce a novel reverse engineering pipeline for conditional branch predictors (CBPs) and apply it to recover the CBPs of Apple Firestorm and Qualcomm Oryon microarchitectures."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. Reverse Engineering Pipeline",
+            "text": "Before delving into the reverse engineering pipeline, it is essential to revisit how the CBP operates, as illustrated in Figure 2  ###reference_###. The CBP records the branch history of recent branches, computes the tag and index based on the branch history and program counter (PC), and finally uses the index to access the pattern history table (PHT) sets and find the matching way. Accordingly, to reverse engineer the CBP, we need to recover the branch history first, then narrow the input range of the PHTs, and eventually recover each index and tag bit of the PHT.\n###figure_2### Based on this high-level procedure, existing branch prediction reverse engineering works (halfhalf,  ###reference_b26###; indirector,  ###reference_b14###) construct a reverse engineering pipeline as shown in Figure 3  ###reference_###. Assuming the Path History Register (PHR) is used to record branch history, the pipeline breaks down branch history recovery into three steps: first, it measures the PHR length; then, it identifies the range of input bits of the PHR; and lastly, it enumerates the location of each input bit. Subsequently, it narrows the input range of the PHT by guessing the PHT associativity using low PC bits and probing PHR bits in the index and tag functions. However, the existing pipeline has the following major issues:\n###figure_3### Interference of mispredictions between different branches: Existing methods primarily use conditional branches to set the PHR to known values. However, these branches also contribute to branch mispredictions and introduce noise to the measured performance monitoring counters (PMC). This makes it hard for these methods to deal with complex CBP designs. To overcome this, we adopt a novel approach of utilizing indirect branches to inject values into the PHR and then record conditional branch mispredictions using PMC. Since PMC recording conditional branch mispredictions is not always publicly available (e.g., in some AMD, ARM, and Qualcomm microarchitectures), we add an additional step to recover hidden counters.\nClearing and setting PHR: Existing methods rely on clearing the PHR to zero and setting it to arbitrary values. However, this is challenging when the PHR uses many PC bits, as in Firestorm and Oryon. We rewrite existing microbenchmarks to inject PHR in a differential way, where two PHRs differ by only one bit. This eliminates the need to find PC inputs to clear the PHR.\nSimple assumptions about PHT index and tag functions: The existing pipeline makes assumptions about the simpler PHT index and tag functions of Intel, which do not hold for Firestorm and Oryon. For instance, Intel uses only one PC bit in the index function, whereas Firestorm and Oryon use multiple. Therefore, we propose a comprehensive approach to find the associativity and all PC bits in the index function together.\nThe order of index and tag function recovery: The tag function should be recovered before the index function because creating set conflicts requires prior knowledge of the tag function. The existing pipeline uses assumptions about the index function organization, which only applies to Intel CBP. Instead of making assumptions, we recover them in the correct order.\nTo address these deficiencies, we propose a new pipeline in the right part of Figure 3  ###reference_### to successfully recover the CBPs of Firestorm and Oryon. This pipeline is more general with fewer assumptions, making it applicable to ARM and Intel CBPs as well."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. Experimental Setup",
+            "text": "To reverse engineer the conditional branch predictors, we utilize the Apple M1 processor for the Apple Firestorm microarchitecture and the Qualcomm X1E-80-100 processor for the Qualcomm Oryon microarchitecture. We conduct our experiments in bare-metal Linux environments (e.g. Asahi Linux on Apple M1) to access performance monitoring counters directly."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "3.3. Discover Hidden PMCs",
+            "text": "As previously mentioned, this is one of the prerequisites for the subsequent reverse engineering of the more complex CBPs.\nThere are three involved counters that record different types of branch mispredictions: the all branch counter, the conditional branch counter, and the indirect branch counter.\nAccording to open literature, Apple provides all the three counters, and the numbers are respectively 0xcb, 0xc5, and 0xc6. However, Qualcomm only publishes the first one, 0x10 (or 0x22) (armv8,  ###reference_b8###).\nTherefore, we design three microbenchmarks that have a known number of mispredictions for each type of branch. We then enumerate the hidden performance counters to determine if the actual values match our expectations. The first microbenchmark contains conditional branches whose directions are based on random numbers, resulting in a conditional branch misprediction rate of 50%. The second microbenchmark contains indirect branches that jump to two target addresses randomly, leading to an indirect branch misprediction rate of 50%. The third microbenchmark combines the first two microbenchmarks by running both conditional and indirect branches simultaneously.\nWhen executing the loop body  times, we anticipate that three counters recording different types of branch mispredictions will yield the values presented in Table 1  ###reference_###. We have enumerated the PMC space and identified the corresponding counters as listed in Table 2  ###reference_###. Our findings are: for Qualcomm Oryon, the counters 0x10 and 0x22 correspond to the standard counters defined in ARMv8 (armv8,  ###reference_b8###), but the counters 0x400, 0x80d, and 0x80e remain undisclosed.\nIn the subsequent steps, we utilize the 0xc5 counter for Apple Firestorm and the 0x400 counter for Qualcomm Oryon to measure conditional branch misprediction rates. This approach allowed us to inject branch histories via indirect branches without introducing noise to the performance counters, which is required for subsequent microbenchmarks."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "3.4. Reverse Engineering The Path History Register",
+            "text": "The PHR records recent taken branches by shifting a certain number of bits and then XOR-ing the footprint generated by the branch and the target address of the taken branch. To reverse engineer the PHR, we need to recover the length of the register, the shift amount upon each taken branch, and the method by which the footprint is generated."
+        },
+        {
+            "section_id": "3.4.1",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.1. Measure PHR Length",
+            "text": "First, we measure the number of taken branches that can be tracked in the PHR using an approach improved from that described in (halfhalf,  ###reference_b26###) with the newly discovered hidden PMC. We inject a variable number of unconditional branches, referred to as dummy branches, to shift the PHR. We create two random but correlated branches with various dummy branches in between. If the CBP sees the history of the first correlated branch when predicting the direction of the second one, it can predict correctly; otherwise, it has a 50% chance of mispredicting. Since we have specific PMCs for conditional branches alone, we use an indirect branch for the first correlated branch and a conditional branch for the second one. The pseudo-code is shown in Listing 1  ###reference_###, which is similar to Listing 3 of (halfhalf,  ###reference_b26###), but with the first conditional branch replaced by an indirect branch.\nWe run the microbenchmark on both microarchitectures and obtain identical results, as depicted in Figure 4  ###reference_###. The misprediction rate increases from 0% at 100 branches to 50% at 101 branches. This indicates that the PHR in both microarchitectures can only record information from the most recent 100 taken branches. The result also confirms that the global history register (GHR) is not used in place of the PHR: if the GHR were used solely for prediction, it would only contain the direction history of the conditional branch, preventing the conditional branch predictor from achieving a 0% misprediction rate.\n###figure_4###"
+        },
+        {
+            "section_id": "3.4.2",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.2. Locate address bits in PHR",
+            "text": "Next, we reverse engineer the update mechanism and bit width of the PHR. We begin by determining the location of the branch address within the PHR. Given that the width of the branch footprint may exceed the shift amount, some footprint bits may be shifted out of the PHR earlier than others. To investigate this, we inject the branch direction into different bits of the branch address to observe how many branches are required to shift these bits out of the PHR.\nUnlike the approach in (halfhalf,  ###reference_b26###), which involves finding a method to clear the PHR, we employ a differential approach. This involves using two PHRs that differ by only one bit while the other bits can be non-zero. We use a pair of branches with a single bit difference in their branch addresses but identical target addresses to inject a single bit, as illustrated in Listing 2  ###reference_###. In this scenario, the first conditional branch will contribute approximately 25% to the overall conditional branch misprediction rate.\nWe run the microbenchmark on both microarchitectures, and the results are presented in Figure 5  ###reference_###. The findings indicate that, for both Firestorm and Oryon, only the bits 5:2 of the branch address (abbreviated as B below) are utilized in the computation of the footprint. The remaining bits of the branch address do not contribute to the PHR footprint computation. Each bit corresponds to a single number of dummy branches, which strongly suggests that the shift amount of the PHR is one.\n###figure_5### ###figure_6### Subsequently, we employ a similar differential approach to identify the target address bits, utilizing the newly discovered hidden PMC. Instead of using a branch pair to inject the branch address, we utilize an indirect branch with variable target addresses. To bypass the numerous NOP instructions between the two target addresses, we copy the first dummy branch to the first target address to jump over the NOP instructions. We maintain the same B[5:2] for both branches to avoid altering the PHR. To circumvent the limitations of assemblers and linkers, we utilize just-in-time (JIT) compilation to place instructions directly into memory.\nThe results are illustrated in Figure 6  ###reference_###. Both Firestorm and Oryon exhibit identical behavior in the target address injection test: the bits 31:2 of the target address (abbreviated as T below) are utilized in the PHR footprint computation. Similar to the branch address, the target address is shifted into the PHR by one bit for each taken branch. Therefore, we conclude that the shift amount of the PHR is one bit. Given that the PHR can track 100 taken branches, we infer that the PHR has a length of 100 bits.\n###figure_7### Finally, we recover the footprint computation function of the PHR. Given that we already know the PHR shift amount and bit width, we can convert the maximum number of dummy branches that allow perfect prediction of each B/T bits to their respective locations within the footprint. Based on Figure 5  ###reference_### and Figure 6  ###reference_###, if both the branch and target addresses are combined into a single PHR register, it will result in a large gap within the footprint. Therefore, it is plausible that the PHR is split into two registers: one called PHRT (Path History Register for Target address), which exclusively records the target address, and another called PHRB (Path History Register for Branch address). The update functions for both PHRT and PHRB are as follows for Firestorm and Oryon:\nSubsequently, Firestorm and Oryon differ only in the width of PHRB: Oryon features a 32-bit PHRB, whereas Firestorm has a 28-bit PHRB. The PHRT remains consistent at 100 bits for both microarchitectures. In the following section, we will demonstrate that the split PHRT and PHRB approach is indeed employed in the actual hardware."
+        },
+        {
+            "section_id": "3.5",
+            "parent_section_id": "3",
+            "section_name": "3.5. Recover the 1st PHT",
+            "text": "In this section, we reverse-engineer the PHTs used in the TAGE algorithm. Currently, we do not know the number of PHTs and the history lengths of each table, so we reverse-engineer the PHT with the longest history (referred to as the 1st PHT below) first. To force the 1st PHT to be used, we inject a random direction  into PHR[99], which is the highest bit of the PHR, and correlate it with the conditional branches in microbenchmarks. Since Firestorm and Oryon differ in PHT details, but the same reverse-engineering techniques can be applied, we primarily present Firestorm results in the following paragraphs and we will publish the full results online."
+        },
+        {
+            "section_id": "3.5.1",
+            "parent_section_id": "3.5",
+            "section_name": "3.5.1. Find PC inputs of PHT",
+            "text": "First, we need to determine the inputs to the PHT. As previously mentioned, the program counter (PC) of the conditional branch and the PHR are input values to the PHT, but we do not yet know which bits of the PC are utilized. Therefore, we design a microbenchmark to observe whether the conditional branch predictor can distinguish between two conditional branches whose addresses differ by only one bit. Instead of clearing the PHR as in (halfhalf,  ###reference_b26###), we use a long chain of dummy branches to reset the PHR to an unknown but constant value. Subsequently, two conditional branches are predicted by the CBP using the same PHR. If the bit difference between the two conditional branches does not affect the PHT index or tag computation, the CBP will treat them as a single branch and fail to predict correctly. We run the microbenchmark on both microarchitectures and conclude that the Firestorm CBP uses PC[18:2] as input, while the Oryon CBP uses PC[12:2]."
+        },
+        {
+            "section_id": "3.5.2",
+            "parent_section_id": "3.5",
+            "section_name": "3.5.2. Find PHT associativity and PC bits in index function",
+            "text": "Next, we need to determine whether the PC bits are used in the index or tag function of the PHTs. In Intel Alder Lake, only one PC bit was used in the index, while the others were used in the tag (halfhalf,  ###reference_b26###). This is no longer the case in Firestorm and Oryon CBP. To identify the PC bits that belong to the index function, we use one PHR to predict several branches with different PC values. We place the branches at multiples of a power-of-two base address. These addresses may differ in several PC bits. If all these bits only reside in the tag function, then the branches will belong to one set of PHT, and the maximum number of branches that can be predicted accurately will equal the associativity. If some bits appear in the index function, then the branches will be scattered across multiple sets, and we can observe a power-of-two factor multiplied to the maximum number of branches predicted accurately. For example, if only PC[6] and PC[9] are included in the index function, while others are in the tag function, when we use different base addresses, we should be able to observe the following results, assuming a 4-way set associative PHT on Firestorm:\nCase 1. All PC bits reside in tag: Using a base address of  bytes, the first five branches are placed at 0x8, 0x10, 0x18, 0x20, 0x28 addresses respectively. They are mapped to the same index, so adding the fifth branch will lead to branch misprediction. Thus, the maximum number of branches without mispredictions would be four. For base address of  to  bytes, the result is the same.\nCase 2. Only one PC bit reside in index: Using base address of  bytes, the first four branches are mapped to the same index, but the fifth branch goes to a new set. So another set of four branches can be predicted without mispredictions. The ninth branch will lead to set conflict. Using base address of  or  to  bytes, the result is the same.\nCase 3. Two PC bits reside in index: Using base address of  bytes, now the branches can span both PC[6] and PC[9] index bits to achieve sixteen branches without mispredictions using four sets of branches.\nCase 4. PC bits go beyond the input range: Using base address of  and , the result is two or one branches because higher bits are no longer computed in index or tag function.\nWe design a microbenchmark to observe the actual numbers, utilizing the newly discovered hidden PMC. Then, we need to let the CBP use the same PHR to predict multiple branches. If we use an indirect branch to jump to these conditional branches, the indirect branch itself will introduce PHR differences. Therefore, we use two indirect branches to maintain the same PHR while landing at different conditional branches. For example, if we want to jump to a  address, assuming :\nBranch #1: One indirect branch to jump to a  address: B=0, T[n-1]=1, then\nBranch #2: For every , one indirect branch at  to jump to : B[n-1]=1, T[n]=1, since , then\nThe PHR changes of the two indirect branches via target branch cancel out. If , we fill the space between the targets of the first indirect branch with NOPs, and then use a second indirect branch to cancel out the contribution of T bits of the first indirect branch. Either way, we can let the CBP predict different branches using the same PHR. This technique can be extended to use three or more branches to inject PHR via branch address in other microbenchmarks. The results of the microbenchmark on Firestorm are shown in Figure 7  ###reference_###.\n###figure_8### The results matched our expected outcomes based on the assumption that only PC[6] and PC[9] are used in the index function and the PHT is 4-way set associative. Therefore, we can conclude that the 1st PHT of the Firestorm CBP is 4-way set associative and uses PC[6] and PC[9] in its index function. Similarly, we find that the 1st PHT of the Oryon CBP is also 4-way associative but uses PC[6] and PC[7] in its index function instead."
+        },
+        {
+            "section_id": "3.5.3",
+            "parent_section_id": "3.5",
+            "section_name": "3.5.3. Recover PC and PHR bits in tag function",
+            "text": "Next, we recover the tag function. To identify which bits are XOR-ed in the tag function, we use two independent random variables:  and . We inject  and  into different bits of the PHR or PC and let the CBP predict a conditional branch conditioned by . If the two bits are XOR-ed in the tag function and do not appear in the index function, misprediction will occur. We enumerate all pairs among the PHR bits (using the target address and branch address separately) and PC bits. On Firestorm, 12 groups of XOR-ed bits can be observed (PHRT denotes injecting PHR via the target address, PHRB for injecting with the branch address, PHRT[a,b,…,d] means PHRT[a]  PHRT[b]  PHRT[d], PHRB likewise):\nPC[7]  PHRT[0,12,…,96]  PHRB[8,21]\nPC[8]  PHRT[1,13,…,97]  PHRB[9,22]\nPC[9]  PHRT[2,14,…,98]  PHRB[10,23]\nPC[10]  PHRT[3,15,…,87]  PHRB[11,12,24,25]\nPC[11]  PHRT[4,16,…,88]  PHRB[0,13,26]\nPC[12]  PHRT[5,17,…,89]  PHRB[1,14,27]\nPC[13]  PHRT[6,18,…,90]  PHRB[2,15]\nPC[14]  PHRT[7,19,…,91]  PHRB[3,16]\nPC[15]  PHRT[8,20,…,92]  PHRB[4,17]\nPC[16]  PHRT[9,21,…,93]  PHRB[5,18]\nPC[17]  PHRT[10,22,…,94]  PHRB[6,19]\nPC[18]  PHRT[11,23,…,95]  PHRB[7,20]\nThe results are consistent with our previous observations. Since PHRB and PHRT participate in the tag function in different ways, we can deduce that the PHR is split into two registers: PHRT and PHRB. Because PC[5:2] are also included in the index or tag function and do not reside in the index function, they appear in the tag function without being XOR-ed. We conclude that the tag function of the 1st PHT contains 16 bits: 12 bits from the XOR group above and 4 bits from PC[5:2]."
+        },
+        {
+            "section_id": "3.5.4",
+            "parent_section_id": "3.5",
+            "section_name": "3.5.4. Recover PC and PHR bits in index function",
+            "text": "Lastly, we recover the index function of the 1st PHT. Since we already know the tag function, we can create multiple branches with different PC[5:2] so that they will never collide in the tag. We also know the associativity, so we use two groups of conditional branches with 4 branches each. Again, we inject two random variables  and  into bits of PHRB, PHRT or PC, and let the conditional branches be conditioned by . Consider the different cases where the bits reside:\nIf  and  are both injected into bits in the index function but not XOR-ed, the CBP can predict all eight branches without misprediction since they are mapped to different sets.\nIf  and  are both injected into bits in the index function and XOR-ed, the CBP can predict at most four branches without misprediction because they are mapped to the same set.\nOtherwise, the CBP can predict at most two branches without misprediction because both directions of the same branch ( and ) will occupy an entry in one set.\nThus, we are able to identify all index bits and their XOR relationships. On Firestorm, 10 index bits are discovered for the 1st PHT:\nPHRT[2]  PHRT[43]  PHRT[93]\nPHRT[7]  PHRT[48]  PHRT[99]\nPHRT[12]  PHRT[63]  PHRB[5]\nPHRT[17]  PHRT[68]  PHRB[10]\nPHRT[22]  PHRT[73]  PHRB[15]\nPHRT[27]  PHRT[78]  PHRB[20]\nPHRT[33]  PHRT[83]  PHRB[25]\nPHRT[38]  PHRT[88]  PC[9]\nPHRT[53]  PHRT[58]  PHRB[0]\nPC[6]"
+        },
+        {
+            "section_id": "3.5.5",
+            "parent_section_id": "3.5",
+            "section_name": "3.5.5. Conclusion",
+            "text": "We have recovered the index and tag functions of the 1st PHT of Firestorm, which is 4-way 4096-entry in capacity. We have also demonstrated that the Firestorm CBP uses two separate registers, PHRB and PHRT, to record branch history."
+        },
+        {
+            "section_id": "3.6",
+            "parent_section_id": "3",
+            "section_name": "3.6. Recover the rest PHTs",
+            "text": "After recovering the 1st PHT, which has the longest history length, we need to recover the remaining PHTs with shorter history lengths. Due to the nature of how TAGE works, upon mispredictions in a PHT with a shorter history length, new entries will be allocated in a PHT with a longer history length (tage,  ###reference_b21###). Therefore, we need to remove the effect of PHTs with longer history lengths to recover the rest of the PHTs. In (halfhalf,  ###reference_b26###), to recover the base predictor, they zeroed out the PHR so that the index is cleared to zero, and then pre-filled the PHT with branches. This technique can also be applied to recovering PHTs: for example, if we inject  into PHRT[43] in the 2nd PHT (the PHT with the second longest history length), we also inject  into PHRT[93] so that they get XOR-ed in the index function of the 1st PHT. This method works well for the first few PHTs but has some limitations: clearing out index bits may not always be applicable. For example, if an index bit only uses very low PHR bits, such as PHRT[0]  PHRT[1]  PHRB[2], then PHTs with shorter history lengths will be involved. This was actually observed while recovering the 3rd PHT of Firestorm. To make matters worse, zeroing out an index for one bit introduces another, while the new bit may require a third bit to clear out in another PHT, essentially creating a chain reaction.\nTo overcome these limitations, we introduce a new approach that inserts independent random variables into history bits that do not belong to the current PHT. For example, to recover the 2nd PHT of Firestorm, which uses 57 bits of PHRT, we inject random values into PHRT[99:57]. Even if new entries are allocated in the 1st PHT, there is little possibility of having a tag hit later. If without the hidden PMC, this approach will no longer work due to interference. Combining these techniques, we recover the remaining PHTs of Firestorm and Oryon. From Table 3  ###reference_###, the size of the Oryon CBP, considering tag bits, is computed as  bits, which equals the 80KB capacity announced by Qualcomm in (hotchips,  ###reference_b24###)."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Optimization with CBP Model",
+            "text": "In this section, we observe two previously undisclosed effects that may impair branch prediction accuracy: Scatter and Annihilation. Utilizing the findings from reverse engineering, we develop models of the CBPs for Firestorm, Oryon and Intel. These models enable us to explain the underlying mechanisms of the two effects and subsequently enhance performance."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Scatter Effect",
+            "text": ""
+        },
+        {
+            "section_id": "4.1.1",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.1. Phenomenon",
+            "text": "We observe a scenario where the insertion of a single NOP instruction can simultaneously reduce both the branch misprediction rate and the Mispredictions Per Kilo Instructions (MPKI), thereby enhancing performance. This scenario can be demonstrated through an example, that is, the execution of a typical binary search program using keys that adhere to a Zipf distribution with an exponent of, say, 0.9. The corresponding code and generated assembly are presented in Listings 3  ###reference_### and 4  ###reference_###, respectively.\nBy inserting a single NOP instruction into the assembly, we observe a significant reduction in the branch misprediction rate, dropping from 10.92% to 9.63%, and a corresponding decrease in MPKI from 34.5 to 29.5 on the Oryon microarchitecture. This optimization finally results in a 7% speedup on Oryon. The placement of the NOP instruction is crucial, as illustrated in Figure 8  ###reference_###. The minimum misprediction rate and MPKI are attained when the NOP instruction is inserted between the labels .L2 and .L3.\nMoreover, this effect is universal, that is, it also exists in Intel and Apple processors, and the same optimization results in a 6% speedup on Intel Cascade Lake and a 2% speedup on Firestorm.\n###figure_9###"
+        },
+        {
+            "section_id": "4.1.2",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.2. Analysis and conclusion",
+            "text": "With the branch predictor model at our disposal, we can now explain the underlying reasons for these observations. The performance-critical conditional branches within the loop are b.lt .L2 and b.le .L3. These branches are data-dependent and correlated due to the Zipf distribution. According to the model, the tag function of the Oryon CBP XORs the PHRB and PHRT bits with zero offset. When a NOP instruction is inserted between the labels .L2 and .L3, as shown in Table 4  ###reference_###, the contributions of the two branches to the PHT tag differ by only one bit. In contrast, other NOP locations or the absence of a NOP result in more significant differences in the PHT tag. Additionally, the two conditional branches differ in PC[5:2], thus avoiding any aliasing. Given the different TAGE entries for the same branch due to varying PHRs, fewer entries are occupied because the tag function exhibits less randomness, allowing TAGE to be trained more rapidly. Without the additional NOP or if the NOP is not properly placed, one branch may be mapped to more TAGE entries, leading to increased capacity conflicts.\nIn conclusion, the Scatter effect refers to the phenomenon where a single conditional branch is distributed across a large number of TAGE PHT entries, resulting in higher MPKI and degraded performance. Our analysis indicates that this effect can be mitigated by examining the PHT tag bits contributed by the critical branches and strategically inserting NOPs."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Annihilation Effect",
+            "text": ""
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1. Phenomenon",
+            "text": "Based on the CBP model, we observe that numerous taken branches share identical footprints, implying that the CBP can no longer differentiate between these branches, thereby leading to increased mispredictions. We term this phenomenon the Annihilation effect. To delve deeper into this issue, we examine the leela_r benchmark from SPEC INT 2017 using distinct PHR update functions from Intel, Apple and Qualcomm CBPs. We conduct a static analysis of all branch pairs within the same function, and count the number of branch pairs whose PHR footprints collide for each CBP. The results are presented in Table 5  ###reference_###, indicating that the Alder Lake CBP generates a smaller number of collisions than Firestorm, Oryon and Skylake whereas Haswell performs the worst."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2. Analysis and conclusion",
+            "text": "Regarding the PHR update function, Intel and ARM adopt the more traditional approach of using a single PHR for both branch and target addresses (halfhalf,  ###reference_b26###; trustzonetunnel,  ###reference_b25###; phr,  ###reference_b16###). In contrast, Apple and Qualcomm employ two separate registers with a predominant width of footprint in T[31:2]. This approach may present challenges in speculative PHR update and restoration but can mitigate the occurrence of the Annihilation effect with regard to target address. However, Apple and Qualcomm only use a small portion of the branch address bits in the PHR footprint. Therefore it becomes relatively easy for collisions to occur in typical programming patterns such as goto end for cleanups and continue statements within loop bodies, as in these patterns, branches often jump to the same target address. Conversely, if lower branch address bits are not used, as in Intel Haswell and Skylake, it is easy for two adjacent branches to generate the same footprint. Intel improved this in Alder Lake by utilizing lower branch address bits.\nIn conclusion, the Annihilation effect of colliding PHR footprints can be mitigated through redesigning the PHR update function to include lower bits of both the branch and target addresses."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Comparing CBPs of Different CPU Vendors",
+            "text": "In this section, we conduct a comparative analysis of the conditional branch predictors (CBPs) from various CPU vendors, employing both quantitative and qualitative approaches. We implement these CBPs on a unified branch predictor model and evaluate their branch prediction accuracy using SPEC INT 2017 and Geekbench 5 benchmarks. Subsequently, we analyze the design considerations underlying these implementations."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "5.1. Branch Prediction Accuracy of CBPs",
+            "text": ""
+        },
+        {
+            "section_id": "5.1.1",
+            "parent_section_id": "5.1",
+            "section_name": "5.1.1. Comparing the actual CBPs",
+            "text": "Given that the CBPs of Intel (halfhalf,  ###reference_b26###), Apple, and Qualcomm cores have been recovered (as shown in Table 6  ###reference_###), we implement them on an in-house ChampSim-like (champsim,  ###reference_b11###) standalone branch predictor model that aligns with a commercial processor. We simulate these CBPs using SPEC INT 2017 and Geekbench 5 benchmarks compiled for ARM64, employing the SimPoint (simpoint,  ###reference_b18###) methodology. The results, depicted in Figure 9  ###reference_###, indicate that the Firestorm CBP performs the best, narrowly outperforming the Oryon CBP by 1%, while the Skylake CBP significantly lags behind by more than 20%.\n###figure_10###"
+        },
+        {
+            "section_id": "5.1.2",
+            "parent_section_id": "5.1",
+            "section_name": "5.1.2. Comparing the CBPs under the same capacity",
+            "text": "Given their differing capacities, for each CBP, we create a clone with 24K entries, comprising 6 PHTs with 4K entries each, while maintaining similar PHR update and PHT index/tag functions. This allows us to compare the performance solely attributable to the hash functions. We conduct the same experiments using the 24K CBPs. Results show that 24K Firestorm CBP produces only 1% less MPKI then 24K Oryon and 24K Skylake."
+        },
+        {
+            "section_id": "5.1.3",
+            "parent_section_id": "5.1",
+            "section_name": "5.1.3. Conclusion",
+            "text": "We can perceive that the capacity of the CBP significantly contributes to branch prediction accuracy. The CBP of Intel Skylake has the smallest capacity and the highest MPKI. The capacities of Firestorm and Oryon are nearly identical, and their accuracies are also similar. When these CBPs are aligned to the same capacity of 24K entries, the MPKI values become much closer."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "5.2. Comparing PHT Organizations",
+            "text": "In addition to capacity, we compare the design differences in the organization of PHT. For the PHT tag function, Intel, Apple, and Qualcomm appear to agree on PHR folding and XOR-ing PC bits. However, for the PHT index function, Apple and Qualcomm diverge again by using two or three bits XOR-ed instead of folding PHR. Previously we demonstrate that the hash functions contribute less to branch prediction accuracy than capacity, indicating that the differences are primarily due to distinct methods of improving timing.\nRegarding PHT partitioning, Half & Half reveals that Intel CBP is partitioned by one PC bit: PC[5] since Skylake and PC[4] on older microarchitectures (halfhalf,  ###reference_b26###). Similarly, Apple and Qualcomm CBPs are also partitioned by one PC bit: PC[6], according to our CBP models. This is not coincidental, as it enables a significant improvement: the CBP can easily predict the direction of two adjacent conditional branches using the same PHR. They reside in the same prediction block, ensuring that their PC[6] bit is always equal on Firestorm and Qualcomm (likewise on Intel). Consequently, their index bits are identical, allowing the CBP to extract all ways from one set and compare against two tags simultaneously. This approach is both easier and more cost-effective to implement compared to having two read ports for the backing SRAM arrays."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "6. Conclusions",
+            "text": "In this paper, we present, for the first time, the CBP structure of Apple Firestorm and Qualcomm Oryon processors, enabling the construction of a branch predictor model. We introduce a novel reverse engineering pipeline with fewer assumptions, making it more applicable to a broader range of microarchitectures. Subsequently, we identify the Scatter and Annihilation effects and discuss how to utilize the CBP model to guide optimization. Finally, we compare the MPKI of different CBP designs running SPEC CPU 2017 and Geekbench 5 benchmarks, and offer the following insights on CBP design:\nThe PHR footprint should include more bits of both branch and target addresses, especially low address bits, to avoid Annihilation effect.\nIn CBP design, capacity is a critical factor for prediction accuracy. The PHR update and PHT index/tag functions have a smaller impact and allow for more timing optimization.\nPredicting two adjacent conditional branches per cycle can be implemented by partitioning PHT by one PC bit and matching two ways simultaneously, without requiring an additional read port for SRAM."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T1.11.1.1\" style=\"font-size:90%;\">Table 1</span>. </span><span class=\"ltx_text\" id=\"S3.T1.12.2\" style=\"font-size:90%;\">Expected branch misprediction counter values running the three microbenchmarks (abbreviated as MB below)</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.9\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.9.10.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S3.T1.9.10.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.9.10.1.1.1\">Counter</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.9.10.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.9.10.1.2.1\">MB1</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.9.10.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.9.10.1.3.1\">MB2</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.9.10.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.9.10.1.4.1\">MB3</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S3.T1.3.3.4\">All</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.2.2.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T1.3.3.3\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.6.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S3.T1.6.6.4\">Conditional</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.5.5.2\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.6.6.3\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.9.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"S3.T1.9.9.4\">Indirect</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.7.7.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.8.8.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.9.9.3\"></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1. Expected branch misprediction counter values running the three microbenchmarks (abbreviated as MB below)"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T2.3.1.1\" style=\"font-size:90%;\">Table 2</span>. </span><span class=\"ltx_text\" id=\"S3.T2.4.2\" style=\"font-size:90%;\">Reverse engineered branch misprediction counters in Apple Firestorm and Qualcomm Oryon (<span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.4.2.1\">underline</span>: previously undisclosed)</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T2.5\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T2.5.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T2.5.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.5.1.1.1.1\">Counter</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T2.5.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.5.1.1.2.1\">Apple Firestorm</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T2.5.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.5.1.1.3.1\">Qualcomm Oryon</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T2.5.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.5.2.1.1\">All</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.5.2.1.2\">0xcb</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T2.5.2.1.3\">0x10/0x22</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.5.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.5.3.2.1\">Conditional</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.5.3.2.2\">0xc5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T2.5.3.2.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.5.3.2.3.1\">0x400</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.5.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.5.4.3.1\">Indirect</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.5.4.3.2\">0xc6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T2.5.4.3.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T2.5.4.3.3.1\">0x80d/0x80e</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2. Reverse engineered branch misprediction counters in Apple Firestorm and Qualcomm Oryon (underline: previously undisclosed)"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T3.2.1.1\" style=\"font-size:90%;\">Table 3</span>. </span><span class=\"ltx_text\" id=\"S3.T3.3.2\" style=\"font-size:90%;\">History length, associativity and the number of index bits of PHTs (*: low confidence)</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T3.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T3.4.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S3.T3.4.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.4.1.1.1.1\">uArch</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T3.4.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.4.1.1.2.1\">PHRT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T3.4.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.4.1.1.3.1\">PHRB</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T3.4.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.4.1.1.4.1\">Assoc</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T3.4.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.4.1.1.5.1\"># Index bits</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T3.4.2.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S3.T3.4.2.1.1\" rowspan=\"6\"><span class=\"ltx_text\" id=\"S3.T3.4.2.1.1.1\">Firestorm</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.2.1.2\">100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.2.1.3\">28</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.2.1.4\">4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.2.1.5\">10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.3.2.1\">57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.3.2.2\">28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.3.2.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.3.2.4\">10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.4.3.1\">32</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.4.3.2\">28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.4.3.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.4.3.4\">10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.5.4.1\">18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.5.4.2\">18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.5.4.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.5.4.4\">11</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.6.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.6.5.1\">11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.6.5.2\">11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.6.5.3\">6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.6.5.4\">11</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.7.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.7.6.1\">6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.7.6.2\">6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.7.6.3\">6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.7.6.4\">11*</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.8.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S3.T3.4.8.7.1\" rowspan=\"6\"><span class=\"ltx_text\" id=\"S3.T3.4.8.7.1.1\">Oryon</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.8.7.2\">100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.8.7.3\">32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.8.7.4\">4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.4.8.7.5\">10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.9.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.9.8.1\">52</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.9.8.2\">32</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.9.8.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.9.8.4\">10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.10.9\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.10.9.1\">27</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.10.9.2\">27</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.10.9.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.10.9.4\">10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.11.10\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.11.10.1\">14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.11.10.2\">14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.11.10.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.11.10.4\">11</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.12.11\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.12.11.1\">7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.12.11.2\">7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.12.11.3\">4</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.4.12.11.4\">11*</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.13.12\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T3.4.13.12.1\">4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T3.4.13.12.2\">4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T3.4.13.12.3\">6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T3.4.13.12.4\">11*</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3. History length, associativity and the number of index bits of PHTs (*: low confidence)"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T4.2.1.1\" style=\"font-size:90%;\">Table 4</span>. </span><span class=\"ltx_text\" id=\"S4.T4.3.2\" style=\"font-size:90%;\">Branch and target address of the two critical branches (b.lt .L2 and b.le .L3) due to different NOP locations</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T4.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T4.4.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S4.T4.4.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.4.1.1.1.1\">NOP location</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.4.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.4.1.1.2.1\">b.lt B</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.4.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.4.1.1.3.1\">b.lt T</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.4.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.4.1.1.4.1\">b.le B</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T4.4.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.4.1.1.5.1\">b.le T</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T4.4.2.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S4.T4.4.2.1.1\">Not inserted</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.4.2.1.2\">0x2c</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.4.2.1.3\">0x10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.4.2.1.4\">0x3c</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T4.4.2.1.5\">0x1c</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.3.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S4.T4.4.3.2.1\">from <code class=\"ltx_verbatim ltx_font_typewriter\" id=\"S4.T4.4.3.2.1.1\">.L2</code> to <code class=\"ltx_verbatim ltx_font_typewriter\" id=\"S4.T4.4.3.2.1.2\">.L3</code>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.4.3.2.2\">0x30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.4.3.2.3\">0x10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.4.3.2.4\">0x40</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T4.4.3.2.5\">0x20</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.4.4.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"S4.T4.4.4.3.1\">from <code class=\"ltx_verbatim ltx_font_typewriter\" id=\"S4.T4.4.4.3.1.1\">.L3</code> to <code class=\"ltx_verbatim ltx_font_typewriter\" id=\"S4.T4.4.4.3.1.2\">b.lt .L2</code>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.4.4.3.2\">0x30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.4.4.3.3\">0x10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.4.4.3.4\">0x40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T4.4.4.3.5\">0x1c</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 4. Branch and target address of the two critical branches (b.lt .L2 and b.le .L3) due to different NOP locations"
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T5.2.1.1\" style=\"font-size:90%;\">Table 5</span>. </span><span class=\"ltx_text\" id=\"S4.T5.3.2\" style=\"font-size:90%;\">Comparison of different CBPs on Annihilation effect</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T5.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T5.4.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T5.4.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.4.1.1.1.1\">uArch</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T5.4.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.4.1.1.2.1\">PHR Input</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T5.4.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T5.4.1.1.3.1\"># Collisions</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T5.4.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.4.2.1.1\">Haswell</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.4.2.1.2\">B[19:4] and T[5:0]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T5.4.2.1.3\">270</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.4.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.4.3.2.1\">Firestorm/Oryon</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.4.3.2.2\">B[5:2] and T[31:2]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.4.3.2.3\">138</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.4.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.4.4.3.1\">Skylake</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.4.4.3.2\">B[18:3] and T[5:0]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T5.4.4.3.3\">134</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T5.4.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T5.4.5.4.1\">Alder Lake</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T5.4.5.4.2\">B[15:0] and T[5:0]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T5.4.5.4.3\">44</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 5. Comparison of different CBPs on Annihilation effect"
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T6\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T6.5.1.1\" style=\"font-size:90%;\">Table 6</span>. </span><span class=\"ltx_text\" id=\"S5.T6.6.2\" style=\"font-size:90%;\">TAGE configuration of CBPs</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T6.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T6.3.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T6.3.4.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T6.3.4.1.1.1\">uArch</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T6.3.4.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T6.3.4.1.2.1\">PHR Width</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T6.3.4.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T6.3.4.1.3.1\"># PHT</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T6.3.4.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T6.3.4.1.4.1\"># Entries</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T6.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T6.1.1.2\">Apple Firestorm</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T6.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T6.1.1.3\">6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T6.1.1.4\">44K</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T6.2.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T6.2.2.2\">Qualcomm Oryon</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T6.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T6.2.2.3\">6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T6.2.2.4\">40K</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T6.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T6.3.3.2\">Intel Skylake</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T6.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T6.3.3.3\">3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T6.3.3.4\">6K</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 6. TAGE configuration of CBPs"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.13900v1_figure_1.png",
+            "caption": "Figure 1. Structure of TAGE conditional branch predictor",
+            "url": "http://arxiv.org/html/2411.13900v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2411.13900v1_figure_2.png",
+            "caption": "Figure 2. The procedure of CBP and reverse engineering it",
+            "url": "http://arxiv.org/html/2411.13900v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2411.13900v1_figure_3.png",
+            "caption": "Figure 3. Reverse engineering pipeline: our improvements over the existing pipeline",
+            "url": "http://arxiv.org/html/2411.13900v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2411.13900v1_figure_4.png",
+            "caption": "Figure 4. Misprediction rate of the last conditional branch due to different number of branches before it",
+            "url": "http://arxiv.org/html/2411.13900v1/x4.png"
+        },
+        "5(a)": {
+            "figure_path": "2411.13900v1_figure_5(a).png",
+            "caption": "(a) Apple Firestorm\nFigure 5. Misprediction rate due to different number of dummy branches and branch address toggle bit",
+            "url": "http://arxiv.org/html/2411.13900v1/x5.png"
+        },
+        "5(b)": {
+            "figure_path": "2411.13900v1_figure_5(b).png",
+            "caption": "(b) Qualcomm Oryon\nFigure 5. Misprediction rate due to different number of dummy branches and branch address toggle bit",
+            "url": "http://arxiv.org/html/2411.13900v1/x6.png"
+        },
+        "6": {
+            "figure_path": "2411.13900v1_figure_6.png",
+            "caption": "Figure 6. Misprediction rate due to different number of dummy branches and target address toggle bit",
+            "url": "http://arxiv.org/html/2411.13900v1/x7.png"
+        },
+        "7": {
+            "figure_path": "2411.13900v1_figure_7.png",
+            "caption": "Figure 7. Misprediction rate due to different number of conditional branches and log2 of branch base address",
+            "url": "http://arxiv.org/html/2411.13900v1/x8.png"
+        },
+        "8": {
+            "figure_path": "2411.13900v1_figure_8.png",
+            "caption": "Figure 8. Branch misprediction rate and MPKI due to different NOP insert location on Oryon",
+            "url": "http://arxiv.org/html/2411.13900v1/x9.png"
+        },
+        "9": {
+            "figure_path": "2411.13900v1_figure_9.png",
+            "caption": "Figure 9. MPKI of each CBP on SPEC INT 2017 and Geekbench 5 benchmarks",
+            "url": "http://arxiv.org/html/2411.13900v1/x10.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Accessed on Oct, 2024.",
+                "author": "Championship branch prediction (cbp-4), 2014.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Accessed on Oct, 2024.",
+                "author": "Championship branch prediction (cbp-5), 2016.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Software optimization guide for amd epyc™ 7002 processors, 2020.",
+                "author": "AMD.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Software optimization guide for amd epyc™ 7003 processors, 2020.",
+                "author": "AMD.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Software optimization guide for amd family 17h processors, 2021.",
+                "author": "AMD.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Software optimization guide for the amd zen4 microarchitecture, 2023.",
+                "author": "AMD.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Software optimization guide for the amd zen5 microarchitecture, 2024.",
+                "author": "AMD.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Arm architecture reference manual armv8 for armv8-a architecture\nprofile, 2024.",
+                "author": "ARM.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Spec cpu2017: Next-generation compute benchmark.",
+                "author": "James Bucek, Klaus-Dieter Lange, and Jóakim v. Kistowski.",
+                "venue": "In Companion of the 2018 ACM/SPEC International Conference on\nPerformance Engineering, ICPE ’18, page 41–42, New York, NY, USA, 2018.\nAssociation for Computing Machinery.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Amd zen 2 microarchitecture analysis: Ryzen 3000 and epyc rome, 2019.",
+                "author": "Ian Cutress.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "The Championship Simulator: Architectural Simulation for Education\nand Competition.",
+                "author": "Nathan Gober, Gino Chacon, Lei Wang, Paul V. Gratz, Daniel A. Jimenez, Elvira\nTeran, Seth Pugsley, and Jinchun Kim.",
+                "venue": "arXiv preprint arXiv:2210.14324, 2022.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Evolution of the samsung exynos cpu microarchitecture.",
+                "author": "Brian Grayson, Jeff Rupley, Gerald Zuraski Zuraski, Eric Quinnell, Daniel A\nJiménez, Tarun Nakra, Paul Kitchin, Ryan Hensley, Edward Brekelbaum,\nVikas Sinha, et al.",
+                "venue": "In 2020 ACM/IEEE 47th Annual International Symposium on Computer\nArchitecture (ISCA), pages 40–51. IEEE, 2020.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "https://www.geekbench.com/blog/2019/09/geekbench-5/, 2019.",
+                "author": "Primate Labs.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Indirector:High-Precision branch target injection attacks\nexploiting the indirect branch predictor.",
+                "author": "Luyi Li, Hosein Yavarzadeh, and Dean Tullsen.",
+                "venue": "In 33rd USENIX Security Symposium (USENIX Security 24), pages\n2137–2154, 2024.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Combining branch predictors.",
+                "author": "S McFarling.",
+                "venue": "Technical report, Citeseer, 1993.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Dynamic path-based branch correlation.",
+                "author": "Ravi Nair.",
+                "venue": "In Proceedings of the 28th annual international symposium on\nMicroarchitecture, pages 15–23. IEEE, 1995.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Branch target buffer organizations.",
+                "author": "Arthur Perais and Rami Sheikh.",
+                "venue": "In Proceedings of the 56th Annual IEEE/ACM International\nSymposium on Microarchitecture, pages 240–253, 2023.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Using simpoint for accurate and efficient simulation.",
+                "author": "Erez Perelman, Greg Hamerly, Michael Van Biesbrouck, Timothy Sherwood, and Brad\nCalder.",
+                "venue": "ACM SIGMETRICS Performance Evaluation Review, 31(1):318–319,\n2003.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "The o-gehl branch predictor.",
+                "author": "Andre Seznec.",
+                "venue": "The 1st JILP Championship Branch Prediction Competition\n(CBP-1), 2004.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Analysis of the o-geometric history length branch predictor.",
+                "author": "Andre Seznec.",
+                "venue": "In 32nd International Symposium on Computer Architecture\n(ISCA’05), pages 394–405, 2005.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "A case for (partially) tagged geometric history length branch\nprediction.",
+                "author": "André Seznec and Pierre Michaud.",
+                "venue": "The Journal of Instruction-Level Parallelism, 8:23, 2006.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "A study of branch prediction strategies.",
+                "author": "James E Smith.",
+                "venue": "In 25 years of the international symposia on Computer\narchitecture (selected papers), pages 202–215, 1998.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "The reduction of branch instruction execution overhead using\nstructured control flow.",
+                "author": "Robert G Wedig and Marc A Rose.",
+                "venue": "In Proceedings of the 11th annual international symposium on\nComputer architecture, pages 119–125, 1984.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Snapdragon x elite qualcomm oryon cpu: Design & architecture\noverview.",
+                "author": "Gerard Williams.",
+                "venue": "In HCS, 2024.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Trustzonetunnel: A cross-world pattern history table-based\nmicroarchitectural side-channel attack.",
+                "author": "Tianhong Xu, Aidong Adam Ding, and Yunsi Fei.",
+                "venue": "In 2024 IEEE International Symposium on Hardware Oriented\nSecurity and Trust (HOST), pages 01–11. IEEE, 2024.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Half&half: Demystifying intel’s directional branch predictors for\nfast, secure partitioned execution.",
+                "author": "Hosein Yavarzadeh, Mohammadkazem Taram, Shravan Narayan, Deian Stefan, and Dean\nTullsen.",
+                "venue": "In 2023 IEEE Symposium on Security and Privacy (SP), pages\n1220–1237. IEEE, 2023.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Alternative implementations of two-level adaptive branch prediction.",
+                "author": "Tse-Yu Yeh and Yale N Patt.",
+                "venue": "ACM SIGARCH Computer Architecture News, 20(2):124–134, 1992.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Reading privileged memory with a side-channel, 2018.",
+                "author": "Google Project Zero.",
+                "venue": "Accessed on Oct, 2024.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.13900v1",
+    "Chart": [
+        "4",
+        "5(a)",
+        "5(b)",
+        "6",
+        "7",
+        "8",
+        "9"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "2.1": [
+                "Modern out-of-order processors typically comprise a frontend and a backend.",
+                "The frontend is responsible for fetching and decoding instructions, while the backend executes and commits them.",
+                "Branches are prevalent in applications (reduction, ), and accurate branch prediction is crucial for ensuring correct instruction fetching and maintaining the continuity of execution flow, which is essential for enhancing program performance.",
+                "As a key functional unit, the branch predictor (BP) often includes the following components to predict branch outcomes (direction and target address) early in the frontend: The Branch Target Buffer (BTB) records branch information, including branch type and target address, for branches encountered in recent executions.",
+                "The Conditional Branch Predictor (CBP) predicts the direction of conditional branches, which can be either taken (T) or not-taken (NT).",
+                "The Indirect Branch Predictor (IBP) predicts the target addresses of indirect branches, which may jump to various addresses.",
+                "The Return Address Stack (RAS) predicts the return address of functions.",
+                "This paper primarily focuses on the CBP.",
+                "For the CBP to function effectively, the predictor may utilize local history or global history as input.",
+                "Local history records the previous directions of the same branch, while global history records the directions or addresses of recent branches.",
+                "The former correlates a branch with itself, whereas the latter identifies correlations between different branches.",
+                "Global history is typically maintained in a Global History Register (GHR) (ghr, ), which is a shift register storing the directions of recent branches.",
+                "For each executed conditional branch, the GHR is shifted by one and updated with the direction (0 for not-taken, 1 for taken) of the last branch.",
+                "While the GHR scheme is simpler and less costly to implement, it cannot distinguish between different conditional branches or capture correlations between conditional and unconditional branches.",
+                "An alternative global history scheme is the Path History Register (PHR) (phr, ; ogehl, ; ogehl2, ), which is also a shift register.",
+                "However, instead of storing directions, it records the branch and target address of taken branches.",
+                "Taken branches typically include conditional branches that are taken, unconditional jumps, indirect jumps, calls and returns.",
+                "Not-taken conditional branches are not recorded in the PHR.",
+                "Since storing the entire branch and target address would require significant space, the address bits are typically XOR-ed into a fixed-width footprint, which is then XOR-ed into the shifted PHR.",
+                "The PHR update function is as follows: The definition of branch address varies: in Intel processors, it points to the last byte of the branch instruction, whereas in ARMv8 processors, it points to the first byte.",
+                "The PHR scheme provides more detailed history but is more expensive to update and recover.",
+                "For both global history schemes, the history register and the branch address are used together to predict the direction of conditional branches.",
+                "A state-of-the-art conditional branch predictor, TAGE, was proposed by Seznec (tage, ) in 2006 and has won several branch predictor championships (cbp4, ; cbp5, ).",
+                "TAGE is widely used in commercial processors, including AMD Zen 2 (zen2analysis, ), ARM Cortex-A53 (trustzonetunnel, ), and Intel Alder Lake (halfhalf, ).",
+                "TAGE consists of multiple pattern history tables (PHTs) using different history lengths of the history register and program counter (PC) as inputs.",
+                "During prediction, the PC and history register are sent to the base predictor and multiple PHTs, and the predicted direction is computed from the matching entries.",
+                "Each PHT is a set-associative structure where each entry contains tag, counter, and useful bits.",
+                "The tag and index are computed from the PC and truncated history register.",
+                "If there is a tag match, the counter value predicts the direction.",
+                "The history lengths of the PHT inputs form a geometric series.",
+                "The structure of the TAGE conditional branch predictor is illustrated in Figure 1 .",
+                "In addition to prediction accuracy, prediction bandwidth is also critical.",
+                "A simple implementation predicts at most one branch per cycle, making the branch prediction structures easier to implement with low area and high clock frequency.",
+                "However, many applications execute a large fraction of branches, such as loops with small bodies, where the frontend can deliver at most one loop body’s worth of instructions per cycle.",
+                "Therefore, predicting more branches per cycle is necessary for better performance.",
+                "A common method to improve branch prediction bandwidth is to predict two adjacent conditional branches in a cycle.",
+                "If the first conditional branch is predicted as taken, the branch prediction unit redirects to the target address of the branch.",
+                "Otherwise, the prediction result of the second conditional branch is examined.",
+                "Since the two branches are adjacent, it is possible to save these two branches in one BTB entry to be accessed in one cycle (btb, ; exynos, ; zen1, ; zen2, ; zen3, ; zen4, ; zen5, ).",
+                "However, some implementations only support predicting at most one taken branch per cycle (btb, ; exynos, ; zen1, ; zen2, ; zen3, ).",
+                "AMD Zen 4 and Zen 5 support predicting two taken branches per cycle, further enhancing branch prediction bandwidth (zen4, ; zen5, )."
+            ]
+        },
+        "2": {
+            "3.1": [
+                "Before delving into the reverse engineering pipeline, it is essential to revisit how the CBP operates, as illustrated in Figure 2 .",
+                "The CBP records the branch history of recent branches, computes the tag and index based on the branch history and program counter (PC), and finally uses the index to access the pattern history table (PHT) sets and find the matching way.",
+                "Accordingly, to reverse engineer the CBP, we need to recover the branch history first, then narrow the input range of the PHTs, and eventually recover each index and tag bit of the PHT.",
+                "Based on this high-level procedure, existing branch prediction reverse engineering works (halfhalf, ; indirector, ) construct a reverse engineering pipeline as shown in Figure 3 .",
+                "Assuming the Path History Register (PHR) is used to record branch history, the pipeline breaks down branch history recovery into three steps: first, it measures the PHR length; then, it identifies the range of input bits of the PHR; and lastly, it enumerates the location of each input bit.",
+                "Subsequently, it narrows the input range of the PHT by guessing the PHT associativity using low PC bits and probing PHR bits in the index and tag functions.",
+                "However, the existing pipeline has the following major issues: Interference of mispredictions between different branches: Existing methods primarily use conditional branches to set the PHR to known values.",
+                "However, these branches also contribute to branch mispredictions and introduce noise to the measured performance monitoring counters (PMC).",
+                "This makes it hard for these methods to deal with complex CBP designs.",
+                "To overcome this, we adopt a novel approach of utilizing indirect branches to inject values into the PHR and then record conditional branch mispredictions using PMC.",
+                "Since PMC recording conditional branch mispredictions is not always publicly available (e.g., in some AMD, ARM, and Qualcomm microarchitectures), we add an additional step to recover hidden counters.",
+                "Clearing and setting PHR: Existing methods rely on clearing the PHR to zero and setting it to arbitrary values.",
+                "However, this is challenging when the PHR uses many PC bits, as in Firestorm and Oryon.",
+                "We rewrite existing microbenchmarks to inject PHR in a differential way, where two PHRs differ by only one bit.",
+                "This eliminates the need to find PC inputs to clear the PHR.",
+                "Simple assumptions about PHT index and tag functions: The existing pipeline makes assumptions about the simpler PHT index and tag functions of Intel, which do not hold for Firestorm and Oryon.",
+                "For instance, Intel uses only one PC bit in the index function, whereas Firestorm and Oryon use multiple.",
+                "Therefore, we propose a comprehensive approach to find the associativity and all PC bits in the index function together.",
+                "The order of index and tag function recovery: The tag function should be recovered before the index function because creating set conflicts requires prior knowledge of the tag function.",
+                "The existing pipeline uses assumptions about the index function organization, which only applies to Intel CBP.",
+                "Instead of making assumptions, we recover them in the correct order.",
+                "To address these deficiencies, we propose a new pipeline in the right part of Figure 3 to successfully recover the CBPs of Firestorm and Oryon.",
+                "This pipeline is more general with fewer assumptions, making it applicable to ARM and Intel CBPs as well."
+            ]
+        },
+        "3": {
+            "3.1": [
+                "Before delving into the reverse engineering pipeline, it is essential to revisit how the CBP operates, as illustrated in Figure 2 .",
+                "The CBP records the branch history of recent branches, computes the tag and index based on the branch history and program counter (PC), and finally uses the index to access the pattern history table (PHT) sets and find the matching way.",
+                "Accordingly, to reverse engineer the CBP, we need to recover the branch history first, then narrow the input range of the PHTs, and eventually recover each index and tag bit of the PHT.",
+                "Based on this high-level procedure, existing branch prediction reverse engineering works (halfhalf, ; indirector, ) construct a reverse engineering pipeline as shown in Figure 3 .",
+                "Assuming the Path History Register (PHR) is used to record branch history, the pipeline breaks down branch history recovery into three steps: first, it measures the PHR length; then, it identifies the range of input bits of the PHR; and lastly, it enumerates the location of each input bit.",
+                "Subsequently, it narrows the input range of the PHT by guessing the PHT associativity using low PC bits and probing PHR bits in the index and tag functions.",
+                "However, the existing pipeline has the following major issues: Interference of mispredictions between different branches: Existing methods primarily use conditional branches to set the PHR to known values.",
+                "However, these branches also contribute to branch mispredictions and introduce noise to the measured performance monitoring counters (PMC).",
+                "This makes it hard for these methods to deal with complex CBP designs.",
+                "To overcome this, we adopt a novel approach of utilizing indirect branches to inject values into the PHR and then record conditional branch mispredictions using PMC.",
+                "Since PMC recording conditional branch mispredictions is not always publicly available (e.g., in some AMD, ARM, and Qualcomm microarchitectures), we add an additional step to recover hidden counters.",
+                "Clearing and setting PHR: Existing methods rely on clearing the PHR to zero and setting it to arbitrary values.",
+                "However, this is challenging when the PHR uses many PC bits, as in Firestorm and Oryon.",
+                "We rewrite existing microbenchmarks to inject PHR in a differential way, where two PHRs differ by only one bit.",
+                "This eliminates the need to find PC inputs to clear the PHR.",
+                "Simple assumptions about PHT index and tag functions: The existing pipeline makes assumptions about the simpler PHT index and tag functions of Intel, which do not hold for Firestorm and Oryon.",
+                "For instance, Intel uses only one PC bit in the index function, whereas Firestorm and Oryon use multiple.",
+                "Therefore, we propose a comprehensive approach to find the associativity and all PC bits in the index function together.",
+                "The order of index and tag function recovery: The tag function should be recovered before the index function because creating set conflicts requires prior knowledge of the tag function.",
+                "The existing pipeline uses assumptions about the index function organization, which only applies to Intel CBP.",
+                "Instead of making assumptions, we recover them in the correct order.",
+                "To address these deficiencies, we propose a new pipeline in the right part of Figure 3 to successfully recover the CBPs of Firestorm and Oryon.",
+                "This pipeline is more general with fewer assumptions, making it applicable to ARM and Intel CBPs as well."
+            ]
+        },
+        "4": {
+            "3.4.1": [
+                "First, we measure the number of taken branches that can be tracked in the PHR using an approach improved from that described in (halfhalf, ) with the newly discovered hidden PMC.",
+                "We inject a variable number of unconditional branches, referred to as dummy branches, to shift the PHR.",
+                "We create two random but correlated branches with various dummy branches in between.",
+                "If the CBP sees the history of the first correlated branch when predicting the direction of the second one, it can predict correctly; otherwise, it has a 50% chance of mispredicting.",
+                "Since we have specific PMCs for conditional branches alone, we use an indirect branch for the first correlated branch and a conditional branch for the second one.",
+                "The pseudo-code is shown in Listing 1 , which is similar to Listing 3 of (halfhalf, ), but with the first conditional branch replaced by an indirect branch.",
+                "We run the microbenchmark on both microarchitectures and obtain identical results, as depicted in Figure 4 .",
+                "The misprediction rate increases from 0% at 100 branches to 50% at 101 branches.",
+                "This indicates that the PHR in both microarchitectures can only record information from the most recent 100 taken branches.",
+                "The result also confirms that the global history register (GHR) is not used in place of the PHR: if the GHR were used solely for prediction, it would only contain the direction history of the conditional branch, preventing the conditional branch predictor from achieving a 0% misprediction rate."
+            ]
+        },
+        "5(a)": {
+            "3.4.2": [
+                "Next, we reverse engineer the update mechanism and bit width of the PHR.",
+                "We begin by determining the location of the branch address within the PHR.",
+                "Given that the width of the branch footprint may exceed the shift amount, some footprint bits may be shifted out of the PHR earlier than others.",
+                "To investigate this, we inject the branch direction into different bits of the branch address to observe how many branches are required to shift these bits out of the PHR.",
+                "Unlike the approach in (halfhalf, ), which involves finding a method to clear the PHR, we employ a differential approach.",
+                "This involves using two PHRs that differ by only one bit while the other bits can be non-zero.",
+                "We use a pair of branches with a single bit difference in their branch addresses but identical target addresses to inject a single bit, as illustrated in Listing 2 .",
+                "In this scenario, the first conditional branch will contribute approximately 25% to the overall conditional branch misprediction rate.",
+                "We run the microbenchmark on both microarchitectures, and the results are presented in Figure 5 .",
+                "The findings indicate that, for both Firestorm and Oryon, only the bits 5:2 of the branch address (abbreviated as B below) are utilized in the computation of the footprint.",
+                "The remaining bits of the branch address do not contribute to the PHR footprint computation.",
+                "Each bit corresponds to a single number of dummy branches, which strongly suggests that the shift amount of the PHR is one.",
+                "Subsequently, we employ a similar differential approach to identify the target address bits, utilizing the newly discovered hidden PMC.",
+                "Instead of using a branch pair to inject the branch address, we utilize an indirect branch with variable target addresses.",
+                "To bypass the numerous NOP instructions between the two target addresses, we copy the first dummy branch to the first target address to jump over the NOP instructions.",
+                "We maintain the same B[5:2] for both branches to avoid altering the PHR.",
+                "To circumvent the limitations of assemblers and linkers, we utilize just-in-time (JIT) compilation to place instructions directly into memory.",
+                "The results are illustrated in Figure 6 .",
+                "Both Firestorm and Oryon exhibit identical behavior in the target address injection test: the bits 31:2 of the target address (abbreviated as T below) are utilized in the PHR footprint computation.",
+                "Similar to the branch address, the target address is shifted into the PHR by one bit for each taken branch.",
+                "Therefore, we conclude that the shift amount of the PHR is one bit.",
+                "Given that the PHR can track 100 taken branches, we infer that the PHR has a length of 100 bits.",
+                "Finally, we recover the footprint computation function of the PHR.",
+                "Given that we already know the PHR shift amount and bit width, we can convert the maximum number of dummy branches that allow perfect prediction of each B/T bits to their respective locations within the footprint.",
+                "Based on Figure 5 and Figure 6 , if both the branch and target addresses are combined into a single PHR register, it will result in a large gap within the footprint.",
+                "Therefore, it is plausible that the PHR is split into two registers: one called PHRT (Path History Register for Target address), which exclusively records the target address, and another called PHRB (Path History Register for Branch address).",
+                "The update functions for both PHRT and PHRB are as follows for Firestorm and Oryon: Subsequently, Firestorm and Oryon differ only in the width of PHRB: Oryon features a 32-bit PHRB, whereas Firestorm has a 28-bit PHRB.",
+                "The PHRT remains consistent at 100 bits for both microarchitectures.",
+                "In the following section, we will demonstrate that the split PHRT and PHRB approach is indeed employed in the actual hardware."
+            ]
+        },
+        "5(b)": {
+            "3.4.2": [
+                "Next, we reverse engineer the update mechanism and bit width of the PHR.",
+                "We begin by determining the location of the branch address within the PHR.",
+                "Given that the width of the branch footprint may exceed the shift amount, some footprint bits may be shifted out of the PHR earlier than others.",
+                "To investigate this, we inject the branch direction into different bits of the branch address to observe how many branches are required to shift these bits out of the PHR.",
+                "Unlike the approach in (halfhalf, ), which involves finding a method to clear the PHR, we employ a differential approach.",
+                "This involves using two PHRs that differ by only one bit while the other bits can be non-zero.",
+                "We use a pair of branches with a single bit difference in their branch addresses but identical target addresses to inject a single bit, as illustrated in Listing 2 .",
+                "In this scenario, the first conditional branch will contribute approximately 25% to the overall conditional branch misprediction rate.",
+                "We run the microbenchmark on both microarchitectures, and the results are presented in Figure 5 .",
+                "The findings indicate that, for both Firestorm and Oryon, only the bits 5:2 of the branch address (abbreviated as B below) are utilized in the computation of the footprint.",
+                "The remaining bits of the branch address do not contribute to the PHR footprint computation.",
+                "Each bit corresponds to a single number of dummy branches, which strongly suggests that the shift amount of the PHR is one.",
+                "Subsequently, we employ a similar differential approach to identify the target address bits, utilizing the newly discovered hidden PMC.",
+                "Instead of using a branch pair to inject the branch address, we utilize an indirect branch with variable target addresses.",
+                "To bypass the numerous NOP instructions between the two target addresses, we copy the first dummy branch to the first target address to jump over the NOP instructions.",
+                "We maintain the same B[5:2] for both branches to avoid altering the PHR.",
+                "To circumvent the limitations of assemblers and linkers, we utilize just-in-time (JIT) compilation to place instructions directly into memory.",
+                "The results are illustrated in Figure 6 .",
+                "Both Firestorm and Oryon exhibit identical behavior in the target address injection test: the bits 31:2 of the target address (abbreviated as T below) are utilized in the PHR footprint computation.",
+                "Similar to the branch address, the target address is shifted into the PHR by one bit for each taken branch.",
+                "Therefore, we conclude that the shift amount of the PHR is one bit.",
+                "Given that the PHR can track 100 taken branches, we infer that the PHR has a length of 100 bits.",
+                "Finally, we recover the footprint computation function of the PHR.",
+                "Given that we already know the PHR shift amount and bit width, we can convert the maximum number of dummy branches that allow perfect prediction of each B/T bits to their respective locations within the footprint.",
+                "Based on Figure 5 and Figure 6 , if both the branch and target addresses are combined into a single PHR register, it will result in a large gap within the footprint.",
+                "Therefore, it is plausible that the PHR is split into two registers: one called PHRT (Path History Register for Target address), which exclusively records the target address, and another called PHRB (Path History Register for Branch address).",
+                "The update functions for both PHRT and PHRB are as follows for Firestorm and Oryon: Subsequently, Firestorm and Oryon differ only in the width of PHRB: Oryon features a 32-bit PHRB, whereas Firestorm has a 28-bit PHRB.",
+                "The PHRT remains consistent at 100 bits for both microarchitectures.",
+                "In the following section, we will demonstrate that the split PHRT and PHRB approach is indeed employed in the actual hardware."
+            ]
+        },
+        "6": {
+            "3.4.2": [
+                "Next, we reverse engineer the update mechanism and bit width of the PHR.",
+                "We begin by determining the location of the branch address within the PHR.",
+                "Given that the width of the branch footprint may exceed the shift amount, some footprint bits may be shifted out of the PHR earlier than others.",
+                "To investigate this, we inject the branch direction into different bits of the branch address to observe how many branches are required to shift these bits out of the PHR.",
+                "Unlike the approach in (halfhalf, ), which involves finding a method to clear the PHR, we employ a differential approach.",
+                "This involves using two PHRs that differ by only one bit while the other bits can be non-zero.",
+                "We use a pair of branches with a single bit difference in their branch addresses but identical target addresses to inject a single bit, as illustrated in Listing 2 .",
+                "In this scenario, the first conditional branch will contribute approximately 25% to the overall conditional branch misprediction rate.",
+                "We run the microbenchmark on both microarchitectures, and the results are presented in Figure 5 .",
+                "The findings indicate that, for both Firestorm and Oryon, only the bits 5:2 of the branch address (abbreviated as B below) are utilized in the computation of the footprint.",
+                "The remaining bits of the branch address do not contribute to the PHR footprint computation.",
+                "Each bit corresponds to a single number of dummy branches, which strongly suggests that the shift amount of the PHR is one.",
+                "Subsequently, we employ a similar differential approach to identify the target address bits, utilizing the newly discovered hidden PMC.",
+                "Instead of using a branch pair to inject the branch address, we utilize an indirect branch with variable target addresses.",
+                "To bypass the numerous NOP instructions between the two target addresses, we copy the first dummy branch to the first target address to jump over the NOP instructions.",
+                "We maintain the same B[5:2] for both branches to avoid altering the PHR.",
+                "To circumvent the limitations of assemblers and linkers, we utilize just-in-time (JIT) compilation to place instructions directly into memory.",
+                "The results are illustrated in Figure 6 .",
+                "Both Firestorm and Oryon exhibit identical behavior in the target address injection test: the bits 31:2 of the target address (abbreviated as T below) are utilized in the PHR footprint computation.",
+                "Similar to the branch address, the target address is shifted into the PHR by one bit for each taken branch.",
+                "Therefore, we conclude that the shift amount of the PHR is one bit.",
+                "Given that the PHR can track 100 taken branches, we infer that the PHR has a length of 100 bits.",
+                "Finally, we recover the footprint computation function of the PHR.",
+                "Given that we already know the PHR shift amount and bit width, we can convert the maximum number of dummy branches that allow perfect prediction of each B/T bits to their respective locations within the footprint.",
+                "Based on Figure 5 and Figure 6 , if both the branch and target addresses are combined into a single PHR register, it will result in a large gap within the footprint.",
+                "Therefore, it is plausible that the PHR is split into two registers: one called PHRT (Path History Register for Target address), which exclusively records the target address, and another called PHRB (Path History Register for Branch address).",
+                "The update functions for both PHRT and PHRB are as follows for Firestorm and Oryon: Subsequently, Firestorm and Oryon differ only in the width of PHRB: Oryon features a 32-bit PHRB, whereas Firestorm has a 28-bit PHRB.",
+                "The PHRT remains consistent at 100 bits for both microarchitectures.",
+                "In the following section, we will demonstrate that the split PHRT and PHRB approach is indeed employed in the actual hardware."
+            ]
+        },
+        "7": {
+            "3.5.2": [
+                "Next, we need to determine whether the PC bits are used in the index or tag function of the PHTs.",
+                "In Intel Alder Lake, only one PC bit was used in the index, while the others were used in the tag (halfhalf, ).",
+                "This is no longer the case in Firestorm and Oryon CBP.",
+                "To identify the PC bits that belong to the index function, we use one PHR to predict several branches with different PC values.",
+                "We place the branches at multiples of a power-of-two base address.",
+                "These addresses may differ in several PC bits.",
+                "If all these bits only reside in the tag function, then the branches will belong to one set of PHT, and the maximum number of branches that can be predicted accurately will equal the associativity.",
+                "If some bits appear in the index function, then the branches will be scattered across multiple sets, and we can observe a power-of-two factor multiplied to the maximum number of branches predicted accurately.",
+                "For example, if only PC[6] and PC[9] are included in the index function, while others are in the tag function, when we use different base addresses, we should be able to observe the following results, assuming a 4-way set associative PHT on Firestorm: Case 1.",
+                "All PC bits reside in tag: Using a base address of bytes, the first five branches are placed at 0x8, 0x10, 0x18, 0x20, 0x28 addresses respectively.",
+                "They are mapped to the same index, so adding the fifth branch will lead to branch misprediction.",
+                "Thus, the maximum number of branches without mispredictions would be four.",
+                "For base address of to bytes, the result is the same.",
+                "Case 2.",
+                "Only one PC bit reside in index: Using base address of bytes, the first four branches are mapped to the same index, but the fifth branch goes to a new set.",
+                "So another set of four branches can be predicted without mispredictions.",
+                "The ninth branch will lead to set conflict.",
+                "Using base address of or to bytes, the result is the same.",
+                "Case 3.",
+                "Two PC bits reside in index: Using base address of bytes, now the branches can span both PC[6] and PC[9] index bits to achieve sixteen branches without mispredictions using four sets of branches.",
+                "Case 4.",
+                "PC bits go beyond the input range: Using base address of and , the result is two or one branches because higher bits are no longer computed in index or tag function.",
+                "We design a microbenchmark to observe the actual numbers, utilizing the newly discovered hidden PMC.",
+                "Then, we need to let the CBP use the same PHR to predict multiple branches.",
+                "If we use an indirect branch to jump to these conditional branches, the indirect branch itself will introduce PHR differences.",
+                "Therefore, we use two indirect branches to maintain the same PHR while landing at different conditional branches.",
+                "For example, if we want to jump to a address, assuming : Branch #1: One indirect branch to jump to a address: B=0, T[n-1]=1, then Branch #2: For every , one indirect branch at to jump to : B[n-1]=1, T[n]=1, since , then The PHR changes of the two indirect branches via target branch cancel out.",
+                "If , we fill the space between the targets of the first indirect branch with NOPs, and then use a second indirect branch to cancel out the contribution of T bits of the first indirect branch.",
+                "Either way, we can let the CBP predict different branches using the same PHR.",
+                "This technique can be extended to use three or more branches to inject PHR via branch address in other microbenchmarks.",
+                "The results of the microbenchmark on Firestorm are shown in Figure 7 .",
+                "The results matched our expected outcomes based on the assumption that only PC[6] and PC[9] are used in the index function and the PHT is 4-way set associative.",
+                "Therefore, we can conclude that the 1st PHT of the Firestorm CBP is 4-way set associative and uses PC[6] and PC[9] in its index function.",
+                "Similarly, we find that the 1st PHT of the Oryon CBP is also 4-way associative but uses PC[6] and PC[7] in its index function instead."
+            ]
+        },
+        "8": {
+            "4.1.1": [
+                "We observe a scenario where the insertion of a single NOP instruction can simultaneously reduce both the branch misprediction rate and the Mispredictions Per Kilo Instructions (MPKI), thereby enhancing performance.",
+                "This scenario can be demonstrated through an example, that is, the execution of a typical binary search program using keys that adhere to a Zipf distribution with an exponent of, say, 0.9.",
+                "The corresponding code and generated assembly are presented in Listings 3 and 4 , respectively.",
+                "By inserting a single NOP instruction into the assembly, we observe a significant reduction in the branch misprediction rate, dropping from 10.92% to 9.63%, and a corresponding decrease in MPKI from 34.5 to 29.5 on the Oryon microarchitecture.",
+                "This optimization finally results in a 7% speedup on Oryon.",
+                "The placement of the NOP instruction is crucial, as illustrated in Figure 8 .",
+                "The minimum misprediction rate and MPKI are attained when the NOP instruction is inserted between the labels .L2 and .L3.",
+                "Moreover, this effect is universal, that is, it also exists in Intel and Apple processors, and the same optimization results in a 6% speedup on Intel Cascade Lake and a 2% speedup on Firestorm."
+            ]
+        },
+        "9": {
+            "5.1.1": [
+                "Given that the CBPs of Intel (halfhalf, ), Apple, and Qualcomm cores have been recovered (as shown in Table 6 ), we implement them on an in-house ChampSim-like (champsim, ) standalone branch predictor model that aligns with a commercial processor.",
+                "We simulate these CBPs using SPEC INT 2017 and Geekbench 5 benchmarks compiled for ARM64, employing the SimPoint (simpoint, ) methodology.",
+                "The results, depicted in Figure 9 , indicate that the Firestorm CBP performs the best, narrowly outperforming the Oryon CBP by 1%, while the Skylake CBP significantly lags behind by more than 20%."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "3.3": [
+                "As previously mentioned, this is one of the prerequisites for the subsequent reverse engineering of the more complex CBPs.",
+                "There are three involved counters that record different types of branch mispredictions: the all branch counter, the conditional branch counter, and the indirect branch counter.",
+                "According to open literature, Apple provides all the three counters, and the numbers are respectively 0xcb, 0xc5, and 0xc6.",
+                "However, Qualcomm only publishes the first one, 0x10 (or 0x22) (armv8, ).",
+                "Therefore, we design three microbenchmarks that have a known number of mispredictions for each type of branch.",
+                "We then enumerate the hidden performance counters to determine if the actual values match our expectations.",
+                "The first microbenchmark contains conditional branches whose directions are based on random numbers, resulting in a conditional branch misprediction rate of 50%.",
+                "The second microbenchmark contains indirect branches that jump to two target addresses randomly, leading to an indirect branch misprediction rate of 50%.",
+                "The third microbenchmark combines the first two microbenchmarks by running both conditional and indirect branches simultaneously.",
+                "When executing the loop body times, we anticipate that three counters recording different types of branch mispredictions will yield the values presented in Table 1 .",
+                "We have enumerated the PMC space and identified the corresponding counters as listed in Table 2 .",
+                "Our findings are: for Qualcomm Oryon, the counters 0x10 and 0x22 correspond to the standard counters defined in ARMv8 (armv8, ), but the counters 0x400, 0x80d, and 0x80e remain undisclosed.",
+                "In the subsequent steps, we utilize the 0xc5 counter for Apple Firestorm and the 0x400 counter for Qualcomm Oryon to measure conditional branch misprediction rates.",
+                "This approach allowed us to inject branch histories via indirect branches without introducing noise to the performance counters, which is required for subsequent microbenchmarks."
+            ]
+        },
+        "2": {
+            "3.3": [
+                "As previously mentioned, this is one of the prerequisites for the subsequent reverse engineering of the more complex CBPs.",
+                "There are three involved counters that record different types of branch mispredictions: the all branch counter, the conditional branch counter, and the indirect branch counter.",
+                "According to open literature, Apple provides all the three counters, and the numbers are respectively 0xcb, 0xc5, and 0xc6.",
+                "However, Qualcomm only publishes the first one, 0x10 (or 0x22) (armv8, ).",
+                "Therefore, we design three microbenchmarks that have a known number of mispredictions for each type of branch.",
+                "We then enumerate the hidden performance counters to determine if the actual values match our expectations.",
+                "The first microbenchmark contains conditional branches whose directions are based on random numbers, resulting in a conditional branch misprediction rate of 50%.",
+                "The second microbenchmark contains indirect branches that jump to two target addresses randomly, leading to an indirect branch misprediction rate of 50%.",
+                "The third microbenchmark combines the first two microbenchmarks by running both conditional and indirect branches simultaneously.",
+                "When executing the loop body times, we anticipate that three counters recording different types of branch mispredictions will yield the values presented in Table 1 .",
+                "We have enumerated the PMC space and identified the corresponding counters as listed in Table 2 .",
+                "Our findings are: for Qualcomm Oryon, the counters 0x10 and 0x22 correspond to the standard counters defined in ARMv8 (armv8, ), but the counters 0x400, 0x80d, and 0x80e remain undisclosed.",
+                "In the subsequent steps, we utilize the 0xc5 counter for Apple Firestorm and the 0x400 counter for Qualcomm Oryon to measure conditional branch misprediction rates.",
+                "This approach allowed us to inject branch histories via indirect branches without introducing noise to the performance counters, which is required for subsequent microbenchmarks."
+            ]
+        },
+        "3": {
+            "3.6": [
+                "After recovering the 1st PHT, which has the longest history length, we need to recover the remaining PHTs with shorter history lengths.",
+                "Due to the nature of how TAGE works, upon mispredictions in a PHT with a shorter history length, new entries will be allocated in a PHT with a longer history length (tage, ).",
+                "Therefore, we need to remove the effect of PHTs with longer history lengths to recover the rest of the PHTs.",
+                "In (halfhalf, ), to recover the base predictor, they zeroed out the PHR so that the index is cleared to zero, and then pre-filled the PHT with branches.",
+                "This technique can also be applied to recovering PHTs: for example, if we inject into PHRT[43] in the 2nd PHT (the PHT with the second longest history length), we also inject into PHRT[93] so that they get XOR-ed in the index function of the 1st PHT.",
+                "This method works well for the first few PHTs but has some limitations: clearing out index bits may not always be applicable.",
+                "For example, if an index bit only uses very low PHR bits, such as PHRT[0] PHRT[1] PHRB[2], then PHTs with shorter history lengths will be involved.",
+                "This was actually observed while recovering the 3rd PHT of Firestorm.",
+                "To make matters worse, zeroing out an index for one bit introduces another, while the new bit may require a third bit to clear out in another PHT, essentially creating a chain reaction.",
+                "To overcome these limitations, we introduce a new approach that inserts independent random variables into history bits that do not belong to the current PHT.",
+                "For example, to recover the 2nd PHT of Firestorm, which uses 57 bits of PHRT, we inject random values into PHRT[99:57].",
+                "Even if new entries are allocated in the 1st PHT, there is little possibility of having a tag hit later.",
+                "If without the hidden PMC, this approach will no longer work due to interference.",
+                "Combining these techniques, we recover the remaining PHTs of Firestorm and Oryon.",
+                "From Table 3 , the size of the Oryon CBP, considering tag bits, is computed as bits, which equals the 80KB capacity announced by Qualcomm in (hotchips, )."
+            ]
+        },
+        "4": {
+            "4.1.2": [
+                "With the branch predictor model at our disposal, we can now explain the underlying reasons for these observations.",
+                "The performance-critical conditional branches within the loop are b.lt .L2 and b.le .L3.",
+                "These branches are data-dependent and correlated due to the Zipf distribution.",
+                "According to the model, the tag function of the Oryon CBP XORs the PHRB and PHRT bits with zero offset.",
+                "When a NOP instruction is inserted between the labels .L2 and .L3, as shown in Table 4 , the contributions of the two branches to the PHT tag differ by only one bit.",
+                "In contrast, other NOP locations or the absence of a NOP result in more significant differences in the PHT tag.",
+                "Additionally, the two conditional branches differ in PC[5:2], thus avoiding any aliasing.",
+                "Given the different TAGE entries for the same branch due to varying PHRs, fewer entries are occupied because the tag function exhibits less randomness, allowing TAGE to be trained more rapidly.",
+                "Without the additional NOP or if the NOP is not properly placed, one branch may be mapped to more TAGE entries, leading to increased capacity conflicts.",
+                "In conclusion, the Scatter effect refers to the phenomenon where a single conditional branch is distributed across a large number of TAGE PHT entries, resulting in higher MPKI and degraded performance.",
+                "Our analysis indicates that this effect can be mitigated by examining the PHT tag bits contributed by the critical branches and strategically inserting NOPs."
+            ]
+        },
+        "5": {
+            "4.2.1": [
+                "Based on the CBP model, we observe that numerous taken branches share identical footprints, implying that the CBP can no longer differentiate between these branches, thereby leading to increased mispredictions.",
+                "We term this phenomenon the Annihilation effect.",
+                "To delve deeper into this issue, we examine the leela_r benchmark from SPEC INT 2017 using distinct PHR update functions from Intel, Apple and Qualcomm CBPs.",
+                "We conduct a static analysis of all branch pairs within the same function, and count the number of branch pairs whose PHR footprints collide for each CBP.",
+                "The results are presented in Table 5 , indicating that the Alder Lake CBP generates a smaller number of collisions than Firestorm, Oryon and Skylake whereas Haswell performs the worst."
+            ]
+        },
+        "6": {
+            "5.1.1": [
+                "Given that the CBPs of Intel (halfhalf, ), Apple, and Qualcomm cores have been recovered (as shown in Table 6 ), we implement them on an in-house ChampSim-like (champsim, ) standalone branch predictor model that aligns with a commercial processor.",
+                "We simulate these CBPs using SPEC INT 2017 and Geekbench 5 benchmarks compiled for ARM64, employing the SimPoint (simpoint, ) methodology.",
+                "The results, depicted in Figure 9 , indicate that the Firestorm CBP performs the best, narrowly outperforming the Oryon CBP by 1%, while the Skylake CBP significantly lags behind by more than 20%."
+            ]
+        }
+    },
+    "image_result": {
+        "4": {
+            "3.4.1": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "5(a)": {
+            "3.4.2": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10,
+                    11,
+                    24,
+                    25
+                ]
+            }
+        },
+        "5(b)": {
+            "3.4.2": {
+                "related_sentences_ids": [
+                    8,
+                    10,
+                    11,
+                    24,
+                    25
+                ]
+            }
+        },
+        "6": {
+            "3.4.2": {
+                "related_sentences_ids": [
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24
+                ]
+            }
+        },
+        "7": {
+            "3.5.2": {
+                "related_sentences_ids": [
+                    26,
+                    27,
+                    28
+                ]
+            }
+        },
+        "8": {
+            "4.1.1": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "9": {
+            "5.1.1": {
+                "related_sentences_ids": [
+                    2
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.3": {
+                "related_sentences_ids": [
+                    5,
+                    9
+                ]
+            }
+        },
+        "2": {
+            "3.3": {
+                "related_sentences_ids": [
+                    2,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            }
+        },
+        "3": {
+            "3.6": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "4": {
+            "4.1.2": {
+                "related_sentences_ids": [
+                    1,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "5": {
+            "4.2.1": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "6": {
+            "5.1.1": {
+                "related_sentences_ids": [
+                    0
+                ]
+            }
+        }
+    }
+}

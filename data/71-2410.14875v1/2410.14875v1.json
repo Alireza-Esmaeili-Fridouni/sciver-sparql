@@ -1,0 +1,394 @@
+{
+    "title": "Which LLMs are Difficult to Detect? A Detailed Analysis of Potential Factors Contributing to Difficulties in LLM Text Detection",
+    "abstract": "As LLMs increase in accessibility, LLM-generated texts have proliferated across several fields, such as scientific, academic, and creative writing. However, LLMs are not created equally; they may have different architectures and training datasets. Thus, some LLMs may be more challenging to detect than others. Using two datasets spanning four total writing domains, we train AI-generated (AIG) text classifiers using the LibAUC library - a deep learning library for training classifiers with imbalanced datasets. Our results in the Deepfake Text dataset show that AIG-text detection varies across domains, with scientific writing being relatively challenging. In the Rewritten Ivy Panda (RIP) dataset focusing on student essays, we find that the OpenAI family of LLMs was substantially difficult for our classifiers to distinguish from human texts. Additionally, we explore possible factors that could explain the difficulties in detecting OpenAI-generated texts.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Large language models (LLMs) can generate human-like texts instantly. The increased accessibility of LLM models through services such as OpenAI’s ChatGPT and AWS Bedrock has led to the proliferation of AI-generated texts (AIG-texts) on the web, particularly in scientific writing and online forum writing. Academic concerns about students’ use of LLMs to complete assignments are also present. There are several LLMs — ranging from Meta’s Llama to BigScience Bloom models — each with different architectures and training datasets that can cause differences in text generation.\nPrevious work on AI text detection has focused on evading detection (3  ###reference_b3###) and evaluating detection work on out-of-distribution texts (4  ###reference_b4###). However, to our knowledge, little work has been done on analyzing which LLMs are challenging to detect. This paper explores how LLM detection performance can vary across domains and even within families of LLMs.\nWe evaluate if the most challenging LLMs vary between writing domains using a subset of the Deepfake Text dataset (4  ###reference_b4###). We also create a new essay dataset through the AWS Bedrock and OpenAI APIs by modifying a sample of student essays (9  ###reference_b9###). We train classifiers on each dataset by optimizing the Area Under the Curve (AUC) metric to account for the imbalance of the training dataset. The AUC metric also considers the false positive rate, which is crucial as in some fields, such as education, false accusations of AI use can be costly. To this end, we use the LibAUC library for deep AUC maximization (10  ###reference_b10###).\nWe publish our source code, trained models, and datasets used at the following link  ###reference_are-difficult-to-detect###."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Datasets and Classifier",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Deepfake Text Dataset",
+            "text": "The Deepfake Text Detection dataset has over 400,000 texts spanning ten writing domains from 27 LLMs. This dataset is a binary classification dataset — texts are classified as “human\" or “AI-generated.\" Table 1  ###reference_### lists all LLM families and their models.\nThe three subsets we selected span the following writing domains: opinion statements (from Reddit’s Change My View, CMV), scientific writing (Scigen), and story generation (from Reddit’s Writing Prompts, WP). This dataset already provides a train-validation-test split. The distribution of training and test data within each writing domain can be seen in Table 2  ###reference_###.\n\n###figure_1###"
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Rewritten Ivy Panda (RIP) Dataset",
+            "text": "A drawback of the Deepfake dataset is that the number of texts from each LLM varies. We attempt to remove the effect of training dataset size by producing a balanced dataset. Additionally, we want to investigate a potential adversarial attack where users will intentionally prompt LLMs to generate human-like texts that can fool detectors. The RIP Dataset is a collection of rewritten AIG student writing essays from the Ivy Panda essay dataset (9  ###reference_b9###). Essays were generated via a rewritten attack (7  ###reference_b7###) by prompting eight LLMs — Anthropic Claude Haiku and Sonnet, Meta Llama 2 13B and 70B, OpenAI GPT-3.5 and GPT-4o, as well as Mistral 7B and 8x7B. Here is an example prompt used to generate essays from the GPT-4o model:\nPlease rewrite the essay and imitate its word using habits:\n{human-written essay goes here}\nTry to be different from the original essay.\nRevised Essay:\nThe training set covers 9,000 human essays and 1,000 essays from each LLM for a total of 17,000 texts. The test set has 1,000 human essays and 125 essays from each LLM.\nWe use Amazon Bedrock and OpenAI’s APIs to generate texts using different LLMs. The Bedrock and OpenAI APIs allow two parameters for prompting — temperature and top  (1  ###reference_b1###) (6  ###reference_b6###). Temperature corresponds to how deterministic the LLM’s output should be. Higher temperature values mean the LLM is more likely to generate a “wilder” output. The top  value dictates the proportion of candidates to be selected during token generation. For example, a top  value of 0.7 indicates that the model will consider the top 70% of tokens during generation. Regardless of LLMs, we select a temperature and a top  value from a random uniform distribution from ."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "Using LibAUC to Train Classifiers",
+            "text": "Since we need to process texts, we use a transformer-based model to build the classifier. Specifically, we use DistilRoBERTa (in the Huggingface transformers library, referred to as DistilRoBERTaForSequenceClassification). DistilRoBERTa is a distilled version of RoBERTa and is trained identically to DistilBERT (the down-sized version of BERT). It has 82M parameters, which suits our tasks as we need to train many classifiers.\nFor the Deepfake Text dataset, we train individual classifiers on the three domains (CMV, Scigen, WP). Within each domain, we train classifiers with human-written texts and AIG texts from one LLM, as illustrated in Figure 1  ###reference_###. We also train one classifier on the entire training corpus within each domain (refer to these classifiers as super-classifiers). Thus, we have 28 classifiers for each domain, and hence a total of 84 classifiers. On the RIP Dataset, we train eight classifiers, one for each LLM’s set of generated texts.\nAs a result, we train a total of 92 classifiers. To train each classifier, we augment DistilRoBERTa with a classifier head that is randomly initialized and fine-tuned all model parameters. Since the number of human-created texts and AIG-texts are unequal, we account for the data imbalance by directly optimizing AUC. Each classifier is trained using the LibAUC’s CompositionalAUCLoss function (learning rate = 0.02) and PDSCA optimizer. The LibAUC CompositionalAUCLoss is built on top of the AUCMLoss function as well as the standard cross entropy loss function as defined below:\nSince the loss function needs at least one positive (AI-generated) and one negative (human-written), we used a DualSampler while training with a sampling rate of 0.5 for each mini-batch (thus, each mini-batch has a balanced amount of AIG-texts and human texts). The batch size was 32 across all training experiments. Each classifier was trained for one epoch. The training was done on the Kaggle platform, using GPU T4  2. The PyTorch Dataset wrapper used in training was adapted from the experiments used to detect fake reviews by Salminen et al (8  ###reference_b8###)."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Results",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Deepfake Results",
+            "text": ""
+        },
+        {
+            "section_id": "3.1.1",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.1 Super-Classifier Results",
+            "text": "We stratify the test corpus by LLM and then create 27 test sets within each domain; each test set contains all the human-written texts and texts from one LLM.\nWe first show the performance of the super-classifier that is trained by using all human-created texts and AIG texts within each domain and then evaluate the classifiers on the 27 test sets, each composed of all human-written texts plus one LLM’s texts. The averaged results are shown in Table 3  ###reference_###. We can see that LLM-text detection in scientific writing is slightly more difficult than in opinion statements and story generation. However, the variance is higher across all LLMs within scientific writing. CMV has a much lower variance than the other two writing domains, suggesting that detection performance in opinion statements is more consistent across different LLMs."
+        },
+        {
+            "section_id": "3.1.2",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.2 Individual Classifier Results",
+            "text": "For the other 81 classifiers, we aggregate the performance according to the LLM family from two dimensions, with one dimension corresponding to LLMs used for generating training data and another corresponding to LLMs used for generating the testing data. An illustration of aggregating the performance of classifiers using the AIG texts of OpenAI LLMs is shown in Figure 2  ###reference_###. Results are shown in tables 4  ###reference_###, 5  ###reference_### and 6  ###reference_### for the three domains. Bolded values indicate the highest AUC obtained for a test set (i.e., column); underlined values indicate the highest AUC obtained by a group of classifiers where the test set LLM family was not the same as the training set’s family.\n\n###figure_2### We have the following observations from the results: (1) the classifier trained on texts generated by one model from an LLM family usually performs well on texts generated by the same family of LLMs; (2) across all writing domains, Llama and GLM texts are relatively hard to detect unless using the classifiers that are trained on texts from those two families; (3) OpenAI LLMs also pose a challenge, especially in the Scigen subset."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "RIP Results",
+            "text": "We aggregate the performance in a manner similar to that of the Deepfake Text dataset. The results are shown in Figure 3  ###reference_###. We can see that regardless of which LLM texts were used in training, all classifiers struggle significantly with the AIG-texts by OpenAI’s model family.\n\n###figure_3### GPT-3.5 and GPT-4o were indeed the most challenging LLMs to detect for classifiers not trained on AIG-texts by OpenAI’s model family. The Claude Haiku-trained classifier was the only non-OpenAI-trained classifier to achieve an AUC score of at least 0.900 on the OpenAI test sets. In contrast, the remaining six LLM test sets have at least one classifier, not trained on an LLM from the same test set’s family, achieving an AUC score of at least 0.990."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "More Analysis on the RIP Dataset",
+            "text": "In this subsection, we perform some analysis to explore possible factors contributing to the difficulty in detecting LLM-generated texts.\nEntropy. We compute Shannon entropy of a given text  (where  is the -th token of ) as follows (2  ###reference_b2###):\nis the probability of token  from a large English corpus (5  ###reference_b5###). Higher entropy values indicate a higher complexity of text. In Figure 4  ###reference_###, we calculate a kernel density estimate (KDE) on the entropy distributions for texts from the four LLM families (we include “human” as a distinct family for comparison) in the test set. Human texts are substantially more likely to have higher entropies. Claude, Llama2, and Mistral have similar distributions of entropy. In contrast, the OpenAI entropy distribution is shifted rightwards closer to the human texts. This shift indicates that OpenAI texts are slightly more complex than other LLM families, making them more difficult to detect.\n\n###figure_4### Out of vocabulary ratio. Out of vocabulary (OOV) ratio is computed as the number of tokens not in the spaCy vocabulary out of all tokens for a given text (2  ###reference_b2###).\n\n###figure_5### In figure 5  ###reference_###, we observe that the OpenAI texts are more similar to human texts regarding the OOV ratio distribution. A possible reason for the high entropy observed in the human texts (as seen in figure 4  ###reference_###) is due to human essays using words not found in the spaCy vocabulary. OpenAI LLMs might be “borrowing” terms from human essays more frequently when asked to rewrite them when compared to other LLMs."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we have conducted a fine-grained analysis of detecting AI-generated texts by different LLMs using classifiers trained from texts generated by different LLMs. In the Deepfake dataset, LLM detection difficulty varies significantly across writing domains. Story generation (WP) has a high floor for AIG-text detection — the “worst” performance was on the BigScience family test set(mean AUC score of 0.947). In contrast, scientific writing is more challenging, with the lowest mean AUC score (0.852) on the OpenAI test set. Opinion writing (CMV) detection is less challenging than detection in scientific writing, with the lowest mean AUC score of 0.905 (on the EleutherAI test set).\nRegarding student essay detection, we found that the OpenAI LLMs were the most difficult to distinguish from humans, except by classifiers trained on OpenAI texts. Further investigation demonstrated that OpenAI texts are similar to human texts based on entropy and OOV ratio.\nThese results suggest that the quality of AIG texts varies between writing domains. Training a classifier with one LLM (or even one family) also leads to some generalizability in detecting texts from out-of-distribution families. However, we limit our analysis to writing domains that typically involve longer texts. For example, Amazon reviews and social media posts are often shorter. Future work might explore how LLM detection varies across these domains, which are highly susceptible to LLM-generation abuse.\nFuture AI-text detector developers should take care in curating a diverse corpus of texts spanning several domains and LLMs and take note of which LLMs are better at mimicking human writing."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Appendix / supplemental material",
+            "text": "The following tables include individual classifiers’ AUC scores on specific LLM model test sets for the RIP dataset. Complete results on the Deepfake dataset can be found at our code repository  ###reference_are-difficult-to-detect###.\nBolded values indicate the highest AUC obtained for a test set (i.e., column); underlined values indicate the highest AUC score obtained by a classifier trained on a different LLM family from the test set."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>LLMs used to create AIG-texts in the Deepfake Text dataset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S2.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S2.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T1.1.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.1.1.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.1.1.1.1.1.1\" style=\"font-size:90%;\">Family</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T1.1.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.1.1.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.1.1.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.1.1.2.1.1.1\" style=\"font-size:90%;\">LLMs</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S2.T1.1.2.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S2.T1.1.2.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.2.1.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.2.1.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.2.1.1.1.1.1\" style=\"font-size:90%;\">Llama</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S2.T1.1.2.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.2.1.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.2.1.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.2.1.2.1.1.1\" style=\"font-size:90%;\">7B, 13B, 30B, 65B</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.3.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.3.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.3.2.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.3.2.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.3.2.1.1.1.1\" style=\"font-size:90%;\">GLM</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.3.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.3.2.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.3.2.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.3.2.2.1.1.1\" style=\"font-size:90%;\">GLM130B</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.4.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.4.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.4.3.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.4.3.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.4.3.1.1.1.1\" style=\"font-size:90%;\">BigScience</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.4.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.4.3.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.4.3.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.4.3.2.1.1.1\" style=\"font-size:90%;\">T0-3B,T0-11B, BLOOM-7B1</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.5.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.5.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.5.4.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.5.4.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.5.4.1.1.1.1\" style=\"font-size:90%;\">FLAN</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.5.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.5.4.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.5.4.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.5.4.2.1.1.1\" style=\"font-size:90%;\">small, base, large, xl, xxl</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.6.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.6.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.6.5.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.6.5.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.6.5.1.1.1.1\" style=\"font-size:90%;\">OpenAI</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.6.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.6.5.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.6.5.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.6.5.2.1.1.1\" style=\"font-size:90%;\">text-davinci-002,text-davinci-003, gpt-turbo-3.5</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.7.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.7.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.7.6.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.7.6.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.7.6.1.1.1.1\" style=\"font-size:90%;\">OPT</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S2.T1.1.7.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.7.6.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.7.6.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.7.6.2.1.1.1\" style=\"font-size:90%;\">125M, 350M, 1.3B, 2.7B, 6.7B, 13B, 30B, iml-1.3B, iml-30B</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.8.7\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S2.T1.1.8.7.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.8.7.1.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.8.7.1.1.1\" style=\"width:151.8pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.8.7.1.1.1.1\" style=\"font-size:90%;\">EleutherAI</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S2.T1.1.8.7.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S2.T1.1.8.7.2.1\">\n<span class=\"ltx_p\" id=\"S2.T1.1.8.7.2.1.1\" style=\"width:260.2pt;\"><span class=\"ltx_text\" id=\"S2.T1.1.8.7.2.1.1.1\" style=\"font-size:90%;\">GPT-J-6B, GPT-NeoX-20B</span></span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: LLMs used to create AIG-texts in the Deepfake Text dataset."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Train-test split for the three domains.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S2.T2.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S2.T2.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T2.1.1.1.1\">Domain</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T2.1.1.1.2\">Train (Human/AIG)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T2.1.1.1.3\">Test (Human/AIG)</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S2.T2.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.1.2.1.1\">CMV</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.1.2.1.2\">4,223/20,388</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.1.2.1.3\">2,403/2,514</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.1.3.2.1\">Scigen</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.1.3.2.2\">4,436/18,691</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.1.3.2.3\">2,538/2,251</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T2.1.4.3.1\">WP</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T2.1.4.3.2\">6,536/24,803</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T2.1.4.3.3\">3,099/3,137</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Train-test split for the three domains."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Summary of mean AUC scores of super-classifiers on 27 subsets with standard deviation.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T3.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T3.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S3.T3.1.1.2\">Domain</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T3.1.1.1\">Mean AUC Score (Mean  SD)</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T3.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S3.T3.2.2.2\">CMV</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T3.2.2.1\">0.988  0.006</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S3.T3.3.3.2\">Scigen</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T3.3.3.1\">0.975  0.025</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb\" id=\"S3.T3.4.4.2\">WP</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T3.4.4.1\">0.985  0.011</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Summary of mean AUC scores of super-classifiers on 27 subsets with standard deviation."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T4\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Mean AUC scores computed as seen in Figure <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.14875v1#S3.F2\" title=\"Figure 2 ‣ 3.1.2 Individual Classifier Results ‣ 3.1 Deepfake Results ‣ 3 Results ‣ Which LLMs are Difficult to Detect? A Detailed Analysis of Potential Factors Contributing to Difficulties in LLM Text Detection\"><span class=\"ltx_text ltx_ref_tag\">2</span></a> within the CMV test subset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T4.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T4.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T4.1.1.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"7\" id=\"S3.T4.1.1.1.2\">LLM Family Test Set</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S3.T4.1.2.2.1\">LLM Family Training Set</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T4.1.2.2.2\">BigScience</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T4.1.2.2.3\">EleutherAI</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T4.1.2.2.4\">FLAN</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T4.1.2.2.5\">GLM</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T4.1.2.2.6\">Llama</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T4.1.2.2.7\">OpenAI</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T4.1.2.2.8\">Opt</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.1\">BigScience</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.2\">0.830</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.3\">0.643</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.4\">0.924</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.5\">0.394</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.6\">0.375</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.7\">0.791</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T4.1.3.3.8\">0.793</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.1\">EleutherAI</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.2\">0.805</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.3\">0.900</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.4\">0.763</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.5\">0.539</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.6\">0.540</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.7\">0.677</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.4.4.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T4.1.4.4.8.1\">0.862</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.1\">FLAN</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.2\">0.824</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.3\">0.618</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.1.5.5.4.1\">0.961</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.5\">0.516</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.6\">0.492</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.7\">0.857</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.5.5.8\">0.786</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.1\">GLM</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.2\">0.800</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.3\">0.520</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.4\">0.895</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.1.6.6.5.1\">0.995</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.6\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"S3.T4.1.6.6.6.1\">0.979</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T4.1.6.6.7.1\">0.918</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.6.6.8\">0.701</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.1\">Llama</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.2\">0.659</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.3\">0.581</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.4\">0.661</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T4.1.7.7.5.1\">0.969</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.6\">0.952</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.7\">0.718</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.7.7.8\">0.616</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.8.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.1\">OpenAI</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.2\">0.873</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.3\">0.632</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T4.1.8.8.4.1\">0.952</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.5\">0.649</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.6\">0.599</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.1.8.8.7.1\">0.976</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T4.1.8.8.8\">0.826</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.9.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.1\">OPT</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.2\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"S3.T4.1.9.9.2.1\">0.934</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.3\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"S3.T4.1.9.9.3.1\">0.905</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.4\">0.938</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.5\">0.529</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.6\">0.527</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.7\">0.850</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T4.1.9.9.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.1.9.9.8.1\">0.933</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 4: Mean AUC scores computed as seen in Figure 2 within the CMV test subset."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T5\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Mean AUC scores computed as seen in Figure <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.14875v1#S3.F2\" title=\"Figure 2 ‣ 3.1.2 Individual Classifier Results ‣ 3.1 Deepfake Results ‣ 3 Results ‣ Which LLMs are Difficult to Detect? A Detailed Analysis of Potential Factors Contributing to Difficulties in LLM Text Detection\"><span class=\"ltx_text ltx_ref_tag\">2</span></a> within the Scigen test subset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T5.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T5.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T5.1.1.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"7\" id=\"S3.T5.1.1.1.2\">LLM Family Test Set</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S3.T5.1.2.2.1\">LLM Family Training Set</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T5.1.2.2.2\">BigScience</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T5.1.2.2.3\">EleutherAI</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T5.1.2.2.4\">FLAN</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T5.1.2.2.5\">GLM</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T5.1.2.2.6\">Llama</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T5.1.2.2.7\">OpenAI</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T5.1.2.2.8\">OPT</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.1\">BigScience</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.2\">0.667</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.3\">0.594</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.4\">0.745</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.5\">0.605</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.6\">0.594</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.7\">0.574</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T5.1.3.3.8\">0.567</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.1\">EleutherAI</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.2\">0.901</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.1.4.4.3.1\">0.963</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.4\">0.910</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.5\">0.777</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.6\">0.583</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.7\">0.557</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.4.4.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T5.1.4.4.8.1\">0.864</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.1\">Flan</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.2\">0.770</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.3\">0.591</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.1.5.5.4.1\">0.980</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.5\">0.707</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.6\">0.635</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.7\">0.677</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.5.5.8\">0.552</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.1\">GLM</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.2\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"S3.T5.1.6.6.2.1\">0.965</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.3\">0.862</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T5.1.6.6.4.1\">0.979</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.1.6.6.5.1\">0.957</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T5.1.6.6.6.1\">0.872</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.7\">0.771</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.6.6.8\">0.764</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.1\">Llama</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.2\">0.885</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.3\">0.713</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.4\">0.922</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T5.1.7.7.5.1\">0.939</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.1.7.7.6.1\">0.885</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T5.1.7.7.7.1\">0.805</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.7.7.8\">0.727</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.8.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.1\">OpenAI</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.2\">0.778</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.3\">0.812</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.4\">0.842</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.5\">0.760</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.6\">0.688</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.1.8.8.7.1\">0.852</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T5.1.8.8.8\">0.828</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.1.9.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.1\">OPT</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.2\">0.850</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T5.1.9.9.3.1\">0.954</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.4\">0.819</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.5\">0.795</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.6\">0.633</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.7\">0.722</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T5.1.9.9.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.1.9.9.8.1\">0.928</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 5: Mean AUC scores computed as seen in Figure 2 within the Scigen test subset."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T6\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>Mean AUC scores computed as seen in Figure <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.14875v1#S3.F2\" title=\"Figure 2 ‣ 3.1.2 Individual Classifier Results ‣ 3.1 Deepfake Results ‣ 3 Results ‣ Which LLMs are Difficult to Detect? A Detailed Analysis of Potential Factors Contributing to Difficulties in LLM Text Detection\"><span class=\"ltx_text ltx_ref_tag\">2</span></a> within the WP test subset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T6.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T6.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T6.1.1.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"7\" id=\"S3.T6.1.1.1.2\">LLM Family Test Set</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S3.T6.1.2.2.1\">LLM Family Training Set</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T6.1.2.2.2\">BigScience</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T6.1.2.2.3\">EleutherAI</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T6.1.2.2.4\">FLAN</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T6.1.2.2.5\">GLM</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T6.1.2.2.6\">Llama</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T6.1.2.2.7\">OpenAI</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S3.T6.1.2.2.8\">OPT</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.1\">BigScience</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T6.1.3.3.2.1\">0.947</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.3\">0.792</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.4\">0.991</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.5\">0.605</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.6\">0.586</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.7\">0.836</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T6.1.3.3.8\">0.811</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.1\">EleutherAI</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T6.1.4.4.2.1\">0.947</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.3\">0.927</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.4\">0.948</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.5\">0.584</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.6\">0.522</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.7\">0.770</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.4.4.8\"><span class=\"ltx_text ltx_font_italic\" id=\"S3.T6.1.4.4.8.1\">0.909</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.1\">FLAN</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.2\">0.872</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.3\">0.618</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.4\">0.986</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.5\">0.626</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.6\">0.574</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.7\">0.743</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.5.5.8\">0.632</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.1\">GLM</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.2\">0.893</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.3\">0.497</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.4\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"S3.T6.1.6.6.4.1\">0.997</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T6.1.6.6.5.1\">1.000</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.6\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"S3.T6.1.6.6.6.1\">0.995</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T6.1.6.6.7.1\">0.959</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.6.6.8\">0.721</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.1\">Llama</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.2\">0.862</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.3\">0.532</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.4\">0.930</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S3.T6.1.7.7.5.1\">0.994</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.6\">0.988</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.7\">0.943</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.7.7.8\">0.721</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.8.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.1\">OpenAI</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.2\">0.908</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.3\">0.606</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.4\">0.986</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.5\">0.873</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.6\">0.835</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T6.1.8.8.7.1\">0.985</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T6.1.8.8.8\">0.777</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T6.1.9.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.1\">OPT</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.2\">0.945</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.3\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"S3.T6.1.9.9.3.1\">0.959</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.4\">0.928</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.5\">0.600</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.6\">0.592</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.7\">0.790</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T6.1.9.9.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T6.1.9.9.8.1\">0.949</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 6: Mean AUC scores computed as seen in Figure 2 within the WP test subset."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T7\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 7: </span>AUC scores of individual classifiers (Claude and OpenAI test sets) on the RIP dataset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T7.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T7.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"A1.T7.1.1.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"4\" id=\"A1.T7.1.1.1.2\">LLM Family Test Set</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"A1.T7.1.2.2.1\">LLM Family Training Set</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T7.1.2.2.2\">Claude Haiku</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T7.1.2.2.3\">Claude Haiku</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T7.1.2.2.4\">GPT-3.5</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T7.1.2.2.5\">GPT-4o</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.1.3.3.1\">Claude Haiku</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.1.3.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.1.3.3.2.1\">1.000</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.1.3.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.1.3.3.3.1\">0.999</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.1.3.3.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A1.T7.1.3.3.4.1\">0.956</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T7.1.3.3.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A1.T7.1.3.3.5.1\">0.901</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.4.4.1\">Claude Sonnet</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.4.4.2\">0.962</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.4.4.3\">0.979</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.4.4.4\">0.892</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.4.4.5\">0.809</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.5.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.5.5.1\">GPT-3.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.5.5.2\">0.998</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.5.5.3\">0.958</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.5.5.4\">0.989</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.5.5.5\">0.975</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.6.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.6.6.1\">GPT-4o</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.6.6.2\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T7.1.6.6.2.1\">1.000</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.6.6.3\">0.998</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.6.6.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.1.6.6.4.1\">0.994</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.6.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T7.1.6.6.5.1\">1.000</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.7.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.7.7.1\">Llama2-13B</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.7.7.2\">0.938</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.7.7.3\">0.955</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.7.7.4\">0.709</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.7.7.5\">0.556</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.8.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.8.8.1\">Llama2-70B</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.8.8.2\">0.999</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.8.8.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"A1.T7.1.8.8.3.1\">0.998</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.8.8.4\">0.785</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.8.8.5\">0.590</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.9.9\">\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.9.9.1\">Mistral 7B</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.9.9.2\">0.981</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.9.9.3\">0.983</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.9.9.4\">0.868</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A1.T7.1.9.9.5\">0.809</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T7.1.10.10\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T7.1.10.10.1\">Mistral 8x7B</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T7.1.10.10.2\">0.999</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T7.1.10.10.3\">0.997</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T7.1.10.10.4\">0.837</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A1.T7.1.10.10.5\">0.629</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 7: AUC scores of individual classifiers (Claude and OpenAI test sets) on the RIP dataset."
+        },
+        "8": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T8\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 8: </span>AUC scores of individual classifiers (Llama2 and Mistral test sets) on the RIP dataset.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T8.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A1.T8.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"A1.T8.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"4\" id=\"A1.T8.1.1.1.2\">LLM Family Test Set</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row\" id=\"A1.T8.1.2.2.1\">LLM Family Training Set</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"A1.T8.1.2.2.2\">Llama2-13B</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"A1.T8.1.2.2.3\">Llama2-70B</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"A1.T8.1.2.2.4\">Mistral 7B</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"A1.T8.1.2.2.5\">Mistral 8x7B</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T8.1.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A1.T8.1.3.1.1\">Claude Haiku</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"A1.T8.1.3.1.2\">0.964</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"A1.T8.1.3.1.3\">0.958</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"A1.T8.1.3.1.4\">0.999</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"A1.T8.1.3.1.5\">0.990</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A1.T8.1.4.2.1\">Claude Sonnet</th>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.4.2.2\">0.996</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.4.2.3\">0.877</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.4.2.4\">0.954</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.4.2.5\">0.936</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A1.T8.1.5.3.1\">GPT-3.5</th>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.5.3.2\">0.970</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.5.3.3\">0.989</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.5.3.4\">0.995</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.5.3.5\">0.991</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.6.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A1.T8.1.6.4.1\">GPT-4o</th>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.6.4.2\">0.987</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.6.4.3\">0.977</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.6.4.4\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T8.1.6.4.4.1\">1.000</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.6.4.5\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T8.1.6.4.5.1\">0.999</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.7.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A1.T8.1.7.5.1\">Llama2-13B</th>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.7.5.2\">0.964</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.7.5.3\">0.948</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.7.5.4\">0.954</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.7.5.5\">0.928</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.8.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A1.T8.1.8.6.1\">Llama2-70B</th>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.8.6.2\">0.999</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.8.6.3\">0.996</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.8.6.4\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T8.1.8.6.4.1\">1.000</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.8.6.5\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T8.1.8.6.5.1\">0.999</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.9.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A1.T8.1.9.7.1\">Mistral 7B</th>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.9.7.2\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T8.1.9.7.2.1\">1.000</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.9.7.3\">0.993</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.9.7.4\">0.991</td>\n<td class=\"ltx_td ltx_align_right\" id=\"A1.T8.1.9.7.5\">0.988</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T8.1.10.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"A1.T8.1.10.8.1\">Mistral 8x7B</th>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"A1.T8.1.10.8.2\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T8.1.10.8.2.1\">1.000</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"A1.T8.1.10.8.3\"><span class=\"ltx_text ltx_font_bold ltx_framed ltx_framed_underline\" id=\"A1.T8.1.10.8.3.1\">0.995</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"A1.T8.1.10.8.4\">0.998</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"A1.T8.1.10.8.5\">0.997</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 8: AUC scores of individual classifiers (Llama2 and Mistral test sets) on the RIP dataset."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.14875v1_figure_1.png",
+            "caption": "Figure 1: A framework of training a classifier to detect AIG-texts. We vary the model A𝐴Aitalic_A from different model families as shown in Table 1.",
+            "url": "http://arxiv.org/html/2410.14875v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2410.14875v1_figure_2.png",
+            "caption": "Figure 2: CMV testing framework for evaluating OpenAI-trained classifiers’ performance on OpenAI texts. We have three OpenAI classifiers with three different possible test sets leading to nine AUC scores. The mean AUC score for OpenAI classifiers on OpenAI texts was 0.976. This testing procedure was repeated across all combinations of LLM families.",
+            "url": "http://arxiv.org/html/2410.14875v1/extracted/5935702/figures/CMVTestFramework.png"
+        },
+        "3": {
+            "figure_path": "2410.14875v1_figure_3.png",
+            "caption": "Figure 3: Mean AUC by LLM family on the RIP Bedrock dataset. Mean AUC is computed identically to the Deepfake dataset in Figure 2.",
+            "url": "http://arxiv.org/html/2410.14875v1/extracted/5935702/figures/ivy_pandas_test_mean_auc.png"
+        },
+        "4": {
+            "figure_path": "2410.14875v1_figure_4.png",
+            "caption": "Figure 4: Kernel density estimates of the entropy distributions for the four LLM families — Claude, Llama2, Mistral, and OpenAI — from the test set. The KDE for entropy in human-authored essays is included as a baseline.",
+            "url": "http://arxiv.org/html/2410.14875v1/extracted/5935702/figures/entropy_ivy_pandas_test_set.png"
+        },
+        "5": {
+            "figure_path": "2410.14875v1_figure_5.png",
+            "caption": "Figure 5: The empirical cumulative distribution function plots for the four LLM families — Claude, Llama2, Mistral, and OpenAI — from the test set. The ECDF for human-authored essays is included as a baseline.",
+            "url": "http://arxiv.org/html/2410.14875v1/extracted/5935702/figures/oov_ratio_ogive.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Build Generative AI Applications with Foundation Models - Amazon Bedrock Pricing - AWS — aws.amazon.com.",
+                "author": "AWS.",
+                "venue": "https://aws.amazon.com/bedrock/pricing/.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "TextDescriptives: A Python package for calculating a large variety of metrics from text.",
+                "author": "Lasse Hansen, Ludvig Renbo Olsen, and Kenneth Enevoldsen.",
+                "venue": "Journal of Open Source Software, 8(84):5153, 2023.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Outfox: Llm-generated essay detection through in-context learning with adversarially generated examples.",
+                "author": "Ryuto Koike, Masahiro Kaneko, and Naoaki Okazaki.",
+                "venue": "In Proceedings of the 38th AAAI Conference on Artificial Intelligence, Vancouver, Canada, February 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Deepfake text detection in the wild, 2023.",
+                "author": "Yafu Li, Qintong Li, Leyang Cui, Wei Bi, Longyue Wang, Linyi Yang, Shuming Shi, and Yue Zhang.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "explosion/spaCy: v3.7.2: Fixes for APIs and requirements, October 2023.",
+                "author": "Ines Montani, Matthew Honnibal, Matthew Honnibal, Adriane Boyd, Sofie Van Landeghem, and Henning Peters.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "OpenAI platform.",
+                "author": "OpenAI.",
+                "venue": "https://platform.openai.com/docs/api-reference/chat/create.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Hidding the ghostwriters: An adversarial evaluation of AI-generated student essay detection.",
+                "author": "Xinlin Peng, Ying Zhou, Ben He, Le Sun, and Yingfei Sun.",
+                "venue": "In Houda Bouamor, Juan Pino, and Kalika Bali, editors, Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, pages 10406–10419, Singapore, December 2023. Association for Computational Linguistics.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Creating and detecting fake reviews of online products.",
+                "author": "Joni Salminen, Chandrashekhar Kandpal, Ahmed Mohamed Kamel, Soon-gyo Jung, and Bernard J Jansen.",
+                "venue": "Journal of Retailing and Consumer Services, 64:102771, 2022.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "ivypanda-essays.",
+                "author": "Michael Vechtomov.",
+                "venue": "https://huggingface.co/datasets/qwedsacf/ivypanda-essays, 2023.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Libauc: A deep learning library for x-risk optimization.",
+                "author": "Zhuoning Yuan, Dixian Zhu, Zi-Hao Qiu, Gang Li, Xuanhui Wang, and Tianbao Yang.",
+                "venue": "In 29th SIGKDD Conference on Knowledge Discovery and Data Mining, 2023.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.14875v1",
+    "Chart": [
+        "2",
+        "3",
+        "4",
+        "5"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "2.3": [
+                "Since we need to process texts, we use a transformer-based model to build the classifier.",
+                "Specifically, we use DistilRoBERTa (in the Huggingface transformers library, referred to as DistilRoBERTaForSequenceClassification).",
+                "DistilRoBERTa is a distilled version of RoBERTa and is trained identically to DistilBERT (the down-sized version of BERT).",
+                "It has 82M parameters, which suits our tasks as we need to train many classifiers.",
+                "For the Deepfake Text dataset, we train individual classifiers on the three domains (CMV, Scigen, WP).",
+                "Within each domain, we train classifiers with human-written texts and AIG texts from one LLM, as illustrated in Figure 1 .",
+                "We also train one classifier on the entire training corpus within each domain (refer to these classifiers as super-classifiers).",
+                "Thus, we have 28 classifiers for each domain, and hence a total of 84 classifiers.",
+                "On the RIP Dataset, we train eight classifiers, one for each LLM’s set of generated texts.",
+                "As a result, we train a total of 92 classifiers.",
+                "To train each classifier, we augment DistilRoBERTa with a classifier head that is randomly initialized and fine-tuned all model parameters.",
+                "Since the number of human-created texts and AIG-texts are unequal, we account for the data imbalance by directly optimizing AUC.",
+                "Each classifier is trained using the LibAUC’s CompositionalAUCLoss function (learning rate = 0.02) and PDSCA optimizer.",
+                "The LibAUC CompositionalAUCLoss is built on top of the AUCMLoss function as well as the standard cross entropy loss function as defined below: Since the loss function needs at least one positive (AI-generated) and one negative (human-written), we used a DualSampler while training with a sampling rate of 0.5 for each mini-batch (thus, each mini-batch has a balanced amount of AIG-texts and human texts).",
+                "The batch size was 32 across all training experiments.",
+                "Each classifier was trained for one epoch.",
+                "The training was done on the Kaggle platform, using GPU T4 2.",
+                "The PyTorch Dataset wrapper used in training was adapted from the experiments used to detect fake reviews by Salminen et al (8 )."
+            ]
+        },
+        "2": {
+            "3.1.2": [
+                "For the other 81 classifiers, we aggregate the performance according to the LLM family from two dimensions, with one dimension corresponding to LLMs used for generating training data and another corresponding to LLMs used for generating the testing data.",
+                "An illustration of aggregating the performance of classifiers using the AIG texts of OpenAI LLMs is shown in Figure 2 .",
+                "Results are shown in tables 4 , 5 and 6 for the three domains.",
+                "Bolded values indicate the highest AUC obtained for a test set (i.e., column); underlined values indicate the highest AUC obtained by a group of classifiers where the test set LLM family was not the same as the training set’s family.",
+                "We have the following observations from the results: (1) the classifier trained on texts generated by one model from an LLM family usually performs well on texts generated by the same family of LLMs; (2) across all writing domains, Llama and GLM texts are relatively hard to detect unless using the classifiers that are trained on texts from those two families; (3) OpenAI LLMs also pose a challenge, especially in the Scigen subset."
+            ]
+        },
+        "3": {
+            "3.2": [
+                "We aggregate the performance in a manner similar to that of the Deepfake Text dataset.",
+                "The results are shown in Figure 3 .",
+                "We can see that regardless of which LLM texts were used in training, all classifiers struggle significantly with the AIG-texts by OpenAI’s model family.",
+                "GPT-3.5 and GPT-4o were indeed the most challenging LLMs to detect for classifiers not trained on AIG-texts by OpenAI’s model family.",
+                "The Claude Haiku-trained classifier was the only non-OpenAI-trained classifier to achieve an AUC score of at least 0.900 on the OpenAI test sets.",
+                "In contrast, the remaining six LLM test sets have at least one classifier, not trained on an LLM from the same test set’s family, achieving an AUC score of at least 0.990."
+            ]
+        },
+        "4": {
+            "3.3": [
+                "In this subsection, we perform some analysis to explore possible factors contributing to the difficulty in detecting LLM-generated texts.",
+                "Entropy.",
+                "We compute Shannon entropy of a given text (where is the -th token of ) as follows (2 ): is the probability of token from a large English corpus (5 ).",
+                "Higher entropy values indicate a higher complexity of text.",
+                "In Figure 4 , we calculate a kernel density estimate (KDE) on the entropy distributions for texts from the four LLM families (we include “human” as a distinct family for comparison) in the test set.",
+                "Human texts are substantially more likely to have higher entropies.",
+                "Claude, Llama2, and Mistral have similar distributions of entropy.",
+                "In contrast, the OpenAI entropy distribution is shifted rightwards closer to the human texts.",
+                "This shift indicates that OpenAI texts are slightly more complex than other LLM families, making them more difficult to detect.",
+                "Out of vocabulary ratio.",
+                "Out of vocabulary (OOV) ratio is computed as the number of tokens not in the spaCy vocabulary out of all tokens for a given text (2 ).",
+                "In figure 5 , we observe that the OpenAI texts are more similar to human texts regarding the OOV ratio distribution.",
+                "A possible reason for the high entropy observed in the human texts (as seen in figure 4 ) is due to human essays using words not found in the spaCy vocabulary.",
+                "OpenAI LLMs might be “borrowing” terms from human essays more frequently when asked to rewrite them when compared to other LLMs."
+            ]
+        },
+        "5": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "2.1": [
+                "The Deepfake Text Detection dataset has over 400,000 texts spanning ten writing domains from 27 LLMs.",
+                "This dataset is a binary classification dataset — texts are classified as “human\" or “AI-generated.\"",
+                "Table 1 lists all LLM families and their models.",
+                "The three subsets we selected span the following writing domains: opinion statements (from Reddit’s Change My View, CMV), scientific writing (Scigen), and story generation (from Reddit’s Writing Prompts, WP).",
+                "This dataset already provides a train-validation-test split.",
+                "The distribution of training and test data within each writing domain can be seen in Table 2 ."
+            ]
+        },
+        "2": {
+            "2.1": [
+                "The Deepfake Text Detection dataset has over 400,000 texts spanning ten writing domains from 27 LLMs.",
+                "This dataset is a binary classification dataset — texts are classified as “human\" or “AI-generated.\"",
+                "Table 1 lists all LLM families and their models.",
+                "The three subsets we selected span the following writing domains: opinion statements (from Reddit’s Change My View, CMV), scientific writing (Scigen), and story generation (from Reddit’s Writing Prompts, WP).",
+                "This dataset already provides a train-validation-test split.",
+                "The distribution of training and test data within each writing domain can be seen in Table 2 ."
+            ]
+        },
+        "3": {
+            "3.1.1": [
+                "We stratify the test corpus by LLM and then create 27 test sets within each domain; each test set contains all the human-written texts and texts from one LLM.",
+                "We first show the performance of the super-classifier that is trained by using all human-created texts and AIG texts within each domain and then evaluate the classifiers on the 27 test sets, each composed of all human-written texts plus one LLM’s texts.",
+                "The averaged results are shown in Table 3 .",
+                "We can see that LLM-text detection in scientific writing is slightly more difficult than in opinion statements and story generation.",
+                "However, the variance is higher across all LLMs within scientific writing.",
+                "CMV has a much lower variance than the other two writing domains, suggesting that detection performance in opinion statements is more consistent across different LLMs."
+            ]
+        },
+        "4": {},
+        "5": {},
+        "6": {},
+        "7": {},
+        "8": {}
+    },
+    "image_result": {
+        "2": {
+            "3.1.2": {
+                "related_sentences_ids": [
+                    1
+                ]
+            }
+        },
+        "3": {
+            "3.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "4": {
+            "3.3": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    12
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "2.1": {
+                "related_sentences_ids": [
+                    2
+                ]
+            }
+        },
+        "2": {
+            "2.1": {
+                "related_sentences_ids": [
+                    5
+                ]
+            }
+        },
+        "3": {
+            "3.1.1": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        }
+    }
+}

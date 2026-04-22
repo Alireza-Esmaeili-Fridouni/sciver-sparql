@@ -1,0 +1,999 @@
+{
+    "title": "Efficient and Interpretable Grammatical Error Correction with Mixture of Experts",
+    "abstract": "Error type information has been widely used to improve the performance of grammatical error correction (GEC) models, whether for generating corrections, re-ranking them, or combining GEC models. Combining GEC models that have complementary strengths in correcting different error types is very effective in producing better corrections. However, system combination incurs a high computational cost due to the need to run inference on the base systems before running the combination method itself. Therefore, it would be more efficient to have a single model with multiple sub-networks that specialize in correcting different error types. In this paper, we propose a mixture-of-experts model, MoECE, for grammatical error correction. Our model successfully achieves the performance of T5-XL with three times fewer effective parameters. Additionally, our model produces interpretable corrections by also identifying the error type during inference.111The source code and models can be accessed at https://github.com/nusnlp/moece.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Grammatical error correction (GEC) is a task that aims to detect and correct any errors in a given text. Through scientific progress over the past decades, grammatical error correction has outgrown its name. GEC not only deals with grammatical errors but also includes the correction of misspellings, orthographic errors, semantic errors, and more Bryant et al. (2023  ###reference_b4###).\nA GEC model receives a possibly erroneous text and should produce a corrected version of the text with minimal modification. An example is given in Table 1  ###reference_###. In the early days of GEC, people approached this problem by building a specific classifier for each error type, which was later replaced by data-driven approaches adopted from the machine translation task Chollampatt et al. (2016  ###reference_b6###).\nEven after adopting end-to-end approaches using neural network models, the error type information remains useful. Some recent models approach the problem by separating the error detection and correction models Yuan et al. (2019  ###reference_b41###); Li et al. (2023  ###reference_b26###), training a single model for both detection and correction Omelianchuk et al. (2020  ###reference_b28###), or training a model to predict the edit/transformation tag, which can include the error type Stahlberg and Kumar (2020  ###reference_b37###).\nError type information is useful not only for building the grammar correction model but also for reranking the outputs of GEC models Sorokin (2022  ###reference_b36###); Chollampatt and Ng (2018  ###reference_b5###) and combining outputs of GEC models Kantor et al. (2019  ###reference_b20###); Lin and Ng (2021  ###reference_b27###); Qorib and Ng (2023  ###reference_b32###). GEC system combination has been very effective in improving the state of the art, and it has been repeatedly demonstrated that it works best when the base systems have complementary strengths Susanto et al. (2014  ###reference_b39###); Han and Ng (2021  ###reference_b15###), such as which error types they can correct more accurately. However, system combination is computationally expensive because it needs to run inference on each base system first before running the combination method itself.\nIt would be desirable to just have one model with multiple sub-networks that specialize in different aspects, such as which error types it can correct more accurately. The capability of a neural network to correct one error type is not necessarily transferable to correcting other error types, as Qorib et al. (2022  ###reference_b31###) report that state-of-the-art GEC models are often less accurate in correcting certain error types than weaker GEC models. This could be caused by task interference during the training of the model. When fine-tuning T5-v1.1-Base for grammatical error correction, we observe that the model becomes less accurate at correcting punctuation (PUNCT) and preposition (PREP) error types when it has the best overall (ALL) performance (Figure 1  ###reference_###). We also notice that the model’s accuracy in correcting preposition errors decreases when its accuracy in correcting punctuation errors increases (e.g., training step 1600 to 2000 in Figure 1  ###reference_###).\nAs such, a neural network that has separate sets of parameters that specialize in correcting different error types could be beneficial in modeling grammatical error correction. Such a model is computationally more efficient as it does not need to go through multiple threads of inference necessary in system combination. For that purpose, we propose a mixture-of-experts model for grammatical error correction. To the best of our knowledge, we are the first to do so. This study focuses on building an MoE model for GEC through transfer learning from a non-MoE (dense) sequence-to-sequence model.\n###figure_1###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Mixture of Experts",
+            "text": "Mixture of experts (MoE) is a learning procedure for a system that can be decomposed into multiple separate networks, with each network representing an expert at a particular task Jacobs et al. (1991  ###reference_b18###). Mixture of experts has been reported to perform well on tasks that can be broken down into different sub-tasks, such as multilingual machine translation Kudugunta et al. (2021  ###reference_b21###), and single tasks that have multiple objectives, such as video recommendation Li et al. (2020  ###reference_b25###).\nWhen used with the transformer architecture, MoE is typically applied by replacing the feed-forward layer  in a transformer block with an MoE layer222The notation of  represents a function that replaces , rather than the derivative of . . MoE is applied independently to some or all transformer blocks in the network. An MoE layer consists of a set of experts  with parameters , a router or a gating function  that selects a subset of  experts, and optionally an aggregation function  that produces the weight for expert . The aggregation function can also be the same as the router.\nLet  denote the vector representation of a token from the previous layer. We formalize the MoE layer in Equation 1  ###reference_### below:\nOne problem that may arise in MoE is one expert getting chosen more often than others, making it receive more gradient updates and subsequently making it more preferred by the router, a self-reinforcing problem. To avoid this issue, the number of tokens in a sequence  that an expert can process is often limited to a threshold called expert capacity, and a load balancing loss is used to encourage a more balanced expert allocation. If an expert already reaches the maximum capacity, subsequent tokens that are assigned to that expert do not go through the expert layer. The load balancing losses are calculated based on the fraction of the input that goes into expert , represented by ."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "GShard",
+            "text": "Lepikhin et al. (2021  ###reference_b23###) propose to penalize the model based on the mean square of , but the top-k operation to select the experts is not differentiable. As such, it approximates the loss function by multiplying the average routing score for expert  on all tokens () with the fraction of tokens that are allocated to it (), then takes the average of that score from all experts. The loss function is formalized in Equation 2  ###reference_### below.\nIn GShard, the router chooses the top two experts (, ) for each token. However, the second expert will be ignored if its routing score is too small. The router sends the token  to the second expert with a probability proportional to the routing score ."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "SwitchTransformer",
+            "text": "SwitchTransformer Fedus et al. (2022b  ###reference_b11###) follows the balancing loss of GShard, but instead of taking the average, they take the sum and then multiply it again with the number of experts, as shown in Equation 3  ###reference_### below.\nThe reason is to keep the loss constant and invariant to the number of experts. In the case of uniform routing,  and , so .\nFedus et al. (2022b  ###reference_b11###) argue that sending each token to only one expert is sufficient. This challenges the conjecture of Shazeer et al. (2017  ###reference_b35###) that sending a token to more than one expert is necessary. They report that choosing one expert for each token preserves model quality, reduces routing computation, and performs better."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": "In this section, we explain how we build MoECE (Mixture of Error Correction Experts), a mixture-of-experts model for grammatical error correction."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "MoE Layer",
+            "text": "We follow the common approach of building MoE explained in Section 2  ###reference_### with one modification. Instead of replacing the feed-forward layer with an MoE layer, we augment the feed-forward layer with an MoE layer (Figure 2  ###reference_###). The output of the -th transformer block in a standard transformer is the normalized  and the output of the transformer block in common MoE approaches is the normalized . In our model, the output of the transformer block with an MoE layer is the normalized . While this design increases the computation cost during training, no additional cost is incurred during inference by merging the weights of the feed-forward layer with the experts."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Router",
+            "text": "We hypothesize that an optimal expert allocation in a mixture of experts for grammatical error correction involves having each expert focus on correcting particular error types. With this goal in mind, the router needs to know what error type the current token has, so that the router can direct it to the appropriate expert. We approach this by adding a classification head to the router and training it with an auxiliary loss. As such, for every input token, the router predicts the error type through the classification head and determines the expert allocation through the dispatch head.\nWe design the router in each MoE layer to be a 2-layer neural network with two outputs (Figure 2  ###reference_###). The input dimension of the gate is the same as the model dimension of the transformer block. The output dimension of the classification head is the number of possible error types , while the output dimension of the dispatch head is the number of experts . Let  denote an input token from the previous layer, and let  denote the softmax function. We formally describe the routing function in Equation\n(4  ###reference_### – 5  ###reference_###) below.\nWhile the classification head guides the hidden representation of the router  to route the token based on the error type, the dispatch head may unsatisfactorily route tokens with different error types to a single expert. To avoid that, we employ the expert capacity limitation and load balancing loss of GShard and SwitchTransformer. Similar to previous work, we also use the routing function  as the aggregation function."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Training Objective",
+            "text": "The model is trained to minimize the combination of three loss functions, the cross-entropy loss  on the prediction of the corrected text, the cross-entropy loss of the error type  from the router, and the load balancing loss  from the router. The contribution of the error type loss is controlled by a hyper-parameter  while the contribution of the load balancing loss is controlled by another hyper-parameter . Let  denote the number of MoE layers. The final loss function is given below."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "We transformed the pre-trained T5-v1.1 Raffel et al. (2020  ###reference_b33###) language models into mixture-of-experts models. We trained two sizes of the model, a base model based on T5-v1.1-Base and a large model based on T5-v1.1-Large. For each model size, we trained two models with different routers, one with the GShard router (MoECE-GS) and another with the SwitchTransformer router (MoECE-ST). We apply an MoE layer with 7 experts to all transformer blocks in the decoder except the first block and share the parameters of the routers in all transformer blocks.\n###table_1###"
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Implementation",
+            "text": "We implement our T5 model using the modification of the fairseq framework Ott et al. (2019  ###reference_b29###) by Applica AI333https://github.com/applicaai/fairseq/tree/applica-t5  ###reference_applica-t5### and augment it with the MoE implementation from Fastmoe He et al. (2021  ###reference_b16###). In Fastmoe, the GShard loss function is multiplied by the square of the number of experts () to make the loss magnitude not affected by the number of experts in the layer. We follow this implementation to standardize the experiments. As such, the difference between the GShard and SwitchTransformer variants in our model is in the number of experts selected per token and when the loss is calculated. In GShard, the loss is calculated before limiting the expert by its capacity, while in SwitchTransformer it is calculated after."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Datasets and Evaluation",
+            "text": "Following Rothe et al. (2021  ###reference_b34###), we train the model with the cLang-8 dataset. The cLang-8 corpus is a GEC dataset that was made by relabeling the raw version of the Lang-8 dataset with the output of a big multilingual GEC model. Training a GEC model with cLang-8 is reported to produce a better GEC model than training it with the original Lang-8 dataset Sorokin (2022  ###reference_b36###). We augment the training data with the error types produced by ERRANT Bryant et al. (2017  ###reference_b3###). During the development of the model, we use the BEA-2019 development set Bryant et al. (2019  ###reference_b2###) as the validation data to choose the hyper-parameters.\nWe evaluate the model on standard GEC benchmarks, the CoNLL-2014 test set and the BEA-2019 test set. The model is evaluated on the  score produced by the M2Scorer Dahlmeier and Ng (2012  ###reference_b7###) for the CoNLL-2014 test set and the  score produced by the official blind scorer444https://codalab.lisn.upsaclay.fr/competitions/4057  ###reference_ons/4057### for the BEA-2019 test set. In addition to the standard benchmarks, we also evaluate our model on out-of-domain datasets, which are CWEB-G and CWEB-S Flachs et al. (2020  ###reference_b13###). Most of GEC training and test data were made from student essays in an academic setting, but CWEB datasets were made from texts from various websites on the Internet. The CWEB-G test set was made from generic websites while the CWEB-S test set was made from websites of official institutions, such as governments, schools, and museums. We report the statistics of the datasets in Table 2  ###reference_###. We perform a bootstrap resampling test on 100 samples of the models’ outputs to measure statistical significance.\nWe compare our model to baselines and previous work that have comparable effective parameter count (EPC) Fedus et al. (2022a  ###reference_b10###). The effective parameter count only considers the number of parameters that are active or used in a single forward pass. Since in MoE only a few experts are used at a time to generate the corrections, the unused experts do not contribute to the computational cost. Therefore, it is more appropriate to compare an MoE model based on the effective parameter count rather than the total number of parameters."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Results",
+            "text": "We report the scores of our models and the comparable dense model in Table 3  ###reference_### and Table 4  ###reference_###. Our MoECE-GS-Base model successfully improves the  score by 0.43 points on the CoNLL-2014 test set and 1.32 points on the BEA-2019 test set, while our MoECE-ST-Base improves the  score by 0.55 points on the CoNLL-2014 test set and 0.85 points on the BEA-2019 test set. The improvements are statistically significant with .\n###figure_2### ###figure_3### Without re-training or changing the hyper-parameters, MoECE also brings improvements over the dense model on out-of-domain datasets (Table 4  ###reference_###). MoECE-GS-Base improves the  score on the CWEB-G test set and CWEB-S test set by 2.44 points and 0.94 points respectively, while MoECE-ST-Base improves the  score on the same test sets by 2.59 points and 1.07 points. Our method still improves the  scores on all test sets when we scale up the models to MoECE-GS-Large and MoECE-ST-Large, and the improvements are statistically significant with .\nCompared to previous work (Figure 3  ###reference_###), the performance of our MoECE-GS-Large model is comparable to T5-XL Rothe et al. (2021  ###reference_b34###) despite having vastly fewer effective parameters. T5-XL with  3B effective parameters has an  score of 67.65555We use the score from the updated paper on arXiv  ###reference_arxiv.org/abs/2106.03830###. on the CoNLL-2014 test set and 73.92 on the BEA-2019 test set, while MoECE-GS-Large that has three times fewer effective parameters has an  score of 67.79 on the CoNLL-2014 test set and 74.07 on the BEA-2019 test set (Table 3  ###reference_###). Even if we include the unused experts, MoECE-GS-Large with 1.7B parameters is still smaller than T5-XL. This shows that our model is more efficient in terms of computation and memory usage than T5-XL."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Analysis",
+            "text": "###table_2###"
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "Routing Policy",
+            "text": "We analyze whether the error type loss helps the router in choosing the experts based on the error type of the token. We take the average routing score that the last router produces for each error type. We find that with the error type loss, the router chooses different combinations of experts according to the token error type. In Figure 4  ###reference_###, we can see that the router mainly chooses experts #0 and #6 when correcting punctuation errors (PUNCT) and experts #2 and #5 when correcting preposition errors (PREP). On the other hand, when the error type loss is not used, experts #1 and #2 dominate the routing policy for correcting almost any error type.\n###figure_4### The routing process also leads to the specialization of experts (Figure 5  ###reference_###). For example, in correcting punctuation errors, we observe that expert #6 and expert #0 achieve the highest accuracy, at 83.7% and 82.6%, respectively. In contrast, the accuracy of expert #3, expert #2, and expert #4 is 33.3%, 38.1%, and 50.7%, respectively. Similarly, for orthographical errors, expert #1 achieves 80.9% accuracy, while expert #3 achieves 66.7% accuracy. The accuracy of each expert aligns well with the routing policy, especially for error types frequently encountered in the training data, with the median Pearson correlation coefficient being 0.66 for the top seven error types.\n###figure_5### We evaluate the accuracy of error type prediction of the router on the BEA-2019 development set and find that the overall accuracy of error type prediction by the routers is 92.5%. This provides evidence that the model is capable of learning the error type using the classification head in the router and suggests that the model utilizes this information to route the tokens to the appropriate experts."
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "Impact of Error Type Loss and Load Balancing Loss",
+            "text": "Despite having a more comprehensible routing decision, models trained with the error type loss do not strictly perform better than models trained without it (Table 5  ###reference_###). This shows that the routing can learn a different routing policy by itself that performs comparably well, even though the policy is not based on the error type. However, the routing policy may be hard to interpret and subsequently makes it harder to understand if the model makes weird mistakes. On the other hand, the model trained with the error type loss will produce both the corrected text and the error type at the same time during inference. This will help language learners understand the reason for the correction and can help model developers look for the cause of the issue if the model makes mistakes. On top of that, the expert allocation for each error type is quite clear when the model is trained with error type loss (Figure 4  ###reference_###). This allows some degree of modularity to add, modify, or remove the experts during deployment.\nWe also run an experiment of training the model with the error type loss but without the load balancing loss. In this experimental setting, we use the same routing criteria as GShard but set the load balancing loss multiplier  (Equation 6  ###reference_###) to zero. We also obtain a comparable model to the other experimental settings. This shows that the error type loss can serve as an alternative to the existing load balancing loss.\n###table_3###"
+        },
+        {
+            "section_id": "6.3",
+            "parent_section_id": "6",
+            "section_name": "Shared Feed-Forward Layer",
+            "text": "As explained in Section 3.1  ###reference_###, we design our MoE to be an addition to the main transformer feed-forward layer, rather than a replacement, during training. We hypothesize that for a neural network to correct errors in text, it requires general skills and specific skills according to the error types. By adding the output of the MoE with the main feed-forward layer, the general skills can be learned by the feed-forward layer that is shared across all experts. This idea is similar to DeepSeekMoE Dai et al. (2024  ###reference_b8###), in which some experts are always chosen for any input token so that those experts learn the necessary general skills.\n###figure_6### We investigate the efficacy of our architecture design by comparing three architecture types: our MoECE architecture (Layer Sharing), our MoECE architecture without parameter updates to the shared layer (Frozen Sharing), and the common mixture-of-experts architecture where the feed-forward layer is replaced by the MoE layer (No Sharing). With no gradient updates to the shared layer, the shared skill between experts is limited to what was previously learned during the pre-training of the language model. On the other hand, when there is no layer sharing, each expert must learn the general skills independently without any information sharing.\nIn the layer sharing and frozen sharing experimental settings, the feed-forward layer is initialized with the pre-trained weights from the language model while the experts are initialized randomly. In the experiment without layer sharing, the feed-forward layer is removed (replaced entirely by the MoE layer), so the weights of the feed-forward layer are used to initialize the experts in the MoE layer. Small random noise is added to the expert weights to encourage the experts to specialize in different aspects rather than becoming copies of the same network.\nWe observe that the model with frozen layer sharing produces a similar  score on the BEA-2019 development set after convergence, but it takes much longer to train. As seen in Figure 6  ###reference_###, the model with a shared layer reaches an  score of 54% after 2,100 parameter updates, while the model with a frozen feed-forward layer requires 3,100 parameter updates. On the other hand, removing the shared layer entirely results in a lower score after convergence.\nHaving a shared feed-forward layer in the transformer block adds insignificant computational costs during training, and the costs disappear after merging the layer with each expert during inference."
+        },
+        {
+            "section_id": "6.4",
+            "parent_section_id": "6",
+            "section_name": "Low-Rank Experts",
+            "text": "The MoECE architecture bears some resemblance to the Low-Rank Adaptation (LoRA) network Hu et al. (2022  ###reference_b17###). In MoECE’s architecture, the dimensions of the feed-forward layers in the experts are the same as those of the main transformer feed-forward layer. We investigate whether similar performance can be achieved by using experts with feed-forward layers that project the hidden representation into much smaller dimensions and then project back to the original dimensions, similar to LoRA. Using this type of expert network reduces memory usage and disk space, but the main transformer feed-forward layer can no longer be merged into the expert layers due to the difference in dimensions.\nIn Table 6  ###reference_###, we observe that while MoECE-GS with low-rank experts (row #4) does not perform as well, MoECE-ST with low-rank experts (row #3) performs comparably to the original MoECE-ST (row #2), with slightly higher  score on the BEA-2019 test set but lower  score on the CoNLL-2014 test set. This indicates that low-rank experts are a good alternative when memory consumption is a concern."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": "In this section, we briefly outline previous work on interpretable grammatical error correction and recent work on mixture of experts for transformer models."
+        },
+        {
+            "section_id": "7.1",
+            "parent_section_id": "7",
+            "section_name": "Interpretable GEC",
+            "text": "An interpretable GEC model is desirable as it can help the user understand the rationale behind the correction produced by a GEC model. Since many GEC users are language learners, understanding the rationale behind the corrections can help them avoid making the same mistakes in the future. Stahlberg and Kumar (2020  ###reference_b37###) propose a model that generates error types during inference, but the main output of the model is a sequence of edits instead of the corrected text. Sequence-tagging models such as GECToR Omelianchuk et al. (2020  ###reference_b28###) also provide interpretability from the general transformation tags that it outputs, but those are only a small subset of the output tags. Showing the error types may not be considered complete feedback, but error types can still serve as useful feedback to the user Qorib et al. (2023  ###reference_b30###).\nKaneko et al. (2022  ###reference_b19###) propose a GEC system that produces a corrected text with an example of a similar sentence from the training data to make their model interpretable. Fei et al. (2023  ###reference_b12###) propose a GEC system that accompanies the corrections with the error types and the evidence words. Even so, these approaches still have their own weaknesses. More research is needed on interpretable and explainable grammatical error correction to provide more useful feedback to language learners."
+        },
+        {
+            "section_id": "7.2",
+            "parent_section_id": "7",
+            "section_name": "Mixture of Experts",
+            "text": "Mixture of experts is a classic method that was proposed by Jacobs et al. (1991  ###reference_b18###) and reinterpreted for neural networks by Shazeer et al. (2017  ###reference_b35###). Shazeer et al. (2017  ###reference_b35###) reach the state of the art on language modeling and machine translation by applying MoE convolutionally between stacked LSTM layers.\nMoE has recently gained popularity thanks to its effectiveness in scaling up the number of parameters of transformer models while maintaining reasonable computation cost Fedus et al. (2022a  ###reference_b10###). Much research has been done on improving training stability Du et al. (2021  ###reference_b9###); Zoph et al. (2022  ###reference_b43###), the router Zhou et al. (2022  ###reference_b42###); Lewis et al. (2021  ###reference_b24###), and the load balancing loss Lepikhin et al. (2021  ###reference_b23###); Fedus et al. (2022b  ###reference_b11###), but little has been done on its transferability from dense models. Most MoE models go through a pre-training process instead of transferring the weights from a dense model and transforming it into an MoE during fine-tuning, which is what we have done in this work. Gao et al. (2022  ###reference_b14###) propose to expand a pre-trained language model into a mixture of experts, but they use the parameter matrix of the matrix product operator (a tensor decomposition from quantum many-body physics) to be the expert. Their architecture design is significantly different from ours which uses the MoE layer as an addition instead of a replacement of the transformer feed-forward layer."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "Conclusion and Future Work",
+            "text": "In this paper, we present a new grammatical error correction model that is more efficient by utilizing a mixture of experts, called MoECE. Our experiments show that our model can improve the  scores of the comparable dense model by up to 0.55 points on the CoNLL-2014 test set and 1.32 points on the BEA-2019 test set. With the same model and hyper-parameters, the model can improve the  score on out-of-domain test sets by up to 2.59 points on CWEB-G and 1.07 points on CWEB-S. The larger variant of our model, MoECE-GS-Large, successfully reaches performance slightly better than a model, T5-XL, that has three times its effective parameter count and almost double its total parameter count.\nOur proposed error type loss makes our model interpretable by producing corrections with error types. Our analysis shows that the error type loss helps in routing the input token to the appropriate expert based on its error type. In addition, we find that our error type loss can be an alternative to existing load balancing loss. We believe that interpretable and explainable grammatical error correction models are needed to help language learners with their study and we hope more research explores this direction."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Task Interference in T5-v1.1-Large",
+            "text": "We observe a similar indication of task interference that we explain in the introduction on the training of T5-v1.1-Large (Figure 7  ###reference_###)."
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Compute Budget",
+            "text": "We list the total number of parameters of our models in Table 7  ###reference_###. The training of the base models took about 33.3 hours for each model on a single NVIDIA H100 GPU, while training the large models took about 16.5 hours on two NVIDIA H100 GPUs. The reason why the training times of the base and large models are similar is that large models converged much earlier."
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Experiments",
+            "text": "The parameters that we need to set to train the models are given in Table 8  ###reference_###. The rest follows the default hyper-parameters of Fairseq666https://github.com/facebookresearch/fairseq/  ###reference_q/### Ott et al. (2019  ###reference_b29###). Testing the model does not require specifying the hyper-parameters. We did not conduct an extensive hyper-parameter search, but we specify our parameter bounds in Table 9  ###reference_###. Note that we perform hyper-parameter search on the smaller models.\nWe performed experiments on multiple configurations to verify the effectiveness of our method. Each configuration was only run once, but the results were verified through statistical significance tests that we explain in Section 4.2  ###reference_###."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S0.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S0.T1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S0.T1.1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S0.T1.1.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S0.T1.1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S0.T1.1.1.1.1.1.1\" style=\"width:43.4pt;\">Source</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S0.T1.1.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S0.T1.1.1.1.2.1\">\n<span class=\"ltx_p\" id=\"S0.T1.1.1.1.2.1.1\" style=\"width:368.6pt;\">The rich people will buy a car but the poor people always need to use a bus or taxi .</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S0.T1.1.2.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S0.T1.1.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S0.T1.1.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S0.T1.1.2.2.1.1.1\" style=\"width:43.4pt;\">Correction</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S0.T1.1.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S0.T1.1.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S0.T1.1.2.2.2.1.1\" style=\"width:368.6pt;\">Rich people will buy a car , but poor people always need to use a bus or taxi .</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S0.T1.1.3.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S0.T1.1.3.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S0.T1.1.3.3.1.1\">\n<span class=\"ltx_p\" id=\"S0.T1.1.3.3.1.1.1\" style=\"width:43.4pt;\">Edits</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S0.T1.1.3.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S0.T1.1.3.3.2.1\">\n<span class=\"ltx_p\" id=\"S0.T1.1.3.3.2.1.1\" style=\"width:368.6pt;\">(0, 2, ’Rich’, <span class=\"ltx_text ltx_font_typewriter\" id=\"S0.T1.1.3.3.2.1.1.1\">DET</span>), (7, 7, ’,’, <span class=\"ltx_text ltx_font_typewriter\" id=\"S0.T1.1.3.3.2.1.1.2\">PUNCT</span>), (8, 9, ”, <span class=\"ltx_text ltx_font_typewriter\" id=\"S0.T1.1.3.3.2.1.1.3\">DET</span>)</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>\nExample of a GEC source sentence, its correction, and the edits. Each edit is represented by the start index, the end index, the replacement string, and the error type. <span class=\"ltx_text ltx_font_typewriter\" id=\"S0.T1.4.1\">DET</span> denotes a determiner error while <span class=\"ltx_text ltx_font_typewriter\" id=\"S0.T1.5.2\">PUNCT</span> denotes a punctuation error.\n</figcaption>\n</figure>",
+            "capture": "Table 1: \nExample of a GEC source sentence, its correction, and the edits. Each edit is represented by the start index, the end index, the replacement string, and the error type. DET denotes a determiner error while PUNCT denotes a punctuation error.\n"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T2.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.1.1\">Name</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.2.1\">Type</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.3.1\"># sent</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.4.1\"># ref</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.2.2.1\">cLang-8</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.2.2.2\">Train</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.2.2.3\">2,372,119</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.2.2.4\">1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.3.3.1\">BEA-2019</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.3.3.2\">Dev</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.3.3.3\">4,384</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.3.3.4\">1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.4.4.1\">CoNLL-2014</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.1.4.4.2\">Test</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.4.4.3\">1,312</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T2.1.4.4.4\">2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.1.5.5.1\">BEA-2019</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.1.5.5.2\">Test</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.1.5.5.3\">4,477</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.1.5.5.4\">5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.1.6.6.1\">CWEB-G</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.1.6.6.2\">Test</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.1.6.6.3\">3,981</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T2.1.6.6.4\">2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.7.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S4.T2.1.7.7.1\">CWEB-S</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S4.T2.1.7.7.2\">Test</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T2.1.7.7.3\">2,864</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T2.1.7.7.4\">2</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>\nGEC datasets used in our experiments. # sent refers to the number of sentences while # ref refers to the number of reference annotations. Dev refers to the BEA-2019 development set.\n</figcaption>\n</figure>",
+            "capture": "Table 2: \nGEC datasets used in our experiments. # sent refers to the number of sentences while # ref refers to the number of reference annotations. Dev refers to the BEA-2019 development set.\n"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.2\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.3.1\">BEA-2019</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S4.T3.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.4.1\">CoNLL-2014 Test</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" colspan=\"3\" id=\"S4.T3.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.5.1\">BEA-2019 Test</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r\" id=\"S4.T3.1.2.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.1.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r\" id=\"S4.T3.1.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.2.1\">EPC</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r\" id=\"S4.T3.1.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.3.1\">Dev (F<sub class=\"ltx_sub\" id=\"S4.T3.1.2.2.3.1.1\">0.5</sub>)</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S4.T3.1.2.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.4.1\">P</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S4.T3.1.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.5.1\">R</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r\" id=\"S4.T3.1.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.6.1\">F<sub class=\"ltx_sub\" id=\"S4.T3.1.2.2.6.1.1\">0.5</sub></span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S4.T3.1.2.2.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.7.1\">P</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S4.T3.1.2.2.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.8.1\">R</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S4.T3.1.2.2.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.2.2.9.1\">F<sub class=\"ltx_sub\" id=\"S4.T3.1.2.2.9.1.1\">0.5</sub></span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.3.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T3.1.3.1.1\">T5-v1.1-Base</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T3.1.3.1.2\">248M</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T3.1.3.1.3\">53.97</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.3.1.4\">72.43</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.3.1.5\">48.38</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T3.1.3.1.6\">65.88</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.3.1.7\">72.82</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.3.1.8\">62.11</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.3.1.9\">70.39</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.4.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T3.1.4.2.1\">MoECE-GS-Base</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.4.2.2\">282M</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.4.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.4.2.3.1\">55.28</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.4.2.4\">73.00</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.4.2.5\">48.53</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.4.2.6\">66.31</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.4.2.7\">74.59</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.4.2.8\">62.11</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.4.2.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.4.2.9.1\">71.71</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.5.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T3.1.5.3.1\">MoECE-ST-Base</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.5.3.2\">248M</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.5.3.3\">54.84</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.5.3.4\">72.75</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.5.3.5\">49.31</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.5.3.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.5.3.6.1\">66.43</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.5.3.7\">73.99</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.5.3.8\">62.00</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.5.3.9\">71.24</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.6.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T3.1.6.4.1\">T5-v1.1-Large</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T3.1.6.4.2\">783M</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T3.1.6.4.3\">55.85</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.6.4.4\">73.18</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.6.4.5\">49.46</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T3.1.6.4.6\">66.78</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.6.4.7\">75.65</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.6.4.8\">64.59</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T3.1.6.4.9\">73.15</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.7.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T3.1.7.5.1\">MoECE-GS-Large</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.7.5.2\">917M</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.7.5.3\">56.42</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.7.5.4\">74.29</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.7.5.5\">50.21</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T3.1.7.5.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.7.5.6.1\">67.79</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.7.5.7\">76.91</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.7.5.8\">64.54</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T3.1.7.5.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.7.5.9.1\">74.07</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.8.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S4.T3.1.8.6.1\">MoECE-ST-Large</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r\" id=\"S4.T3.1.8.6.2\">784M</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r\" id=\"S4.T3.1.8.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.8.6.3.1\">56.68</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T3.1.8.6.4\">73.60</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T3.1.8.6.5\">51.25</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r\" id=\"S4.T3.1.8.6.6\">67.69</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T3.1.8.6.7\">75.95</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T3.1.8.6.8\">65.78</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T3.1.8.6.9\">73.67</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>\nMoECE performs better than the comparable dense model on the BEA-2019 development set, CoNLL-2014 test set, and BEA-2019 test set. EPC is the effective parameter count.\n</figcaption>\n</figure>",
+            "capture": "Table 3: \nMoECE performs better than the comparable dense model on the BEA-2019 development set, CoNLL-2014 test set, and BEA-2019 test set. EPC is the effective parameter count.\n"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T4.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T4.3.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T4.3.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.1.1.1.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T4.3.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.1.1.2.1\">CWEB-G</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T4.3.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.1.1.3.1\">CWEB-S</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T4.3.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T4.3.2.1.1\">T5-v1.1-Base</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T4.3.2.1.2\">36.78</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T4.3.2.1.3\">26.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.3.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T4.3.3.2.1\">MoECE-GS-Base</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T4.3.3.2.2\">39.22</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T4.3.3.2.3\">27.77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.3.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T4.3.4.3.1\">MoECE-ST-Base</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T4.3.4.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.4.3.2.1\">39.37</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T4.3.4.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.4.3.3.1\">27.90</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.3.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T4.3.5.4.1\">T5-v1.1-Large</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T4.3.5.4.2\">42.08</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T4.3.5.4.3\">26.14</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.3.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T4.3.6.5.1\">MoECE-GS-Large</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T4.3.6.5.2\">42.82</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T4.3.6.5.3\">27.14</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.3.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"S4.T4.3.7.6.1\">MoECE-ST-Large</th>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T4.3.7.6.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.7.6.2.1\">43.06</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T4.3.7.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.3.7.6.3.1\">27.48</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>\nMoECE achieves higher  scores than the dense model on the CWEB-G and CWEB-S test sets with a relatively small overhead for the computation in the router.\n</figcaption>\n</figure>",
+            "capture": "Table 4: \nMoECE achieves higher  scores than the dense model on the CWEB-G and CWEB-S test sets with a relatively small overhead for the computation in the router.\n"
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T5\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S6.T5.3\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T5.3.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T5.3.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.1.1\">Router</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T5.3.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.2.1\">LB</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T5.3.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.3.1\">ET</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.4.1\">CoNLL-2014</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.5.1\">BEA-2019</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.1.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.6.1\">CWEB-G</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T5.3.1.1.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.7.1\">CWEB-S</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.1.1.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.1.1.8.1\">Avg</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T5.3.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T5.3.2.2.1\">GShard</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T5.3.2.2.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T5.3.2.2.3\">✓</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.2.2.4\">66.31</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.2.2.5\">71.71</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.2.2.6.1\">39.22</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T5.3.2.2.7\">27.77</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.2.2.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.2.2.8.1\">51.25</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T5.3.3.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T5.3.3.3.1\">GShard</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T5.3.3.3.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T5.3.3.3.3\">✗</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.3.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.3.3.4.1\">66.34</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.3.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.3.3.5.1\">71.80</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.3.3.6\">38.84</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T5.3.3.3.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.3.3.7.1\">27.88</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.3.3.8\">51.22</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T5.3.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T5.3.4.4.1\">SwitchTransformer</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T5.3.4.4.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T5.3.4.4.3\">✓</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.4.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.4.4.4.1\">66.43</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.4.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.4.4.5.1\">71.24</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.4.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.4.4.6.1\">39.37</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T5.3.4.4.7\">27.90</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T5.3.4.4.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.4.4.8.1\">51.24</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T5.3.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T5.3.5.5.1\">SwitchTransformer</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T5.3.5.5.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T5.3.5.5.3\">✗</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.5.5.4\">66.31</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.5.5.5\">69.72</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.5.5.6\">37.97</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T5.3.5.5.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.5.5.7.1\">27.97</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T5.3.5.5.8\">50.49</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T5.3.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_t\" id=\"S6.T5.3.6.6.1\">GShard</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S6.T5.3.6.6.2\">✗</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S6.T5.3.6.6.3\">✓</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_t\" id=\"S6.T5.3.6.6.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.6.6.4.1\">66.23</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_t\" id=\"S6.T5.3.6.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.6.6.5.1\">71.54</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_t\" id=\"S6.T5.3.6.6.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.6.6.6.1\">39.39</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r ltx_border_t\" id=\"S6.T5.3.6.6.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.6.6.7.1\">28.55</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_t\" id=\"S6.T5.3.6.6.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T5.3.6.6.8.1\">51.43</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>\nThe effect of the load balancing loss (LB) and error type loss (ET) when training MoECE-Base. The evaluation is based on the  scores on the CoNLL-2014 test set, BEA-2019 test set, CWEB-G test set, CWEB-S test set, and the average of these four test sets.\n</figcaption>\n</figure>",
+            "capture": "Table 5: \nThe effect of the load balancing loss (LB) and error type loss (ET) when training MoECE-Base. The evaluation is based on the  scores on the CoNLL-2014 test set, BEA-2019 test set, CWEB-G test set, CWEB-S test set, and the average of these four test sets.\n"
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T6\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S6.T6.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T6.1.1.1\">\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S6.T6.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S6.T6.1.1.1.2\"></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T6.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.1.1.3.1\">Exp</span></td>\n<td class=\"ltx_td ltx_border_r ltx_border_t\" id=\"S6.T6.1.1.1.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T6.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.1.1.5.1\">BEA-2019</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S6.T6.1.1.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.1.1.6.1\">CoNLL-2014 Test</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" colspan=\"3\" id=\"S6.T6.1.1.1.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.1.1.7.1\">BEA-2019 Test</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T6.1.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S6.T6.1.2.2.1\">#</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S6.T6.1.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.2.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T6.1.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.3.1\">Dim</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T6.1.2.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.4.1\">EPC</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T6.1.2.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.5.1\">Dev (F<sub class=\"ltx_sub\" id=\"S6.T6.1.2.2.5.1.1\">0.5</sub>)</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.2.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.6.1\">P</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.2.2.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.7.1\">R</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T6.1.2.2.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.8.1\">F<sub class=\"ltx_sub\" id=\"S6.T6.1.2.2.8.1.1\">0.5</sub></span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.2.2.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.9.1\">P</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.2.2.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.10.1\">R</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.2.2.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.2.2.11.1\">F<sub class=\"ltx_sub\" id=\"S6.T6.1.2.2.11.1.1\">0.5</sub></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T6.1.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S6.T6.1.3.3.1\">1</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S6.T6.1.3.3.2\">T5-v1.1-Base</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T6.1.3.3.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T6.1.3.3.4\">248M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T6.1.3.3.5\">53.97</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.3.3.6\">72.43</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.3.3.7\">48.38</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T6.1.3.3.8\">65.88</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.3.3.9\">72.82</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.3.3.10\">62.11</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.3.3.11\">70.39</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T6.1.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S6.T6.1.4.4.1\">2</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S6.T6.1.4.4.2\">MoECE-ST</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T6.1.4.4.3\">2048</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T6.1.4.4.4\">248M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T6.1.4.4.5\">54.84</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.4.4.6\">72.75</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.4.4.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.4.4.7.1\">49.31</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S6.T6.1.4.4.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.4.4.8.1\">66.43</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.4.4.9\">73.99</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.4.4.10\">62.00</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S6.T6.1.4.4.11\">71.24</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T6.1.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S6.T6.1.5.5.1\">3</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S6.T6.1.5.5.2\">MoECE-ST</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T6.1.5.5.3\">128</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T6.1.5.5.4\">250M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T6.1.5.5.5\">54.86</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.5.5.6\">72.96</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.5.5.7\">48.51</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T6.1.5.5.8\">66.28</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.5.5.9\">74.56</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.5.5.10\">61.37</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.5.5.11\">71.49</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T6.1.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S6.T6.1.6.6.1\">4</td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S6.T6.1.6.6.2\">MoECE-GS</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T6.1.6.6.3\">128</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T6.1.6.6.4\">252M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T6.1.6.6.5\">54.86</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.6.6.6\">72.18</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.6.6.7\">49.22</td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S6.T6.1.6.6.8\">66.02</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.6.6.9\">73.74</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.6.6.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.6.6.10.1\">62.42</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S6.T6.1.6.6.11\">71.16</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T6.1.7.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S6.T6.1.7.7.1\">5</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S6.T6.1.7.7.2\">MoECE-GS</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r\" id=\"S6.T6.1.7.7.3\">2048</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S6.T6.1.7.7.4\">282M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S6.T6.1.7.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.7.7.5.1\">55.28</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S6.T6.1.7.7.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.7.7.6.1\">73.00</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S6.T6.1.7.7.7\">48.53</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r\" id=\"S6.T6.1.7.7.8\">66.31</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S6.T6.1.7.7.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.7.7.9.1\">74.59</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S6.T6.1.7.7.10\">62.11</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S6.T6.1.7.7.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T6.1.7.7.11.1\">71.71</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>\nScores of MoECE-GS(-Base) and MoECE-ST(-Base) with original and low-rank expert dimensions (Exp Dim) on the BEA-2019 development set (Dev), CoNLL-2014 test set, and BEA-2019 test set. The rows are sorted from the models with the lowest effective parameter count (EPC) to the highest. The low-rank MoECE-ST-Base has a higher EPC than the original because the original merges the shared feed-forward layer with the feed-forward layers in each expert after training.\n</figcaption>\n</figure>",
+            "capture": "Table 6: \nScores of MoECE-GS(-Base) and MoECE-ST(-Base) with original and low-rank expert dimensions (Exp Dim) on the BEA-2019 development set (Dev), CoNLL-2014 test set, and BEA-2019 test set. The rows are sorted from the models with the lowest effective parameter count (EPC) to the highest. The low-rank MoECE-ST-Base has a higher EPC than the original because the original merges the shared feed-forward layer with the feed-forward layers in each expert after training.\n"
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T7\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A2.T7.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A2.T7.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_t\" id=\"A2.T7.1.1.2\">Model</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"A2.T7.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.1.1.1.1\" style=\"width:26.0pt;\"></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"A2.T7.1.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.1.3.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.1.3.1.1\" style=\"width:43.4pt;\">EPC</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"A2.T7.1.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.1.4.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.1.4.1.1\" style=\"width:43.4pt;\">TPC</span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A2.T7.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T7.1.2.1.1\">MoECE-GS-Base</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A2.T7.1.2.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.2.1.2.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.2.1.2.1.1\" style=\"width:26.0pt;\">7</span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A2.T7.1.2.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.2.1.3.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.2.1.3.1.1\" style=\"width:43.4pt;\">282M</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A2.T7.1.2.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.2.1.4.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.2.1.4.1.1\" style=\"width:43.4pt;\">490M</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T7.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T7.1.3.2.1\">MoECE-ST-Base</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"A2.T7.1.3.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.3.2.2.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.3.2.2.1.1\" style=\"width:26.0pt;\">7</span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T7.1.3.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.3.2.3.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.3.2.3.1.1\" style=\"width:43.4pt;\">248M</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T7.1.3.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.3.2.4.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.3.2.4.1.1\" style=\"width:43.4pt;\">490M</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T7.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T7.1.4.3.1\">MoECE-GS-Large</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"A2.T7.1.4.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.4.3.2.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.4.3.2.1.1\" style=\"width:26.0pt;\">7</span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T7.1.4.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.4.3.3.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.4.3.3.1.1\" style=\"width:43.4pt;\">917M</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T7.1.4.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.4.3.4.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.4.3.4.1.1\" style=\"width:43.4pt;\">1.7B</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T7.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b\" id=\"A2.T7.1.5.4.1\">MoECE-ST-Large</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"A2.T7.1.5.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.5.4.2.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.5.4.2.1.1\" style=\"width:26.0pt;\">7</span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"A2.T7.1.5.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.5.4.3.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.5.4.3.1.1\" style=\"width:43.4pt;\">784M</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"A2.T7.1.5.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T7.1.5.4.4.1\">\n<span class=\"ltx_p\" id=\"A2.T7.1.5.4.4.1.1\" style=\"width:43.4pt;\">1.7B</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 7: </span>\nEffective parameter counts (EPC) and total parameter counts (TPC) of our models.\n</figcaption>\n</figure>",
+            "capture": "Table 7: \nEffective parameter counts (EPC) and total parameter counts (TPC) of our models.\n"
+        },
+        "8": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T8\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A3.T8.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A3.T8.2.3.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"A3.T8.2.3.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.3.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.3.1.1.1.1\" style=\"width:260.2pt;\">Name</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"A3.T8.2.3.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.3.1.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.3.1.2.1.1\" style=\"width:86.7pt;\">value</span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A3.T8.2.4.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A3.T8.2.4.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.4.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.4.1.1.1.1\" style=\"width:260.2pt;\"># tokens in one gradient update</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A3.T8.2.4.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.4.1.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.4.1.2.1.1\" style=\"width:86.7pt;\">524,288</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.2.5.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T8.2.5.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.5.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.5.2.1.1.1\" style=\"width:260.2pt;\">Learning rate</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T8.2.5.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.5.2.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.5.2.2.1.1\" style=\"width:86.7pt;\">0.0002</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.2.6.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T8.2.6.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.6.3.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.6.3.1.1.1\" style=\"width:260.2pt;\">Optimizer</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T8.2.6.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.6.3.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.6.3.2.1.1\" style=\"width:86.7pt;\">Adafactor</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.2.7.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T8.2.7.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.7.4.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.7.4.1.1.1\" style=\"width:260.2pt;\">Max sequence length</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T8.2.7.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.7.4.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.7.4.2.1.1\" style=\"width:86.7pt;\">128</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.2.8.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A3.T8.2.8.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.8.5.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.8.5.1.1.1\" style=\"width:260.2pt;\">Expert dropout</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A3.T8.2.8.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.8.5.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.8.5.2.1.1\" style=\"width:86.7pt;\">0.25</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.2.9.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T8.2.9.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.9.6.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.9.6.1.1.1\" style=\"width:260.2pt;\">Router hidden dimension</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T8.2.9.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.9.6.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.9.6.2.1.1\" style=\"width:86.7pt;\">384</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T8.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.1.1.1.1.1\" style=\"width:260.2pt;\"></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T8.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.1.1.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.1.1.2.1.1\" style=\"width:86.7pt;\">0.1</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.2.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_r\" id=\"A3.T8.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.2.1.1.1\" style=\"width:260.2pt;\"></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"A3.T8.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T8.2.2.2.1\">\n<span class=\"ltx_p\" id=\"A3.T8.2.2.2.1.1\" style=\"width:86.7pt;\">1.0</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 8: </span>\n# tokens in one gradient update is the maximum number of tokens in one batch  gradient accumulation  # GPU.\n</figcaption>\n</figure>",
+            "capture": "Table 8: \n# tokens in one gradient update is the maximum number of tokens in one batch  gradient accumulation  # GPU.\n"
+        },
+        "9": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T9\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A3.T9.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A3.T9.2.3.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"A3.T9.2.3.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.3.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.3.1.1.1.1\" style=\"width:260.2pt;\">Name</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"A3.T9.2.3.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.3.1.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.3.1.2.1.1\" style=\"width:130.1pt;\">value</span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A3.T9.2.4.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A3.T9.2.4.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.4.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.4.1.1.1.1\" style=\"width:260.2pt;\"># tokens in one gradient update</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A3.T9.2.4.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.4.1.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.4.1.2.1.1\" style=\"width:130.1pt;\">{524,288, 1,048,576}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T9.2.5.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T9.2.5.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.5.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.5.2.1.1.1\" style=\"width:260.2pt;\">Learning rate</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T9.2.5.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.5.2.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.5.2.2.1.1\" style=\"width:130.1pt;\">{0.0002, 0.0004}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T9.2.6.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T9.2.6.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.6.3.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.6.3.1.1.1\" style=\"width:260.2pt;\">Optimizer</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T9.2.6.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.6.3.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.6.3.2.1.1\" style=\"width:130.1pt;\">Adafactor</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T9.2.7.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T9.2.7.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.7.4.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.7.4.1.1.1\" style=\"width:260.2pt;\">Max sequence length</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T9.2.7.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.7.4.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.7.4.2.1.1\" style=\"width:130.1pt;\">128</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T9.2.8.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A3.T9.2.8.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.8.5.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.8.5.1.1.1\" style=\"width:260.2pt;\">Expert dropout</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A3.T9.2.8.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.8.5.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.8.5.2.1.1\" style=\"width:130.1pt;\">{0.25, 0.3}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T9.2.9.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T9.2.9.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.9.6.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.9.6.1.1.1\" style=\"width:260.2pt;\">Router hidden dimension</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T9.2.9.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.9.6.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.9.6.2.1.1\" style=\"width:130.1pt;\">384</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T9.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A3.T9.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.1.1.1.1.1\" style=\"width:260.2pt;\"></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T9.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.1.1.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.1.1.2.1.1\" style=\"width:130.1pt;\">{0.1, 0.5}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T9.2.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_r\" id=\"A3.T9.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.2.1.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.2.1.1.1\" style=\"width:260.2pt;\"></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"A3.T9.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T9.2.2.2.1\">\n<span class=\"ltx_p\" id=\"A3.T9.2.2.2.1.1\" style=\"width:130.1pt;\">{0.1, 0.5, 1.0}</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 9: </span>\nThe hyper-parameter search bounds.\n</figcaption>\n</figure>",
+            "capture": "Table 9: \nThe hyper-parameter search bounds.\n"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.23507v1_figure_1.png",
+            "caption": "Figure 1: F0.5subscript𝐹0.5F_{0.5}italic_F start_POSTSUBSCRIPT 0.5 end_POSTSUBSCRIPT scores of a T5-v1.1-Base model on the six most frequent error types and all error types (ALL) in the BEA-2019 development set at different numbers of training steps.",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/t5-base.png"
+        },
+        "2": {
+            "figure_path": "2410.23507v1_figure_2.png",
+            "caption": "Figure 2: Illustration of a transformer block with an MoE layer with M=4𝑀4M=4italic_M = 4 and K=2𝐾2K=2italic_K = 2. To simplify the notation, 𝒙𝒙{\\bm{x}}bold_italic_x represents the input of the MoE layer and the feed-forward layer instead of the transformer block.",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/architecture.png"
+        },
+        "3(a)": {
+            "figure_path": "2410.23507v1_figure_3(a).png",
+            "caption": "(a) CoNLL-2014 test set\nFigure 3: F0.5subscript𝐹0.5F_{0.5}italic_F start_POSTSUBSCRIPT 0.5 end_POSTSUBSCRIPT scores of comparable models that produce the error type of corrections according to the effective parameter count (in millions). Legends: [1] Lai et al. (2022) [2] Tarnavskyi et al. (2022), [3] Rothe et al. (2021), [4] Omelianchuk et al. (2020), [5] Stahlberg and Kumar (2020). We do not compare against Sun and Wang (2022) and Bout et al. (2023) which only produce the correction tokens.",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/param_vs_conll.png"
+        },
+        "3(b)": {
+            "figure_path": "2410.23507v1_figure_3(b).png",
+            "caption": "(b) BEA-2019 test set\nFigure 3: F0.5subscript𝐹0.5F_{0.5}italic_F start_POSTSUBSCRIPT 0.5 end_POSTSUBSCRIPT scores of comparable models that produce the error type of corrections according to the effective parameter count (in millions). Legends: [1] Lai et al. (2022) [2] Tarnavskyi et al. (2022), [3] Rothe et al. (2021), [4] Omelianchuk et al. (2020), [5] Stahlberg and Kumar (2020). We do not compare against Sun and Wang (2022) and Bout et al. (2023) which only produce the correction tokens.",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/param_vs_bea.png"
+        },
+        "4": {
+            "figure_path": "2410.23507v1_figure_4.png",
+            "caption": "Figure 4: Average routing score of MoECE-GS-Base for each token based on the error type.",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/gate-distribution_cropped.png"
+        },
+        "5": {
+            "figure_path": "2410.23507v1_figure_5.png",
+            "caption": "Figure 5: Experts’ correction accuracy for each token based on the error type.",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/expert_acc_cropped.png"
+        },
+        "6": {
+            "figure_path": "2410.23507v1_figure_6.png",
+            "caption": "Figure 6: F0.5subscript𝐹0.5F_{0.5}italic_F start_POSTSUBSCRIPT 0.5 end_POSTSUBSCRIPT scores on the BEA-2019 development set of three architecture types: MoECE (Layer Sharing), MoECE without parameter updates to the shared layer (Frozen Sharing), and standard MoE architecture where the feed-forward layer is entirely replaced by the MoE layer (No Sharing).",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/new_shared_errant_score_cropped.png"
+        },
+        "7": {
+            "figure_path": "2410.23507v1_figure_7.png",
+            "caption": "Figure 7: F0.5subscript𝐹0.5F_{0.5}italic_F start_POSTSUBSCRIPT 0.5 end_POSTSUBSCRIPT scores of a T5-v1.1-Large model on different error types in the BEA-2019 development set at different numbers of training steps.",
+            "url": "http://arxiv.org/html/2410.23507v1/extracted/5967141/images/t5-large.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Efficient grammatical error correction via multi-task training and optimized training schedule.",
+                "author": "Andrey Bout, Alexander Podolskiy, Sergey Nikolenko, and Irina Piontkovskaya. 2023.",
+                "venue": "In Proceedings of EMNLP, pages 5800–5816.",
+                "url": "https://doi.org/10.18653/v1/2023.emnlp-main.355"
+            }
+        },
+        {
+            "2": {
+                "title": "The BEA-2019 shared task on grammatical error correction.",
+                "author": "Christopher Bryant, Mariano Felice, Øistein E. Andersen, and Ted Briscoe. 2019.",
+                "venue": "In Proceedings of BEA, pages 52–75.",
+                "url": "https://doi.org/10.18653/v1/W19-4406"
+            }
+        },
+        {
+            "3": {
+                "title": "Automatic annotation and evaluation of error types for grammatical error correction.",
+                "author": "Christopher Bryant, Mariano Felice, and Ted Briscoe. 2017.",
+                "venue": "In Proceedings of ACL, pages 793–805.",
+                "url": "https://doi.org/10.18653/v1/P17-1074"
+            }
+        },
+        {
+            "4": {
+                "title": "Grammatical error correction: A survey of the state of the art.",
+                "author": "Christopher Bryant, Zheng Yuan, Muhammad Reza Qorib, Hannan Cao, Hwee Tou Ng, and Ted Briscoe. 2023.",
+                "venue": "Computational Linguistics, 49(3):643–701.",
+                "url": "https://doi.org/10.1162/coli_a_00478"
+            }
+        },
+        {
+            "5": {
+                "title": "A multilayer convolutional encoder-decoder neural network for grammatical error correction.",
+                "author": "Shamil Chollampatt and Hwee Tou Ng. 2018.",
+                "venue": "In Proceedings of AAAI, pages 5755–5762.",
+                "url": "https://dl.acm.org/doi/10.5555/3504035.3504741"
+            }
+        },
+        {
+            "6": {
+                "title": "Neural network translation models for grammatical error correction.",
+                "author": "Shamil Chollampatt, Kaveh Taghipour, and Hwee Tou Ng. 2016.",
+                "venue": "In Proceedings of IJCAI, pages 2768–2774.",
+                "url": "https://www.ijcai.org/Proceedings/16/Papers/393.pdf"
+            }
+        },
+        {
+            "7": {
+                "title": "Better evaluation for grammatical error correction.",
+                "author": "Daniel Dahlmeier and Hwee Tou Ng. 2012.",
+                "venue": "In Proceedings of NAACL, pages 568–572.",
+                "url": "https://aclanthology.org/N12-1067"
+            }
+        },
+        {
+            "8": {
+                "title": "DeepSeekMoE: Towards ultimate expert specialization in mixture-of-experts language models.",
+                "author": "Damai Dai, Chengqi Deng, Chenggang Zhao, R. X. Xu, Huazuo Gao, Deli Chen, Jiashi Li, Wangding Zeng, Xingkai Yu, Y. Wu, Zhenda Xie, Y. K. Li, Panpan Huang, Fuli Luo, Chong Ruan, Zhifang Sui, and Wenfeng Liang. 2024.",
+                "venue": "ArXiv, abs/2401.06066.",
+                "url": "https://arxiv.org/abs/2401.06066"
+            }
+        },
+        {
+            "9": {
+                "title": "Glam: Efficient scaling of language models with mixture-of-experts.",
+                "author": "Nan Du, Yanping Huang, Andrew M. Dai, Simon Tong, Dmitry Lepikhin, Yuanzhong Xu, Maxim Krikun, Yanqi Zhou, Adams Wei Yu, Orhan Firat, Barret Zoph, Liam Fedus, Maarten Bosma, Zongwei Zhou, Tao Wang, Yu Emma Wang, Kellie Webster, Marie Pellat, Kevin Robinson, Kathleen S. Meier-Hellstern, Toju Duke, Lucas Dixon, Kun Zhang, Quoc V. Le, Yonghui Wu, Z. Chen, and Claire Cui. 2021.",
+                "venue": "In Proceedings of ICML, pages 5547–5569.",
+                "url": "https://api.semanticscholar.org/CorpusID:245124124"
+            }
+        },
+        {
+            "10": {
+                "title": "A review of sparse expert models in deep learning.",
+                "author": "William Fedus, Jeff Dean, and Barret Zoph. 2022a.",
+                "venue": "ArXiv, abs/2209.01667.",
+                "url": "https://arxiv.org/abs/2209.01667"
+            }
+        },
+        {
+            "11": {
+                "title": "Switch Transformers: scaling to trillion parameter models with simple and efficient sparsity.",
+                "author": "William Fedus, Barret Zoph, and Noam Shazeer. 2022b.",
+                "venue": "JMLR, 23(1):1–39.",
+                "url": "https://jmlr.org/papers/v23/21-0998.html"
+            }
+        },
+        {
+            "12": {
+                "title": "Enhancing grammatical error correction systems with explanations.",
+                "author": "Yuejiao Fei, Leyang Cui, Sen Yang, Wai Lam, Zhenzhong Lan, and Shuming Shi. 2023.",
+                "venue": "In Proceedings of ACL, pages 7489–7501.",
+                "url": "https://doi.org/10.18653/v1/2023.acl-long.413"
+            }
+        },
+        {
+            "13": {
+                "title": "Grammatical error correction in low error density domains: A new benchmark and analyses.",
+                "author": "Simon Flachs, Ophélie Lacroix, Helen Yannakoudakis, Marek Rei, and Anders Søgaard. 2020.",
+                "venue": "In Proceedings of EMNLP, pages 8467–8478.",
+                "url": "https://doi.org/10.18653/v1/2020.emnlp-main.680"
+            }
+        },
+        {
+            "14": {
+                "title": "Parameter-efficient mixture-of-experts architecture for pre-trained language models.",
+                "author": "Ze-Feng Gao, Peiyu Liu, Wayne Xin Zhao, Zhong-Yi Lu, and Ji-Rong Wen. 2022.",
+                "venue": "In Proceedings of COLING, pages 3263–3273.",
+                "url": "https://aclanthology.org/2022.coling-1.288"
+            }
+        },
+        {
+            "15": {
+                "title": "Diversity-driven combination for grammatical error correction.",
+                "author": "Wenjuan Han and Hwee Tou Ng. 2021.",
+                "venue": "In Proceedings of ICTAI, pages 972–979.",
+                "url": "https://arxiv.org/abs/2110.15149"
+            }
+        },
+        {
+            "16": {
+                "title": "FastMoE: A fast mixture-of-expert training system.",
+                "author": "Jiaao He, Jiezhong Qiu, Aohan Zeng, Zhilin Yang, Jidong Zhai, and Jie Tang. 2021.",
+                "venue": "ArXiv, abs/2103.13262.",
+                "url": "https://arxiv.org/"
+            }
+        },
+        {
+            "17": {
+                "title": "LoRA: Low-rank adaptation of large language models.",
+                "author": "Edward J Hu, yelong shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. 2022.",
+                "venue": "In Proceedings of ICLR.",
+                "url": "https://openreview.net/forum?id=nZeVKeeFYf9"
+            }
+        },
+        {
+            "18": {
+                "title": "Adaptive mixtures of local experts.",
+                "author": "Robert A. Jacobs, Michael I. Jordan, Steven J. Nowlan, and Geoffrey E. Hinton. 1991.",
+                "venue": "Neural Computation, 3:79–87.",
+                "url": "https://ieeexplore.ieee.org/document/6797059"
+            }
+        },
+        {
+            "19": {
+                "title": "Interpretability for language learners using example-based grammatical error correction.",
+                "author": "Masahiro Kaneko, Sho Takase, Ayana Niwa, and Naoaki Okazaki. 2022.",
+                "venue": "In Proceedings of ACL, pages 7176–7187.",
+                "url": "https://doi.org/10.18653/v1/2022.acl-long.496"
+            }
+        },
+        {
+            "20": {
+                "title": "Learning to combine grammatical error corrections.",
+                "author": "Yoav Kantor, Yoav Katz, Leshem Choshen, Edo Cohen-Karlik, Naftali Liberman, Assaf Toledo, Amir Menczel, and Noam Slonim. 2019.",
+                "venue": "In Proceedings of BEA, pages 139–148.",
+                "url": "https://doi.org/10.18653/v1/W19-4414"
+            }
+        },
+        {
+            "21": {
+                "title": "Beyond distillation: Task-level mixture-of-experts for efficient inference.",
+                "author": "Sneha Kudugunta, Yanping Huang, Ankur Bapna, Maxim Krikun, Dmitry Lepikhin, Minh-Thang Luong, and Orhan Firat. 2021.",
+                "venue": "In Findings of EMNLP, pages 3577–3599.",
+                "url": "https://doi.org/10.18653/v1/2021.findings-emnlp.304"
+            }
+        },
+        {
+            "22": {
+                "title": "Type-driven multi-turn corrections for grammatical error correction.",
+                "author": "Shaopeng Lai, Qingyu Zhou, Jiali Zeng, Zhongli Li, Chao Li, Yunbo Cao, and Jinsong Su. 2022.",
+                "venue": "In Findings of ACL 2022, pages 3225–3236.",
+                "url": "https://doi.org/10.18653/v1/2022.findings-acl.254"
+            }
+        },
+        {
+            "23": {
+                "title": "GShard: Scaling giant models with conditional computation and automatic sharding.",
+                "author": "Dmitry Lepikhin, HyoukJoong Lee, Yuanzhong Xu, Dehao Chen, Orhan Firat, Yanping Huang, Maxim Krikun, Noam Shazeer, and Zhifeng Chen. 2021.",
+                "venue": "In Proceedings of ICLR.",
+                "url": "https://openreview.net/forum?id=qrwe7XHTmYb"
+            }
+        },
+        {
+            "24": {
+                "title": "Base layers: Simplifying training of large, sparse models.",
+                "author": "Mike Lewis, Shruti Bhosale, Tim Dettmers, Naman Goyal, and Luke Zettlemoyer. 2021.",
+                "venue": "In Proceedings of ICML, pages 6265–6274.",
+                "url": "https://api.semanticscholar.org/CorpusID:232428341"
+            }
+        },
+        {
+            "25": {
+                "title": "Video recommendation with multi-gate mixture of experts soft actor critic.",
+                "author": "Dingcheng Li, Xu Li, Jun Wang, and Ping Li. 2020.",
+                "venue": "In Proceedings of SIGIR, pages 1553–1556.",
+                "url": "https://doi.org/10.1145/3397271.3401238"
+            }
+        },
+        {
+            "26": {
+                "title": "TemplateGEC: Improving grammatical error correction with detection template.",
+                "author": "Yinghao Li, Xuebo Liu, Shuo Wang, Peiyuan Gong, Derek F. Wong, Yang Gao, Heyan Huang, and Min Zhang. 2023.",
+                "venue": "In Proceedings of ACL, pages 6878–6892.",
+                "url": "https://doi.org/10.18653/v1/2023.acl-long.380"
+            }
+        },
+        {
+            "27": {
+                "title": "System combination for grammatical error correction based on integer programming.",
+                "author": "Ruixi Lin and Hwee Tou Ng. 2021.",
+                "venue": "In Proceedings of RANLP, pages 829–834.",
+                "url": "https://aclanthology.org/2021.ranlp-1.94"
+            }
+        },
+        {
+            "28": {
+                "title": "GECToR – grammatical error correction: Tag, not rewrite.",
+                "author": "Kostiantyn Omelianchuk, Vitaliy Atrasevych, Artem Chernodub, and Oleksandr Skurzhanskyi. 2020.",
+                "venue": "In Proceedings of BEA, pages 163–170.",
+                "url": "https://doi.org/10.18653/v1/2020.bea-1.16"
+            }
+        },
+        {
+            "29": {
+                "title": "fairseq: A fast, extensible toolkit for sequence modeling.",
+                "author": "Myle Ott, Sergey Edunov, Alexei Baevski, Angela Fan, Sam Gross, Nathan Ng, David Grangier, and Michael Auli. 2019.",
+                "venue": "In Proceedings of NAACL-HLT 2019: Demonstrations, pages 48–53.",
+                "url": "https://doi.org/10.18653/v1/N19-4009"
+            }
+        },
+        {
+            "30": {
+                "title": "ALLECS: A lightweight language error correction system.",
+                "author": "Muhammad Reza Qorib, Geonsik Moon, and Hwee Tou Ng. 2023.",
+                "venue": "In Proceedings of EACL, pages 298–306.",
+                "url": "https://doi.org/10.18653/v1/2023.eacl-demo.32"
+            }
+        },
+        {
+            "31": {
+                "title": "Frustratingly easy system combination for grammatical error correction.",
+                "author": "Muhammad Reza Qorib, Seung-Hoon Na, and Hwee Tou Ng. 2022.",
+                "venue": "In Proceedings of NAACL, pages 1964–1974.",
+                "url": "https://doi.org/10.18653/v1/2022.naacl-main.143"
+            }
+        },
+        {
+            "32": {
+                "title": "System combination via quality estimation for grammatical error correction.",
+                "author": "Muhammad Reza Qorib and Hwee Tou Ng. 2023.",
+                "venue": "In Proceedings of EMNLP, pages 12746–12759.",
+                "url": "https://doi.org/10.18653/v1/2023.emnlp-main.785"
+            }
+        },
+        {
+            "33": {
+                "title": "Exploring the limits of transfer learning with a unified text-to-text transformer.",
+                "author": "Colin Raffel, Noam Shazeer, Adam Roberts, Katherine Lee, Sharan Narang, Michael Matena, Yanqi Zhou, Wei Li, and Peter J. Liu. 2020.",
+                "venue": "JMLR, 21(140):1–67.",
+                "url": "http://jmlr.org/papers/v21/20-074.html"
+            }
+        },
+        {
+            "34": {
+                "title": "A simple recipe for multilingual grammatical error correction.",
+                "author": "Sascha Rothe, Jonathan Mallinson, Eric Malmi, Sebastian Krause, and Aliaksei Severyn. 2021.",
+                "venue": "In Proceedings of ACL, pages 702–707.",
+                "url": "https://doi.org/10.18653/v1/2021.acl-short.89"
+            }
+        },
+        {
+            "35": {
+                "title": "Outrageously large neural networks: The sparsely-gated mixture-of-experts layer.",
+                "author": "Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. 2017.",
+                "venue": "In Proceedings of ICLR.",
+                "url": "https://openreview.net/forum?id=B1ckMDqlg"
+            }
+        },
+        {
+            "36": {
+                "title": "Improved grammatical error correction by ranking elementary edits.",
+                "author": "Alexey Sorokin. 2022.",
+                "venue": "In Proceedings of EMNLP, pages 11416–11429.",
+                "url": "https://doi.org/10.18653/v1/2022.emnlp-main.785"
+            }
+        },
+        {
+            "37": {
+                "title": "Seq2Edits: Sequence transduction using span-level edit operations.",
+                "author": "Felix Stahlberg and Shankar Kumar. 2020.",
+                "venue": "In Proceedings of EMNLP, pages 5147–5159.",
+                "url": "https://doi.org/10.18653/v1/2020.emnlp-main.418"
+            }
+        },
+        {
+            "38": {
+                "title": "Adjusting the precision-recall trade-off with align-and-predict decoding for grammatical error correction.",
+                "author": "Xin Sun and Houfeng Wang. 2022.",
+                "venue": "In Proceedings of ACL, pages 686–693.",
+                "url": "https://doi.org/10.18653/v1/2022.acl-short.77"
+            }
+        },
+        {
+            "39": {
+                "title": "System combination for grammatical error correction.",
+                "author": "Raymond Hendy Susanto, Peter Phandi, and Hwee Tou Ng. 2014.",
+                "venue": "In Proceedings of EMNLP, pages 951–962.",
+                "url": "https://doi.org/10.3115/v1/D14-1102"
+            }
+        },
+        {
+            "40": {
+                "title": "Ensembling and knowledge distilling of large sequence taggers for grammatical error correction.",
+                "author": "Maksym Tarnavskyi, Artem Chernodub, and Kostiantyn Omelianchuk. 2022.",
+                "venue": "In Proceedings of ACL, pages 3842–3852.",
+                "url": "https://doi.org/10.18653/v1/2022.acl-long.266"
+            }
+        },
+        {
+            "41": {
+                "title": "Neural and FST-based approaches to grammatical error correction.",
+                "author": "Zheng Yuan, Felix Stahlberg, Marek Rei, Bill Byrne, and Helen Yannakoudakis. 2019.",
+                "venue": "In Proceedings of BEA, pages 228–239.",
+                "url": "https://doi.org/10.18653/v1/W19-4424"
+            }
+        },
+        {
+            "42": {
+                "title": "Mixture-of-experts with expert choice routing.",
+                "author": "Yanqi Zhou, Tao Lei, Hanxiao Liu, Nan Du, Yanping Huang, Vincent Zhao, Andrew M Dai, zhifeng Chen, Quoc V Le, and James Laudon. 2022.",
+                "venue": "In Proceedings of NeurIPS, pages 7103–7114.",
+                "url": "https://proceedings.neurips.cc/paper_files/paper/2022/file/2f00ecd787b432c1d36f3de9800728eb-Paper-Conference.pdf"
+            }
+        },
+        {
+            "43": {
+                "title": "ST-MoE: Designing stable and transferable sparse expert models.",
+                "author": "Barret Zoph, Irwan Bello, Sameer Kumar, Nan Du, Yanping Huang, Jeff Dean, Noam Shazeer, and William Fedus. 2022.",
+                "venue": "ArXiv, abs/2202.08906.",
+                "url": "https://arxiv.org/abs/2202.08906"
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.23507v1",
+    "Chart": [
+        "1",
+        "3(a)",
+        "3(b)",
+        "4",
+        "5",
+        "6",
+        "7"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Grammatical error correction (GEC) is a task that aims to detect and correct any errors in a given text.",
+                "Through scientific progress over the past decades, grammatical error correction has outgrown its name.",
+                "GEC not only deals with grammatical errors but also includes the correction of misspellings, orthographic errors, semantic errors, and more Bryant et al.",
+                "(2023 ).",
+                "A GEC model receives a possibly erroneous text and should produce a corrected version of the text with minimal modification.",
+                "An example is given in Table 1 .",
+                "In the early days of GEC, people approached this problem by building a specific classifier for each error type, which was later replaced by data-driven approaches adopted from the machine translation task Chollampatt et al.",
+                "(2016 ).",
+                "Even after adopting end-to-end approaches using neural network models, the error type information remains useful.",
+                "Some recent models approach the problem by separating the error detection and correction models Yuan et al.",
+                "(2019 ); Li et al.",
+                "(2023 ), training a single model for both detection and correction Omelianchuk et al.",
+                "(2020 ), or training a model to predict the edit/transformation tag, which can include the error type Stahlberg and Kumar (2020 ).",
+                "Error type information is useful not only for building the grammar correction model but also for reranking the outputs of GEC models Sorokin (2022 ); Chollampatt and Ng (2018 ) and combining outputs of GEC models Kantor et al.",
+                "(2019 ); Lin and Ng (2021 ); Qorib and Ng (2023 ).",
+                "GEC system combination has been very effective in improving the state of the art, and it has been repeatedly demonstrated that it works best when the base systems have complementary strengths Susanto et al.",
+                "(2014 ); Han and Ng (2021 ), such as which error types they can correct more accurately.",
+                "However, system combination is computationally expensive because it needs to run inference on each base system first before running the combination method itself.",
+                "It would be desirable to just have one model with multiple sub-networks that specialize in different aspects, such as which error types it can correct more accurately.",
+                "The capability of a neural network to correct one error type is not necessarily transferable to correcting other error types, as Qorib et al.",
+                "(2022 ) report that state-of-the-art GEC models are often less accurate in correcting certain error types than weaker GEC models.",
+                "This could be caused by task interference during the training of the model.",
+                "When fine-tuning T5-v1.1-Base for grammatical error correction, we observe that the model becomes less accurate at correcting punctuation (PUNCT) and preposition (PREP) error types when it has the best overall (ALL) performance (Figure 1 ).",
+                "We also notice that the model’s accuracy in correcting preposition errors decreases when its accuracy in correcting punctuation errors increases (e.g., training step 1600 to 2000 in Figure 1 ).",
+                "As such, a neural network that has separate sets of parameters that specialize in correcting different error types could be beneficial in modeling grammatical error correction.",
+                "Such a model is computationally more efficient as it does not need to go through multiple threads of inference necessary in system combination.",
+                "For that purpose, we propose a mixture-of-experts model for grammatical error correction.",
+                "To the best of our knowledge, we are the first to do so.",
+                "This study focuses on building an MoE model for GEC through transfer learning from a non-MoE (dense) sequence-to-sequence model."
+            ]
+        },
+        "2": {
+            "3.1": [
+                "We follow the common approach of building MoE explained in Section 2 with one modification.",
+                "Instead of replacing the feed-forward layer with an MoE layer, we augment the feed-forward layer with an MoE layer (Figure 2 ).",
+                "The output of the -th transformer block in a standard transformer is the normalized and the output of the transformer block in common MoE approaches is the normalized .",
+                "In our model, the output of the transformer block with an MoE layer is the normalized .",
+                "While this design increases the computation cost during training, no additional cost is incurred during inference by merging the weights of the feed-forward layer with the experts."
+            ],
+            "3.2": [
+                "We hypothesize that an optimal expert allocation in a mixture of experts for grammatical error correction involves having each expert focus on correcting particular error types.",
+                "With this goal in mind, the router needs to know what error type the current token has, so that the router can direct it to the appropriate expert.",
+                "We approach this by adding a classification head to the router and training it with an auxiliary loss.",
+                "As such, for every input token, the router predicts the error type through the classification head and determines the expert allocation through the dispatch head.",
+                "We design the router in each MoE layer to be a 2-layer neural network with two outputs (Figure 2 ).",
+                "The input dimension of the gate is the same as the model dimension of the transformer block.",
+                "The output dimension of the classification head is the number of possible error types , while the output dimension of the dispatch head is the number of experts .",
+                "Let denote an input token from the previous layer, and let denote the softmax function.",
+                "We formally describe the routing function in Equation (4 – 5 ) below.",
+                "While the classification head guides the hidden representation of the router to route the token based on the error type, the dispatch head may unsatisfactorily route tokens with different error types to a single expert.",
+                "To avoid that, we employ the expert capacity limitation and load balancing loss of GShard and SwitchTransformer.",
+                "Similar to previous work, we also use the routing function as the aggregation function."
+            ]
+        },
+        "3(a)": {
+            "5": [
+                "We report the scores of our models and the comparable dense model in Table 3 and Table 4 .",
+                "Our MoECE-GS-Base model successfully improves the score by 0.43 points on the CoNLL-2014 test set and 1.32 points on the BEA-2019 test set, while our MoECE-ST-Base improves the score by 0.55 points on the CoNLL-2014 test set and 0.85 points on the BEA-2019 test set.",
+                "The improvements are statistically significant with .",
+                "Without re-training or changing the hyper-parameters, MoECE also brings improvements over the dense model on out-of-domain datasets (Table 4 ).",
+                "MoECE-GS-Base improves the score on the CWEB-G test set and CWEB-S test set by 2.44 points and 0.94 points respectively, while MoECE-ST-Base improves the score on the same test sets by 2.59 points and 1.07 points.",
+                "Our method still improves the scores on all test sets when we scale up the models to MoECE-GS-Large and MoECE-ST-Large, and the improvements are statistically significant with .",
+                "Compared to previous work (Figure 3 ), the performance of our MoECE-GS-Large model is comparable to T5-XL Rothe et al.",
+                "(2021 ) despite having vastly fewer effective parameters.",
+                "T5-XL with 3B effective parameters has an score of 67.65555We use the score from the updated paper on arXiv .",
+                "on the CoNLL-2014 test set and 73.92 on the BEA-2019 test set, while MoECE-GS-Large that has three times fewer effective parameters has an score of 67.79 on the CoNLL-2014 test set and 74.07 on the BEA-2019 test set (Table 3 ).",
+                "Even if we include the unused experts, MoECE-GS-Large with 1.7B parameters is still smaller than T5-XL.",
+                "This shows that our model is more efficient in terms of computation and memory usage than T5-XL."
+            ]
+        },
+        "3(b)": {
+            "5": [
+                "We report the scores of our models and the comparable dense model in Table 3 and Table 4 .",
+                "Our MoECE-GS-Base model successfully improves the score by 0.43 points on the CoNLL-2014 test set and 1.32 points on the BEA-2019 test set, while our MoECE-ST-Base improves the score by 0.55 points on the CoNLL-2014 test set and 0.85 points on the BEA-2019 test set.",
+                "The improvements are statistically significant with .",
+                "Without re-training or changing the hyper-parameters, MoECE also brings improvements over the dense model on out-of-domain datasets (Table 4 ).",
+                "MoECE-GS-Base improves the score on the CWEB-G test set and CWEB-S test set by 2.44 points and 0.94 points respectively, while MoECE-ST-Base improves the score on the same test sets by 2.59 points and 1.07 points.",
+                "Our method still improves the scores on all test sets when we scale up the models to MoECE-GS-Large and MoECE-ST-Large, and the improvements are statistically significant with .",
+                "Compared to previous work (Figure 3 ), the performance of our MoECE-GS-Large model is comparable to T5-XL Rothe et al.",
+                "(2021 ) despite having vastly fewer effective parameters.",
+                "T5-XL with 3B effective parameters has an score of 67.65555We use the score from the updated paper on arXiv .",
+                "on the CoNLL-2014 test set and 73.92 on the BEA-2019 test set, while MoECE-GS-Large that has three times fewer effective parameters has an score of 67.79 on the CoNLL-2014 test set and 74.07 on the BEA-2019 test set (Table 3 ).",
+                "Even if we include the unused experts, MoECE-GS-Large with 1.7B parameters is still smaller than T5-XL.",
+                "This shows that our model is more efficient in terms of computation and memory usage than T5-XL."
+            ]
+        },
+        "4": {
+            "6.1": [
+                "We analyze whether the error type loss helps the router in choosing the experts based on the error type of the token.",
+                "We take the average routing score that the last router produces for each error type.",
+                "We find that with the error type loss, the router chooses different combinations of experts according to the token error type.",
+                "In Figure 4 , we can see that the router mainly chooses experts #0 and #6 when correcting punctuation errors (PUNCT) and experts #2 and #5 when correcting preposition errors (PREP).",
+                "On the other hand, when the error type loss is not used, experts #1 and #2 dominate the routing policy for correcting almost any error type.",
+                "The routing process also leads to the specialization of experts (Figure 5 ).",
+                "For example, in correcting punctuation errors, we observe that expert #6 and expert #0 achieve the highest accuracy, at 83.7% and 82.6%, respectively.",
+                "In contrast, the accuracy of expert #3, expert #2, and expert #4 is 33.3%, 38.1%, and 50.7%, respectively.",
+                "Similarly, for orthographical errors, expert #1 achieves 80.9% accuracy, while expert #3 achieves 66.7% accuracy.",
+                "The accuracy of each expert aligns well with the routing policy, especially for error types frequently encountered in the training data, with the median Pearson correlation coefficient being 0.66 for the top seven error types.",
+                "We evaluate the accuracy of error type prediction of the router on the BEA-2019 development set and find that the overall accuracy of error type prediction by the routers is 92.5%.",
+                "This provides evidence that the model is capable of learning the error type using the classification head in the router and suggests that the model utilizes this information to route the tokens to the appropriate experts."
+            ],
+            "6.2": [
+                "Despite having a more comprehensible routing decision, models trained with the error type loss do not strictly perform better than models trained without it (Table 5 ).",
+                "This shows that the routing can learn a different routing policy by itself that performs comparably well, even though the policy is not based on the error type.",
+                "However, the routing policy may be hard to interpret and subsequently makes it harder to understand if the model makes weird mistakes.",
+                "On the other hand, the model trained with the error type loss will produce both the corrected text and the error type at the same time during inference.",
+                "This will help language learners understand the reason for the correction and can help model developers look for the cause of the issue if the model makes mistakes.",
+                "On top of that, the expert allocation for each error type is quite clear when the model is trained with error type loss (Figure 4 ).",
+                "This allows some degree of modularity to add, modify, or remove the experts during deployment.",
+                "We also run an experiment of training the model with the error type loss but without the load balancing loss.",
+                "In this experimental setting, we use the same routing criteria as GShard but set the load balancing loss multiplier (Equation 6 ) to zero.",
+                "We also obtain a comparable model to the other experimental settings.",
+                "This shows that the error type loss can serve as an alternative to the existing load balancing loss."
+            ]
+        },
+        "5": {
+            "6.1": [
+                "We analyze whether the error type loss helps the router in choosing the experts based on the error type of the token.",
+                "We take the average routing score that the last router produces for each error type.",
+                "We find that with the error type loss, the router chooses different combinations of experts according to the token error type.",
+                "In Figure 4 , we can see that the router mainly chooses experts #0 and #6 when correcting punctuation errors (PUNCT) and experts #2 and #5 when correcting preposition errors (PREP).",
+                "On the other hand, when the error type loss is not used, experts #1 and #2 dominate the routing policy for correcting almost any error type.",
+                "The routing process also leads to the specialization of experts (Figure 5 ).",
+                "For example, in correcting punctuation errors, we observe that expert #6 and expert #0 achieve the highest accuracy, at 83.7% and 82.6%, respectively.",
+                "In contrast, the accuracy of expert #3, expert #2, and expert #4 is 33.3%, 38.1%, and 50.7%, respectively.",
+                "Similarly, for orthographical errors, expert #1 achieves 80.9% accuracy, while expert #3 achieves 66.7% accuracy.",
+                "The accuracy of each expert aligns well with the routing policy, especially for error types frequently encountered in the training data, with the median Pearson correlation coefficient being 0.66 for the top seven error types.",
+                "We evaluate the accuracy of error type prediction of the router on the BEA-2019 development set and find that the overall accuracy of error type prediction by the routers is 92.5%.",
+                "This provides evidence that the model is capable of learning the error type using the classification head in the router and suggests that the model utilizes this information to route the tokens to the appropriate experts."
+            ]
+        },
+        "6": {
+            "6.3": [
+                "As explained in Section 3.1 , we design our MoE to be an addition to the main transformer feed-forward layer, rather than a replacement, during training.",
+                "We hypothesize that for a neural network to correct errors in text, it requires general skills and specific skills according to the error types.",
+                "By adding the output of the MoE with the main feed-forward layer, the general skills can be learned by the feed-forward layer that is shared across all experts.",
+                "This idea is similar to DeepSeekMoE Dai et al.",
+                "(2024 ), in which some experts are always chosen for any input token so that those experts learn the necessary general skills.",
+                "We investigate the efficacy of our architecture design by comparing three architecture types: our MoECE architecture (Layer Sharing), our MoECE architecture without parameter updates to the shared layer (Frozen Sharing), and the common mixture-of-experts architecture where the feed-forward layer is replaced by the MoE layer (No Sharing).",
+                "With no gradient updates to the shared layer, the shared skill between experts is limited to what was previously learned during the pre-training of the language model.",
+                "On the other hand, when there is no layer sharing, each expert must learn the general skills independently without any information sharing.",
+                "In the layer sharing and frozen sharing experimental settings, the feed-forward layer is initialized with the pre-trained weights from the language model while the experts are initialized randomly.",
+                "In the experiment without layer sharing, the feed-forward layer is removed (replaced entirely by the MoE layer), so the weights of the feed-forward layer are used to initialize the experts in the MoE layer.",
+                "Small random noise is added to the expert weights to encourage the experts to specialize in different aspects rather than becoming copies of the same network.",
+                "We observe that the model with frozen layer sharing produces a similar score on the BEA-2019 development set after convergence, but it takes much longer to train.",
+                "As seen in Figure 6 , the model with a shared layer reaches an score of 54% after 2,100 parameter updates, while the model with a frozen feed-forward layer requires 3,100 parameter updates.",
+                "On the other hand, removing the shared layer entirely results in a lower score after convergence.",
+                "Having a shared feed-forward layer in the transformer block adds insignificant computational costs during training, and the costs disappear after merging the layer with each expert during inference."
+            ]
+        },
+        "7": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "1": [
+                "Grammatical error correction (GEC) is a task that aims to detect and correct any errors in a given text.",
+                "Through scientific progress over the past decades, grammatical error correction has outgrown its name.",
+                "GEC not only deals with grammatical errors but also includes the correction of misspellings, orthographic errors, semantic errors, and more Bryant et al.",
+                "(2023 ).",
+                "A GEC model receives a possibly erroneous text and should produce a corrected version of the text with minimal modification.",
+                "An example is given in Table 1 .",
+                "In the early days of GEC, people approached this problem by building a specific classifier for each error type, which was later replaced by data-driven approaches adopted from the machine translation task Chollampatt et al.",
+                "(2016 ).",
+                "Even after adopting end-to-end approaches using neural network models, the error type information remains useful.",
+                "Some recent models approach the problem by separating the error detection and correction models Yuan et al.",
+                "(2019 ); Li et al.",
+                "(2023 ), training a single model for both detection and correction Omelianchuk et al.",
+                "(2020 ), or training a model to predict the edit/transformation tag, which can include the error type Stahlberg and Kumar (2020 ).",
+                "Error type information is useful not only for building the grammar correction model but also for reranking the outputs of GEC models Sorokin (2022 ); Chollampatt and Ng (2018 ) and combining outputs of GEC models Kantor et al.",
+                "(2019 ); Lin and Ng (2021 ); Qorib and Ng (2023 ).",
+                "GEC system combination has been very effective in improving the state of the art, and it has been repeatedly demonstrated that it works best when the base systems have complementary strengths Susanto et al.",
+                "(2014 ); Han and Ng (2021 ), such as which error types they can correct more accurately.",
+                "However, system combination is computationally expensive because it needs to run inference on each base system first before running the combination method itself.",
+                "It would be desirable to just have one model with multiple sub-networks that specialize in different aspects, such as which error types it can correct more accurately.",
+                "The capability of a neural network to correct one error type is not necessarily transferable to correcting other error types, as Qorib et al.",
+                "(2022 ) report that state-of-the-art GEC models are often less accurate in correcting certain error types than weaker GEC models.",
+                "This could be caused by task interference during the training of the model.",
+                "When fine-tuning T5-v1.1-Base for grammatical error correction, we observe that the model becomes less accurate at correcting punctuation (PUNCT) and preposition (PREP) error types when it has the best overall (ALL) performance (Figure 1 ).",
+                "We also notice that the model’s accuracy in correcting preposition errors decreases when its accuracy in correcting punctuation errors increases (e.g., training step 1600 to 2000 in Figure 1 ).",
+                "As such, a neural network that has separate sets of parameters that specialize in correcting different error types could be beneficial in modeling grammatical error correction.",
+                "Such a model is computationally more efficient as it does not need to go through multiple threads of inference necessary in system combination.",
+                "For that purpose, we propose a mixture-of-experts model for grammatical error correction.",
+                "To the best of our knowledge, we are the first to do so.",
+                "This study focuses on building an MoE model for GEC through transfer learning from a non-MoE (dense) sequence-to-sequence model."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "Following Rothe et al.",
+                "(2021 ), we train the model with the cLang-8 dataset.",
+                "The cLang-8 corpus is a GEC dataset that was made by relabeling the raw version of the Lang-8 dataset with the output of a big multilingual GEC model.",
+                "Training a GEC model with cLang-8 is reported to produce a better GEC model than training it with the original Lang-8 dataset Sorokin (2022 ).",
+                "We augment the training data with the error types produced by ERRANT Bryant et al.",
+                "(2017 ).",
+                "During the development of the model, we use the BEA-2019 development set Bryant et al.",
+                "(2019 ) as the validation data to choose the hyper-parameters.",
+                "We evaluate the model on standard GEC benchmarks, the CoNLL-2014 test set and the BEA-2019 test set.",
+                "The model is evaluated on the score produced by the M2Scorer Dahlmeier and Ng (2012 ) for the CoNLL-2014 test set and the score produced by the official blind scorer444https://codalab.lisn.upsaclay.fr/competitions/4057 for the BEA-2019 test set.",
+                "In addition to the standard benchmarks, we also evaluate our model on out-of-domain datasets, which are CWEB-G and CWEB-S Flachs et al.",
+                "(2020 ).",
+                "Most of GEC training and test data were made from student essays in an academic setting, but CWEB datasets were made from texts from various websites on the Internet.",
+                "The CWEB-G test set was made from generic websites while the CWEB-S test set was made from websites of official institutions, such as governments, schools, and museums.",
+                "We report the statistics of the datasets in Table 2 .",
+                "We perform a bootstrap resampling test on 100 samples of the models’ outputs to measure statistical significance.",
+                "We compare our model to baselines and previous work that have comparable effective parameter count (EPC) Fedus et al.",
+                "(2022a ).",
+                "The effective parameter count only considers the number of parameters that are active or used in a single forward pass.",
+                "Since in MoE only a few experts are used at a time to generate the corrections, the unused experts do not contribute to the computational cost.",
+                "Therefore, it is more appropriate to compare an MoE model based on the effective parameter count rather than the total number of parameters."
+            ]
+        },
+        "3": {
+            "5": [
+                "We report the scores of our models and the comparable dense model in Table 3 and Table 4 .",
+                "Our MoECE-GS-Base model successfully improves the score by 0.43 points on the CoNLL-2014 test set and 1.32 points on the BEA-2019 test set, while our MoECE-ST-Base improves the score by 0.55 points on the CoNLL-2014 test set and 0.85 points on the BEA-2019 test set.",
+                "The improvements are statistically significant with .",
+                "Without re-training or changing the hyper-parameters, MoECE also brings improvements over the dense model on out-of-domain datasets (Table 4 ).",
+                "MoECE-GS-Base improves the score on the CWEB-G test set and CWEB-S test set by 2.44 points and 0.94 points respectively, while MoECE-ST-Base improves the score on the same test sets by 2.59 points and 1.07 points.",
+                "Our method still improves the scores on all test sets when we scale up the models to MoECE-GS-Large and MoECE-ST-Large, and the improvements are statistically significant with .",
+                "Compared to previous work (Figure 3 ), the performance of our MoECE-GS-Large model is comparable to T5-XL Rothe et al.",
+                "(2021 ) despite having vastly fewer effective parameters.",
+                "T5-XL with 3B effective parameters has an score of 67.65555We use the score from the updated paper on arXiv .",
+                "on the CoNLL-2014 test set and 73.92 on the BEA-2019 test set, while MoECE-GS-Large that has three times fewer effective parameters has an score of 67.79 on the CoNLL-2014 test set and 74.07 on the BEA-2019 test set (Table 3 ).",
+                "Even if we include the unused experts, MoECE-GS-Large with 1.7B parameters is still smaller than T5-XL.",
+                "This shows that our model is more efficient in terms of computation and memory usage than T5-XL."
+            ]
+        },
+        "4": {
+            "5": [
+                "We report the scores of our models and the comparable dense model in Table 3 and Table 4 .",
+                "Our MoECE-GS-Base model successfully improves the score by 0.43 points on the CoNLL-2014 test set and 1.32 points on the BEA-2019 test set, while our MoECE-ST-Base improves the score by 0.55 points on the CoNLL-2014 test set and 0.85 points on the BEA-2019 test set.",
+                "The improvements are statistically significant with .",
+                "Without re-training or changing the hyper-parameters, MoECE also brings improvements over the dense model on out-of-domain datasets (Table 4 ).",
+                "MoECE-GS-Base improves the score on the CWEB-G test set and CWEB-S test set by 2.44 points and 0.94 points respectively, while MoECE-ST-Base improves the score on the same test sets by 2.59 points and 1.07 points.",
+                "Our method still improves the scores on all test sets when we scale up the models to MoECE-GS-Large and MoECE-ST-Large, and the improvements are statistically significant with .",
+                "Compared to previous work (Figure 3 ), the performance of our MoECE-GS-Large model is comparable to T5-XL Rothe et al.",
+                "(2021 ) despite having vastly fewer effective parameters.",
+                "T5-XL with 3B effective parameters has an score of 67.65555We use the score from the updated paper on arXiv .",
+                "on the CoNLL-2014 test set and 73.92 on the BEA-2019 test set, while MoECE-GS-Large that has three times fewer effective parameters has an score of 67.79 on the CoNLL-2014 test set and 74.07 on the BEA-2019 test set (Table 3 ).",
+                "Even if we include the unused experts, MoECE-GS-Large with 1.7B parameters is still smaller than T5-XL.",
+                "This shows that our model is more efficient in terms of computation and memory usage than T5-XL."
+            ]
+        },
+        "5": {
+            "6.2": [
+                "Despite having a more comprehensible routing decision, models trained with the error type loss do not strictly perform better than models trained without it (Table 5 ).",
+                "This shows that the routing can learn a different routing policy by itself that performs comparably well, even though the policy is not based on the error type.",
+                "However, the routing policy may be hard to interpret and subsequently makes it harder to understand if the model makes weird mistakes.",
+                "On the other hand, the model trained with the error type loss will produce both the corrected text and the error type at the same time during inference.",
+                "This will help language learners understand the reason for the correction and can help model developers look for the cause of the issue if the model makes mistakes.",
+                "On top of that, the expert allocation for each error type is quite clear when the model is trained with error type loss (Figure 4 ).",
+                "This allows some degree of modularity to add, modify, or remove the experts during deployment.",
+                "We also run an experiment of training the model with the error type loss but without the load balancing loss.",
+                "In this experimental setting, we use the same routing criteria as GShard but set the load balancing loss multiplier (Equation 6 ) to zero.",
+                "We also obtain a comparable model to the other experimental settings.",
+                "This shows that the error type loss can serve as an alternative to the existing load balancing loss."
+            ]
+        },
+        "6": {
+            "6.4": [
+                "The MoECE architecture bears some resemblance to the Low-Rank Adaptation (LoRA) network Hu et al.",
+                "(2022 ).",
+                "In MoECE’s architecture, the dimensions of the feed-forward layers in the experts are the same as those of the main transformer feed-forward layer.",
+                "We investigate whether similar performance can be achieved by using experts with feed-forward layers that project the hidden representation into much smaller dimensions and then project back to the original dimensions, similar to LoRA.",
+                "Using this type of expert network reduces memory usage and disk space, but the main transformer feed-forward layer can no longer be merged into the expert layers due to the difference in dimensions.",
+                "In Table 6 , we observe that while MoECE-GS with low-rank experts (row #4) does not perform as well, MoECE-ST with low-rank experts (row #3) performs comparably to the original MoECE-ST (row #2), with slightly higher score on the BEA-2019 test set but lower score on the CoNLL-2014 test set.",
+                "This indicates that low-rank experts are a good alternative when memory consumption is a concern."
+            ]
+        },
+        "7": {},
+        "8": {},
+        "9": {}
+    },
+    "image_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    16,
+                    17
+                ]
+            }
+        },
+        "3(a)": {
+            "5": {
+                "related_sentences_ids": [
+                    1,
+                    5,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "3(b)": {
+            "5": {
+                "related_sentences_ids": [
+                    1,
+                    5,
+                    9
+                ]
+            }
+        },
+        "4": {
+            "6.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            },
+            "6.2": {
+                "related_sentences_ids": [
+                    5
+                ]
+            }
+        },
+        "5": {
+            "6.1": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "6": {
+            "6.3": {
+                "related_sentences_ids": [
+                    5,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    5
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    13,
+                    14
+                ]
+            }
+        },
+        "3": {
+            "5": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    9
+                ]
+            }
+        },
+        "4": {
+            "5": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4
+                ]
+            }
+        },
+        "5": {
+            "6.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "6": {
+            "6.4": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6
+                ]
+            }
+        }
+    }
+}

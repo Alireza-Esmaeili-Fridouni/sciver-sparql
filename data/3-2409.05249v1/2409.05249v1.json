@@ -1,0 +1,1224 @@
+{
+    "title": "NetDPSyn: Synthesizing Network Traces under Differential Privacy",
+    "abstract": "As the utilization of network traces for the network measurement research becomes increasingly prevalent, concerns regarding privacy leakage from network traces have garnered the public’s attention. To safeguard network traces, researchers have proposed the trace synthesis that retains the essential properties of the raw data.\nHowever, previous works also show that synthesis traces with generative models are vulnerable under linkage attacks.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Network traces are critical for guiding and designing many applications such as network telemetry and network-based anomaly detection.\nHowever, prominent privacy risks of sharing such data have to be considered, as the shared information might identify a participant or even leak sensitive attributes.\nThe conventional approaches to contain information leakage from the published network traces mainly follow data redaction like IP anonymization (Xu et al., 2002  ###reference_b63###). However, such methods are vulnerable under inference attacks (Dwork et al., 2017  ###reference_b27###) and data reconstruction attacks (Garfinkel et al., 2019  ###reference_b32###; Cohen and Nissim, 2018  ###reference_b21###).\nAn alternative approach is to synthesize traces that capture the properties from the raw traces, gaining strong momentum as it addressed privacy regulations.\nRecently, Generative Adversarial Network (GAN) has been leveraged to synthesize network traces (Yin et al., 2022  ###reference_b67###; Lin et al., 2020  ###reference_b43###; Fan and Pokkunuru, 2021  ###reference_b28###; Sivaroopan et al., 2023b  ###reference_b58###; Ring et al., 2019  ###reference_b55###; Cheng, 2019  ###reference_b19###; Wang et al., 2020  ###reference_b62###; Han et al., 2019  ###reference_b35###).\nHowever, there is no guarantee that the users’ privacy behind the traces is well guarded, and Stadler et al. showed that the data synthesized under the generative models suffer from linkage attacks (Stadler et al., 2022  ###reference_b59###).\nDifferential Privacy (DP) (Dwork et al., 2006  ###reference_b26###), which incorporates calibrated noise to “hide” the existence of an individual’s data, shows promise in providing the essential privacy guarantees against the aforementioned attacks.\nThere has been early effort to add DP noises to the responses according to the statistical queries (McSherry and Mahajan, 2010  ###reference_b50###), but the traces were not released.\nSome recent works enhance the GAN-based trace synthesis with DP (Yin et al., 2022  ###reference_b67###; Fan and Pokkunuru, 2021  ###reference_b28###), mainly through\nDP-SGD (Abadi et al., 2016  ###reference_b7###).\nHowever, the data utility is significantly worsened even under a very relaxed privacy budget (see Section 3.1  ###reference_###).\n“Research on privacy-preserving network data sharing using rigorous approaches such as differential privacy is needed” (Imana et al., 2021  ###reference_b38###), but researchers also recognized that “a critical gap remains identifying how these privacy-preserving technologies can be applied to networking problems” (Claffy et al., 2021  ###reference_b20###).\nIn this work, we pursue a different direction from prior works (Yin et al., 2022  ###reference_b67###; Fan and Pokkunuru, 2021  ###reference_b28###): instead of synthesizing network records with generative models that is trained under DP, we try to capture the underlying distributions of the original data and synthesize network records from them after they are protected by DP.\nThis design choice is driven by our insight that the underlying distributions are more critical to many downstream applications like anomaly detection, and by directly controlling these distributions under DP, we avoid the need for excessive noise addition when training the generative model.\nSpecifically, we develop a new system NetDPSyn that extends a marginal-based synthesizer, PrivSyn (Zhang et al., 2021  ###reference_b72###), for the network settings.\nWe conducted a comprehensive study to evaluate the effectiveness of NetDPSyn, by comparing with 3 baseline methods on 5 datasets. Our initial result shows the data synthesized by NetDPSyn can achieve similar fidelity even as the raw data for tasks like flow classification. NetDPSyn is also much more efficient than the other baselines. Our code is available at https://github.com/DanyuSun/NetDPSyn  ###reference_###."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Background",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Network Dataset and Privacy",
+            "text": "Like previous works (Yin et al., 2022  ###reference_b67###; Lin et al., 2020  ###reference_b43###), we consider header fields of network packets or flows as the target for data synthesis. Releasing the header fields is often sufficient to support many research scenarios like network-based anomaly detection (Bönninghausen, 2024  ###reference_b14###), and addresses some privacy concerns (e.g., a payload might directly contain personal data). We use 5 public datasets that either contain packets or flows, as elaborated in Section 4.1  ###reference_###.\nBelow we describe their common fields.\nPacket header. It contains information about individual packets at layer 3 (IP layer) and layer 4 (transport layer). Specifically, it contains the source and destination IP addresses (srcip and dstip), source and destination ports (srcport and dstport), protocol type up to layer 4 (proto, e.g., TCP, UDP, and ICMP), timestamp of capture (ts), packet length (pkt_len), and other fields like checksum (chksum) and label given by the data collector (label).\nFlow header. A network flow aggregates the packets under IP 5-tuple srcip, dstip, srcport, dstport, proto (Bagnulo et al., 2011  ###reference_b9###). The timestamp of the first packet (ts), the duration of flow (td), the number of packets (pkt), the number of bytes (byt), and flow label (label) are also included per flow.\nReleasing the header without the payload still raises privacy concerns, and the main solutions include data anonymization and data synthesis. Data anonymization is often performed on IP addresses, e.g., with CryptoPan prefix-preserving\nanonymization  (Xu et al., 2002  ###reference_b63###). Yet, a recent study showed such IP anonymization is still vulnerable if the institution associated with a prefix has sensitive Internet activities (e.g., sending email to a controversial organization) (Imana et al., 2021  ###reference_b38###). Data synthesis has finer-grained control over the privacy-utility tradeoff (Yin et al., 2022  ###reference_b67###),\nand we aim to provide provable privacy protection for the synthesized network traces while maintaining their data utility."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. Differential Privacy",
+            "text": "Differential privacy (DP) (Dwork et al., 2006  ###reference_b26###) guarantees that the result of any computation on a dataset, such as a database query, remains essentially unchanged whether or not any single individual’s data is included or excluded."
+        },
+        {
+            "section_id": "2.2.x",
+            "parent_section_id": "2.2",
+            "section_name": "Definition 1",
+            "text": "(Differential Privacy (Dwork et al., 2006  ###reference_b26###)) A randomized mechanism  satisfies ()-differential privacy, if and only if, for any two neighboring datasets  and , it holds that,\nwhere  represents the set of all conceivable outputs of the algorithm . The privacy budget  and  are both non-negative parameters that indicate the privacy loss in the data.\nA lower value of  signifies enhanced privacy and a smaller  corresponds to a decreased probability that the privacy protection assured by  will be broken.\nThe granularity of DP is dependent on how the neighboring dataset is defined. Typically, two datasets  differing in only one record are considered neighboring, which can be regarded as record-level DP.\nFor instance, this study defines the ‘record’ as a single log entry of a network packet or flow."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "2.3. Related Works",
+            "text": "Synthesis of network traces.\nBased on our literature review, recent works prefer to synthesize network traces with generative models.\nAmong them, most of the works applied Generative Adversarial Networks (GANs) (Yin et al., 2022  ###reference_b67###; Lin et al., 2020  ###reference_b43###; Fan and Pokkunuru, 2021  ###reference_b28###; Sivaroopan et al., 2023b  ###reference_b58###; Ring et al., 2019  ###reference_b55###; Cheng, 2019  ###reference_b19###; Wang et al., 2020  ###reference_b62###; Han et al., 2019  ###reference_b35###), which trains generator(s) to map a noise vector to a sample and discriminator(s) to classify the sample as fake or real.\nNetShare is a prominent example (Yin et al., 2022  ###reference_b67###), which has achieved high data fidelity on the header traces with a time-series generator.\nRecently,\na few works applied diffusion models to synthesize network traces (Jiang et al., 2023  ###reference_b39###; Sivaroopan et al., 2023a  ###reference_b57###).\nTake NetDiffus as an example (Sivaroopan et al., 2023a  ###reference_b57###). It converts network traces into a sequence of 2-D images, iteratively adds noises in the forward pass, and trains a denoiser to recover the original network traces.\nDP for dataset synthesis.\nDP has been extensively leveraged to construct synthetic data that can be shared under privacy guarantees (Hu et al., 2023  ###reference_b37###). Different types have been tested, including image (Ghalebikesabi et al., 2023  ###reference_b33###; Dockhorn et al., 2023  ###reference_b24###; Li et al., 2023  ###reference_b41###; Liew et al., 2022  ###reference_b42###), tabular (Zhang et al., 2021  ###reference_b72###; Cai et al., 2023  ###reference_b16###, 2021  ###reference_b15###; McKenna et al., 2022  ###reference_b47###; Yoon et al., 2019  ###reference_b68###; Zhang et al., 2014  ###reference_b71###), graph (Yuan et al., 2023  ###reference_b69###), time-series (Frigerio et al., 2019  ###reference_b30###), trajectory (Wang et al., 2023  ###reference_b61###; Du et al., 2023  ###reference_b25###), text data (Yue et al., 2023  ###reference_b70###; Tang et al., 2023  ###reference_b60###) and more.\nNetDPSyn treats network traces as tabular data and follows marginal-based synthesis.\nAnother direction is copula-based synthesis (Gambs et al., 2021  ###reference_b31###), which uses a copula function (e.g., Gaussian copula) to model the joint distribution and synthesize traces (Gambs et al., 2021  ###reference_b31###; Asghar et al., 2020  ###reference_b8###; Chanyaswad et al., 2019  ###reference_b18###; Li et al., 2014  ###reference_b40###). We did preliminary experiments with Gaussian copula, but the result was unsatisfactory. Using a different copula function or adapting the Gaussian copula for the network datasets might be needed, and we leave it as a future work."
+        },
+        {
+            "section_id": "2.4",
+            "parent_section_id": "2",
+            "section_name": "2.4. Threat Model",
+            "text": "We follow the threat modeling of Houssiau et al. (Houssiau et al., 2022  ###reference_b36###): given a dataset synthesized from the original dataset, the attacker is motivated to conduct 3 types of attacks, including membership inference attack (MIA), attribute inference attack (AIA) and data reconstruction attack. MIA aims to determine whether a data point is included by or excluded from a synthetic dataset. AIA aims to infer sensitive attributes from the other released attributes. Data reconstruction aims to recover the entire original dataset. DP is supposed to deter all these inference attacks by modeling the worst-case scenario (i.e., strongest attacker) (De Cristofaro, 2024  ###reference_b23###).\nIn Appendix G  ###reference_###, we provide a preliminary evaluation of the effectiveness of the basic MIA method (Yeom et al., 2018  ###reference_b66###) on the synthesized network traces, suggesting DP is an effective defense."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. NetDPSyn",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. Motivation and Workflow",
+            "text": "We revisit the generative-model-based approaches for trace synthesis and argue that they cannot rigorously guard users’ privacy.\nIn fact, Stadler et al. found the generative models like CTGAN (Xu et al., 2019  ###reference_b64###) suffer from linkage attacks, which allows an attacker to infer the presence of a record in the original dataset with high confidence (Stadler et al., 2022  ###reference_b59###).\nThough DP has been considered to harden the generative models (Yin et al., 2022  ###reference_b67###; Fan and Pokkunuru, 2021  ###reference_b28###), we found\nthey all choose DP-SGD (Abadi et al., 2016  ###reference_b7###), which clips each gradient and adds Gaussian noise to make the generative models fulfill -DP.\nHowever, the data utility can be significantly worse. For example, Table 5 of  (Yin et al., 2022  ###reference_b67###) shows the Earth Mover’s Distance (EMD) is increased from 0.10 (without DP-SGD) to 0.35 (with DP-SGD), even under a very large . In fact, DP-SGD is known to add excessive noises due to that its privacy guarantee is proved on each SGD step (Feldman et al., 2018  ###reference_b29###).\n###figure_1### Instead of synthesizing network records with generative models and modifying them to fulfill DP, we choose to capture the underlying distributions of the original data and synthesize network records from them after DP protects them. By doing so, we can directly control the privacy-utility tradeoff on the data distributions and avoid adding excessive noises.\nFigure 1  ###reference_### shows the general workflow of our approach.\nTo generate DP-protected correlations, we extend a prior work PrivSyn (Zhang et al., 2021  ###reference_b72###) which handles high-dimensional datasets by automatically selecting and constructing noisy marginal tables that capture the data distributions. It turns out to be more effective and efficient than the approaches based on probabilistic graphical model (e.g., Bayesian network (Zhang et al., 2014  ###reference_b71###) and Markov Random Fields (McKenna et al., 2021  ###reference_b48###, 2019  ###reference_b49###, 2022  ###reference_b47###)) as shown in our evaluation. We incorporate the network domain knowledge to adapt PrivSyn for network traces, by 1) developing a new binning technique to pre-process continuous attribute values; 2) augmenting the network traces with temporal features; 3) applying various protocol constraints for data consistency; 4) bootstrapping Gradually Update Method (GUM) of PrivSyn with an initialized dataset to scale up the synthesis process.\nNetDPSyn consists of 3 main steps. First, it pre-processes the network traces with data binning and feature addition. Then, it selects 2-way marginals under an optimization procedure, publishes them by adding Gaussian noises, and post-processes the marginal tables to apply protocol-related restrictions for consistency. Finally, it synthesizes the network traces from the marginal tables.\nThe workflow of NetDPSyn with pseudo-code is shown in Appendix B  ###reference_###."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. Pre-processing",
+            "text": "Fields with large domain sizes could lead to excessive noise under DP mechanisms like Gaussian mechanisms, and PrivSyn combines all low-count values into a new value, but this approach would remove too many low-count values or merge values that are not relevant. We found this approach is particularly problematic for network traces, and\nwe propose a finer-grained method to bin different network fields disparately based on their distribution and types.\nAs the first step, we use a type-dependent binning method on each attribute, and consider 5 field types. 1) IP (srcip and dstip): we bin the low-count IP addresses by the /30 prefix. 2) Port (srcport and dstport): we keep a list of common ports under 1024 away from the binning process, and bin the higher port numbers by 10. 3) Categorical attributes (e.g., proto and label) with small domain size are not binned. 4) Integer and floating-point attributes (pkt, byt and td): they are binned under log transformation, i.e., , which results in much smaller number of bins than linear binning. 5) Timestamp (ts): we handle them with a new method detailed in the end of this subsection.\nAfter the type-dependent binning, we perform another round of frequency-dependent binning, to further aggregate the bins with small frequencies. As frequency is related to the actual raw data, to control the information leakage introduced in this step, we apply DP before making the bin selection. In particular, for each attribute, we publish noisy 1-way marginals by applying Gaussian Mechanism (see “Adding Noise to Marginals” in Section 3.3  ###reference_###) on the marginal cell count (e.g.,  in Table 4  ###reference_### of Appendix C  ###reference_###), with a portion of privacy budget.\nCapturing temporal pattern.\nInspired by (Lin et al., 2020  ###reference_b43###), we create another field tsdiff (the differences between timestamps) from the ts field, which will be treated the same as other fields under data binning, marginal-table selection, etc.\nInstead of directly computing tsdiff on two adjacent time-ordered records, we group the records by an identifier, e.g., the IP 5-tuple, and compute the tsdiff in each group. We focus on the group-wise tsdiff as the activities of different groups are less likely to correlate.\nWe use tsdiff to represent the temporal patterns because it reflects packet-arrival intervals, which are widely used in downstream applications, like autocorrelation (Box et al., 2015  ###reference_b12###)."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "3.3. Generating Noisy Marginal Tables",
+            "text": "After the pre-processed 1-way marginal tables are generated, we can construct the 2-way marginal tables from them and publish their noisy versions using Gaussian Mechanism. The 2-way marginals capture the field correlations that are essential for high-fidelity record synthesis.\nHowever, publishing all 2-way marginal tables will introduce a large amount of DP noises, so we follow PrivSyn’s DenseMarg algorithm to select useful 2-way marginals under low privacy budget. Though data owners can manually select marginals to be released, we argue that it is very difficult to select the right subset for the best privacy-utility tradeoff, so we take a data-driven approach.\nExamples of 1-way and 2-way marginal tables and their noisy versions are shown in Appendix C  ###reference_###.\nMarginal selection. DenseMarg formalizes the marginal selection problem as an optimization problem that balances dependency error (error caused by missing a marginal) and noise error (error caused by adding noises to a selected marginal) as below:\nwhere  is the number of all marginals ( for  fields),  is the noise error of selecting the -th 2-way marginal,  is the dependency error of missing , and  indicates whether  is selected.\nOn top of noise error and dependency error, DenseMarg selects the optimal set of 2-way marginals with a greedy algorithm.\nAmong the selected 2-way marginals, DenseMarg further merges the overlapping ones whose sizes are small, and derive the final set.\nAdding noise to marginals.\nGaussian noise is added to each selected marginal to satisfy DP. As proved in  (Zhang et al., 2021  ###reference_b72###) (Theorem 6), a marginal  has a sensitivity of , and the Gaussian mechanism dictates that the magnitude of the noise is contingent upon .\nConsequently, the noisy marginal  is defined as, ,\nwhere  denotes a multi-dimensional random variable following a normal distribution with a mean of 0 and a variance of .\nMarginal post-processing.\nAfter the noisy marginals are published, every operation is post-processing, and no extra privacy budget will be consumed (Dwork et al., 2006  ###reference_b26###). NetDPSyn conducts 3 steps to edit the published marginals to improve their utility.\nFirst,\nwe project the invalid distribution into a valid one (i.e., no negative probabilities and their sum equals 1).\nSecond, when an attribute  is contained by multiple published marginals (e.g.,  and ), we use weighted average method (Qardaji et al., 2014  ###reference_b54###) on the marginals to minimize the variance on .\nThird, we edit some entries in the marginal tables to make them consistent with protocol rules, e.g., byt has to be larger or equal to pkt (a packet should have at least one byte) and most of FTP packets should use TCP111Though FTP is supposed to be on TCP, we found exceptions in our data: e.g., on the UGR16 dataset, there are 224 and 1,293 FTP packets (dstport is 21 or 22) using UDP. This could be caused by data collection errors or the abnormal behaviors of clients. So instead of removing the entries that violate protocol rules, we assign a probability threshold ..\nPrivacy budget allocation.\nGiven a privacy budget , which is converted from  under Zero Concentrated DP (Bun and Steinke, 2016  ###reference_b13###), we allocate , , and  for data-dependent binning, marginal selection, and publishing noisy marginals."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "3.4. Record Synthesis",
+            "text": "After the noisy 1-way, 2-way, and combined marginals are derived, this step generates a synthesized dataset that has the same or similar marginals.\nWe improve the Gradually Update Method (GUM) developed by PrivSyn for better efficiency, as this step takes most of execution time.\nSpecifically, we call our method GUMMI (GUM with Marginal Initialization), which initializes a dataset  that contains marginals key to the downstream tasks, e.g., marginals that contain the label field as it is essential for flow/packet classification. As such, the correlations between the features (e.g., dstport) and the label are better preserved. We let the data owner specify the key attribute, and let GUMMI select the  noisy multi-way marginals that contain attribute, and orders them by Pearson standard correlation coefficient (high to low).\nSince the coefficient is computed on the noisy marginals, no privacy budget is consumed at this step. Next, GUM will be applied to iteratively update  to replace attributes or duplicate rows, so the the marginals from  are close enough to the released marginals.\nFinally, each record needs to be decoded due to binning performed in the pre-processing stage. For the most binned fields, we uniformly sample a value within the bin. We also consider the network-related constraints to avoid sampling invalid values (e.g., port number should be less than 65536).\nRegarding the timestamp field ts, we leverage the auxiliary field tsdiff generated during pre-processing (see Section 3.2  ###reference_###) to synthesize its values. Specifically, we first cluster the encoded rows by their identifier, such as IP 5-tuple. Then, we sample within the tsdiff bin range under a Gaussian distribution (rounded to the nearest integer) and add the sampled value to the bin starts."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Evaluation",
+            "text": "In this section, we first describe the experimental setup, then compare the effectiveness and efficiency of NetDPSyn with other baseline methods in downstream tasks like packet/flow classification and data sketching. We report the results of attribute-wise measurement, ablation study, and privacy analysis in Appendix E  ###reference_###,  F  ###reference_###,  G  ###reference_###."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Experimental Setup",
+            "text": "Datasets and baseline models. We select 5 public datasets (UGR16, CIDDS, TON, CAIDA and DC), which are also used by our main baseline model NetShare (Yin et al., 2022  ###reference_b67###)222We did not include the Cyber Attack (CA) dataset (ca, 2022  ###reference_b4###) like NetShare, as the original data does not have a label and we did not find another dataset that includes the label attribute.. These traces are diverse in the deployments, collection logic, and timescales. For baseline models, we consider NetShare, PGM (McKenna et al., 2019  ###reference_b49###) and PrivMRF (Cai et al., 2021  ###reference_b15###). We describe them in Appendix D  ###reference_###.\nParameters of NetDPSyn.\nFor most experiments, we set the privacy budget  equal to 2.0 for NetDPSyn and the other baseline models, which is a common value used by other works (PrivSyn uses   (Zhang et al., 2021  ###reference_b72###)), providing moderate privacy guarantee. NetShare uses larger , from  to , and we argue that the privacy protection is significantly weakened. In Appendix F  ###reference_###, we test other  values.\nFor NetDPSyn, we set the maximum number of update iterations during record synthesis to 200. During marginal post-processing, we use  to bound the probabilities of certain protocol combinations and we set its value to 0.1.\nNetShare requires  to be manually configured, we use the same value . We also follow its “DP Pretrained-SAME” mode, which uses part of its data to pre-train a model and fine-tune the model with the remaining data.\nFor PGM, we manually select all 2-way marginals that contain the label attribute of each dataset, which is expected to boost the accuracy on machine-learning based tasks.\nImplementations and testing environment.\nWe implement NetDPSyn in Python 3.11.4.\nAll the experiments were run on a workstation with 20.04.1-Ubuntu, AMD 3970x CPU (32 cores) and 256GB memory."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Data Sketching",
+            "text": "Many network applications leverage sketching to create a compact, efficient data structure for summarizing and analyzing network traffic in real-time. Like NetShare, we consider 4 common sketching algorithms, including Count-Min Sketch (CMS) (Cormode and Muthukrishnan, 2005  ###reference_b22###), Count Sketch (CS) (Cormode and Muthukrishnan, 2005  ###reference_b22###), Universal Monitoring (UM) (Liu et al., 2016  ###reference_b45###), and NitroSketch (NS) (Liu et al., 2019  ###reference_b44###). The threshold for heavy hitters is set to 0.1%.\nWe compute relative error for heavy hitter count estimation between synthesized and raw data. Assuming the errors for synthesized and raw data are  and , the relative error is . We use two packet datasets, CAIDA and DC, for this task and compute heavy hitter counts on CAIDA’s srcip and DC’s dstip. As the sketching algorithms have randomness, we run each sketch 10 times. In Figure 2  ###reference_###, we show the results of 4 sketching methods on the datasets, and NetShare is significantly worse than the other methods, except for NitroSketch on DC. In fact, NetShare performs particularly worse for simpler sketching algorithms, like CSM on DC (12x relative error compared to NetDPSyn) and CS on CAIDA (9x relative error compared to NetDPSyn). NetDPSyn outperforms PGM in CAIDA when CSM and CS are used.\nFor PrivMRF, we found it cannot run on DC and CAIDA as it exceeds our machine’s memory.\n###figure_2###"
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "4.3. Machine-learning Tasks",
+            "text": "Next, we consider machine-learning tasks, which highly depend on feature engineering, to assess whether the attribute correlations are preserved.\nClassification on flows.\nAnomaly detection is a key use case on network flows. We consider 3 datasets, including TON, UGR16, and CIDDS, for this task. For TON, we use its type attribute as the classification label, which describes the attack type (10 categorical values including “normal”, “ddos”, etc.). For UGR16 and CIDDS, we use their binary label attribute (benign or malicious) as the classification label.\nAll attributes except the classification label are used as features.\nWe randomly split each data into 80% for training and 20% for testing333NetShare claimed to split the data by time orders in the paper. We initially followed the same data split method for TON, but the classification accuracy even on raw data is low. We found most of the simulated attacks in TON happen at the end of the period, so the training data will not contain sufficient attack records if splitting by time orders. and we measured classification accuracy, which is defined as , where TP, TN, FP and FN are true positives, true negatives, false positives and false negatives.\nWe implemented five common models: Decision Tree (DT), Logistic Regression (LR), Random Forest (RF), Gradient Boosting (GB), and Multi-layer Perceptron (MLP).\nFigure 3  ###reference_### compares the classification accuracy of the 3 datasets. The performance gap on TON is most prominent, as the data generated by PGM and NetDPSyn lead to close accuracy as the raw data (e.g., 0.987 for Raw data, 0.889 for NetDPSyn, 0.886 for PGM with DT), but the data from NetShare lead to significantly lower accuracy (e.g., 0.235 with DT). The accuracy with LR is low for all models, mainly due to the simplicity of LR.\nFor UGR16 and CIDDS, the data generated by most methods lead to very high accuracy, which is close to the accuracy on raw data. This is mainly because the classification label is binary and the data is highly imbalanced,\nso achieving high accuracy is much easier (e.g., even predicting every row as benign on UGR16 achieves 0.997 accuracy).\nStill, the data from NetShare lead to 0.1 to 0.2 lower accuracy on UGR16.\nInstead of always achieving high accuracy, it is more important that a classification model achieves similar accuracy on raw and synthesized datasets for fidelity, even if the accuracy is low in both cases. As such, we compare the rankings of the 5 models when they are trained/tested on raw/synthetic data. Like NetShare, we compute Spearman’s rank correlation coefficient between the raw/synthetic data. Table 1  ###reference_### shows that NetDPSyn achieves the highest coefficient.\nWe also found NetDPSyn achieves similar or even better data utility than NetShare without DP. For example, the rank correlations are 0.70 TON and 0.90 CIDDS for NetShare (Table 3 (Yin et al., 2022  ###reference_b67###)), while 0.90 and 0.90 for NetDPSyn (Table 1  ###reference_###).\n###figure_3### ###table_1### Anomaly detection on packets.\nFor packet datasets, we leveraged NetML (Yang et al., 2020  ###reference_b65###), an open-source library to generate flow representations and leverage its the default one-class support vector machine (OCSVM) to detect abnormal packets. Like NetShare, we choose 5 modes of NetML: IAT, SIZE, IAT_SIZE, STATS, SAMP-NUMP (SN) and SAMP-SIZE (SS). As an example, STATS contains 10 statistical features from a flow, like flow duration, number of packets per second, etc.\nFor each round of running OCSVM, we obtain an anomaly ratio for the raw data () and one for the synthesized data (). We compute the relative error as . As NetML only accepts flows with at least two packets, a subset of packets can be used. Figure 4  ###reference_### shows the results.\nIn addition to PrivMRF being unable to run on the two packet datasets, we found that PGM also encounters “NaN” on CAIDA.\nThis is because\nin the dataset generated by PGM, only a few number of flows contain two packets.\nWe found NetDPSyn has comparable results as NetShare except SS. PGM has a very high relative error for SIZE and SS.\nWe also compute the Spearman’s rank correlation coefficient between the raw/synthetic data, and the result is shown in Table 2  ###reference_###. NetDPSyn performs best.\n###figure_4### ###table_2###"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "4.4. Efficiency",
+            "text": "We compare the efficiency of different methods by measuring their running time, as shown in Table 3  ###reference_###. NetDPSyn is much faster than NetShare and PGM in most cases, e.g., it is 5x and 2x faster than Netshare and PGM in processing CIDDS. PrivMRF is particularly slow, e.g., taking 240 minutes to synthesize TON, and it even exceeds the memory limit when processing datasets larger than TON. This is because PrivMRF selects too many marginals.\n###table_3###"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Conclusion and Future Works",
+            "text": "This paper introduces NetDPSyn, a method for synthesizing high-fidelity network traces with Differential Privacy. We take a drastically different path from prior works based on generative models like NetShare. Specifically, NetDPSyn uses DP as the core to capture the underlying distribution of the high-dimensional network traces and synthesize records from them under DP’s post-processing property. Our initial results are promising, showing significantly better data fidelity and efficiency than baseline methods like NetShare, PGM and PrivMRF, under the same DP privacy budget.\nLimitations and future works.\nWe consider our work as the first step, and we acknowledge a few limitations as listed below. 1) We model the temporal patterns with packet-arrival intervals, it is relatively coarse representation. NetShare might outperform NetDPSyn in downstream tasks that require complex temporal modeling. Combining NetDPSyn with recurrent neural networks (RNN) might lead to better results in this aspect. 2) NetDPSyn does not cover all types of network environment and data types (e.g., payload data). 3) NetDPSyn performs well when the number of attributes is relatively small (e.g. all tested datasets have no more than 15 attributes). High-dimensional data might lead to computational and memory inefficiencies, and we can integrate dimensionality reduction techniques to address this issue. 4) We did not evaluate advanced downstream tasks like graph-based anomaly detection (Oprea et al., 2015  ###reference_b53###), which could be an interesting problem to study in the future."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Ethics",
+            "text": "We evaluated NetDPSyn with the common downstream tasks like machine-learning-based classification and data sketching, using the same set of public datasets as NetShare. We do not foresee any ethical issue in this aspect. A potential concern is about the inference attack we conducted to evaluate the privacy leakage of the raw and synthesized data. We follow a similar attack procedure as Chanyaswad et al. (Chanyaswad et al., 2019  ###reference_b18###), focusing on assessing system vulnerabilities rather than attempting to de-anonymize any data. Only aggregated statistics like attack accuracy is derived. It is important to note that our intent was to underline the importance of robust privacy protections, not to compromise any individual’s anonymity."
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Workflow of NetDPSyn",
+            "text": "In Algorithm 1  ###reference_###, we show workflow of NetDPSyn in pseudo-code, consisting of pre-processing, marginal selection, noise addition, and record synthesis."
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Examples of Marginal Tables",
+            "text": "In Table 4  ###reference_###, we show examples of 1-way and 2-way marginal tables and their noisy versions.\n###table_4### ###table_5### ###table_6### ###table_7###"
+        },
+        {
+            "section_id": "Appendix 4",
+            "parent_section_id": null,
+            "section_name": "Appendix D Datasets and Baseline Models",
+            "text": "We obtained copies of datasets from the authors of NetShare, which are subsets of original datasets.\nIn Table 5  ###reference_###, we describe the basic statistics of each dataset.\nURG16 (Maciá-Fernández et al., 2018  ###reference_b46###): This dataset comprises network traffic collected from NetFlow v9 collectors within a Spanish ISP’s network, including various attacks. The specific data was gathered during the third week of March 2016.\nCIDDS (Ring et al., 2017  ###reference_b56###): The dataset replicates a small business environment featuring various clients and servers (such as email and web services) into which malicious traffic has been intentionally introduced. Each NetFlow entry is meticulously recorded, classified as benign or an attack, and categorized by attack type, including DoS, brute force, and port scans.\nTON_IoT (TON) (Moustafa, 2021  ###reference_b52###): TON is a collection representing telemetry from IoT sensors. Our evaluations focus on a subset of this dataset named “Train_Test_datasets.” Cyber-attacks, such as backdoor, DDoS, and injection, are simulated.\nCAIDA (cai, 2022  ###reference_b3###): This dataset has anonymized data gathered from high-speed monitors located on a commercial backbone network.\nData Center (DC) (Benson et al., 2010a  ###reference_b10###): It is a collection of packet captures from the ”UNI1” data center, which is used by (Benson et al., 2010b  ###reference_b11###).\nRegarding baseline models to compare with NetDPSyn, we mainly use the GAN-based NetShare.\nWe also consider PGM (McKenna et al., 2019  ###reference_b49###) and PrivMRF (Cai et al., 2021  ###reference_b15###), which are two other marginal-based synthesis approaches. These methods are briefly described below.\nGAN-based NetShare (Yin et al., 2022  ###reference_b67###). It uses a time-series generator to generate packets’ metadata and their measurements, and then uses one discriminator to differentiate the packet time series and another auxiliary discriminator to discriminate only on metadata. To better capture the header field correlation spanning multiple packets or epochs, NetShare splits the network data by flows and uses the time-series GAN to synthesize new flows in parallel. To fairly compare with NetDPSyn and other baseline models, we use its DP version that applies DP-SGD when training the time-series GAN.\nWe use its code from (net, 2023  ###reference_b5###).\nPGM (McKenna et al., 2019  ###reference_b49###). This approach concurrently selects marginal distributions and establishes the Bayesian network’s structure. It does so by iteratively optimizing the information gain using the exponential mechanism. Following this process, synthetic data is generated by sampling from the joint distribution derived from the established topology of the Bayesian network.\nThe major limitation of PGM is that the operator needs to manually provide a list of marginals for PGM to synthesize from.\nWe use its code from (pgm, 2020  ###reference_b2###).\nPrivMRF (Cai et al., 2021  ###reference_b15###). This method addresses the limitations of PGM by using a DP algorithm to automatically select a set of low-dimensional marginals. Selected marginals are used to construct a Markov random field (MRF), which models dependencies among attributes in the input data. The MRF then serves as the basis for generating synthetic data.\nWe use its code from (pri, 2023  ###reference_b6###).\n###figure_5### ###figure_6###"
+        },
+        {
+            "section_id": "Appendix 5",
+            "parent_section_id": null,
+            "section_name": "Appendix E Attribute-wise Measurement",
+            "text": "We measure the value distribution of individual attributes after synthesis. Like NetShare, for categorical attributes, we use Jensen-Shannon divergence (JSD) to measure the distance between the synthesized attribute and the raw attribute. For continuous attributes, we use Earth Mover’s Distance (EMD). Because different attributes have vastly different EMD ranges, we normalize the EMDs to  for better figure readability.\nRegarding categorical attributes, for both network flows and packets, we compute 5 metrics, including SA (relative frequency of srcip ranking in a descending way), DA (same metric for dstip), SP (port number distribution of srcport, ranging from 0 to 65535), DP (same metric for dstport), and PR (relative frequency of proto).\nRegarding continuous attributes, the metrics are different for network flows and packets. For flows, we directly compute EMD on ts, td, pkt, and byt. ts and td are in milliseconds.\nFor packets, we compute PS (Packet Size in bytes, same as pkt_len), PAT (Packet Arrival Time in milliseconds, same as ts), and FS (Flow Size, or the number of packets under an IP 5-tuple).\nThe explanations of the attributes are in Section 2.1  ###reference_###.\nIn Figure 5  ###reference_### and Figure 6  ###reference_###, we show the results on one network flow dataset (TON) and one packet dataset (CAIDA). For the categorical metrics in TON, NetDPSyn is consistently better than the other methods, with 30%-45% lower JSD.\nNetShare performs notably worse in PR, when the other methods have close to zero JSD.\nAchieving low JSD for PR should be relatively easy, as it only has 3 categorical values, TCP, UDP, and ICMP, but the noises amplified under DP-SGD (explained in Section 3.1  ###reference_###) significantly degrade the data fidelity after synthesized with NetShare.\nThe normalized EMDs are all similar, due to the raw EMDs are either very large (so close to 0.9) or very small (so close to 0.10). For CAIDA, NetDPSyn is only slightly worse than NetShare for PAT, and we speculate the time-series GAN used by NetShare offsets the noises added by DP-SGD. Notice that PrivMRF is not shown in Figure 6  ###reference_###, as it exceeds our memory limit.\n###figure_7###"
+        },
+        {
+            "section_id": "Appendix 6",
+            "parent_section_id": null,
+            "section_name": "Appendix F Ablation Study",
+            "text": "Noise scale.\nIn the default setting, we choose  and run all the experiments. Here, we reduce  to 1.0 and 0.1, which means the privacy protection becomes stronger, to assess its impact on the data fidelity. In\nFigure 7  ###reference_### shows the accuracy under different  on DT and RF measurements of TON. The result shows that NetDPSyn achieves consistent accuracy with much lower  with DT and RF.\nNext, we conduct a more comprehensive comparison between NetDPSyn and NetShare, with a much larger range of  (4.0, 8.0, 16.0, 32.0, 64.0,  and ).\nWe are interested in whether NetShare is able to match the performance of NetDPSyn with very large .\nIn Table 6  ###reference_###, we show the RF and DT classification accuracy on TON. For NetDPSyn, its accuracy climbs up to 0.94 after  reaches to 16.0. For NetShare, when , accuracy of DT and RF accuracy increase noticeably, but they do not exceed 0.4 and 0.6 under very large  (). Noticeably, NetShare without DP has around 0.6 accuracy on TON dataset (Figure 12 in  (Yin et al., 2022  ###reference_b67###)).\nIn Table 7  ###reference_###, we show the result on another dataset UGR16, but the accuracy does not change much under very large .\n###table_8### ###table_9### Comparison between GUMMI and GUM.\nFor record synthesis, we propose GUMMI to improve the efficiency. The key motivation is that when the update iteration is set to 200 (the default value used by PrivSyn), GUM consumed approximately 90% of the total time for a single experiment run.\nHere, we choose the task of classification on TON as an example to compare GUMMI and GUM. We choose 7 values for update iterations, {1, 2, 3, 4, 5, 10, 20}, and run NetDPSyn with GUMMI and GUM separately. The classification accuracy corresponding to each setup is shown in Figure 8  ###reference_###.\nAt the initial update iterations, the accuracy observed under GUM is significantly lower than GUMMI (0.45 vs 0.85 for the decision tree). The accuracy is similar after 10 update rounds.\nAs such, when record synthesis takes too long, especially for large network datasets, the operator can choose smaller update iteration numbers to obtain the results faster. This is especially helpful when the operator needs to search all possible parameters to find the best privacy-utility tradeoff in synthesis.\n###figure_8###"
+        },
+        {
+            "section_id": "Appendix 7",
+            "parent_section_id": null,
+            "section_name": "Appendix G Privacy Analysis under Inference Attacks",
+            "text": "We follow the basic MIA method (Yeom et al., 2018  ###reference_b66###) to attack the models (i.e., classifiers) trained on the raw dataset of TON, and we achieve 64.01% attack accuracy. We also tested MIA on the TON dataset synthesized by NetDPSyn, and the attack accuracy drops to 55.87% at . Under , it further drops to 40.85%.\nSince NetDPSyn follows record-level DP, for a synthesized packet dataset, it provides per-packet guarantee, which might not offer practical privacy guarantee. Different DP notions might be needed, e.g., user-level DP (Ghazi et al., 2021  ###reference_b34###), and we leave the analysis as a future work.\nChanyaswad et al.  (Chanyaswad et al., 2019  ###reference_b18###) conducted a similar privacy analysis by computing attack accuracy under MIA on the raw and their synthesized dataset (Realistic Sensor Displacement dataset). Similar results were obtained (around 72% and 50% attack accuracy on raw and  synthesized data, as shown in Figure 2 of  (Chanyaswad et al., 2019  ###reference_b18###)), and they conclude that data synthesis is effective to contain privacy leakage.\nYet, we acknowledge that the defense can be weakened under more powerful attacks in the real-world setting (Meeus et al., 2023  ###reference_b51###; Carlini et al., 2022  ###reference_b17###)."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T1.2.1.1\" style=\"font-size:90%;\">Table 1</span>. </span><span class=\"ltx_text\" id=\"S4.T1.3.2\" style=\"font-size:90%;\">Spearman’s rank correlation of prediction algorithms on TON, CIDDS and UGR16. The higher the better. “N/A” for PrivMRF at CIDDS and UGR16 as memory is exceeded.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T1.4\">\n<tr class=\"ltx_tr\" id=\"S4.T1.4.1\">\n<td class=\"ltx_td ltx_border_t\" id=\"S4.T1.4.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.1.2\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S4.T1.4.1.2.1\">NetDPSyn</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.1.3\">NetShare</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.1.4\">PGM</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.1.5\">PrivMRF</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.4.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T1.4.2.1\">TON</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.2.2\">0.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.2.3\">-0.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.2.4\">0.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.4.2.5\">-0.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.4.3.1\">CIDDS</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.4.3.2\">0.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.4.3.3\">-0.30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.4.3.4\">0.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.4.3.5\">N/A</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T1.4.4.1\">UGR16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.4.4.2\">0.45</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.4.4.3\">0.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.4.4.4\">0.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.4.4.5\">N/A</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 1. Spearman’s rank correlation of prediction algorithms on TON, CIDDS and UGR16. The higher the better. “N/A” for PrivMRF at CIDDS and UGR16 as memory is exceeded."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T2.2.1.1\" style=\"font-size:90%;\">Table 2</span>. </span><span class=\"ltx_text\" id=\"S4.T2.3.2\" style=\"font-size:90%;\">Rank correlation of NetML model for packet anomaly detection. The higher the better.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T2.4\">\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1\">\n<td class=\"ltx_td ltx_border_t\" id=\"S4.T2.4.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.2\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S4.T2.4.1.2.1\">NetDPSyn</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.3\">NetShare</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.4\">PGM</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.5\">PrivMRF</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T2.4.2.1\">CAIDA</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.2.2\">-0.48</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.2.3\">-0.82</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.2.4\">N/A</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.2.5\">N/A</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T2.4.3.1\">DC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.4.3.2\">0.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.4.3.3\">-0.65</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.4.3.4\">-0.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.4.3.5\">N/A</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 2. Rank correlation of NetML model for packet anomaly detection. The higher the better."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T3.2.1.1\" style=\"font-size:90%;\">Table 3</span>. </span><span class=\"ltx_text\" id=\"S4.T3.3.2\" style=\"font-size:90%;\">Running Time of each method in minutes.</span></figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T3.4\">\n<tr class=\"ltx_tr\" id=\"S4.T3.4.1\">\n<td class=\"ltx_td ltx_border_t\" id=\"S4.T3.4.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.1.2\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S4.T3.4.1.2.1\">NetDPSyn</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.1.3\">NetShare</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.1.4\">PGM</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.1.5\">PrivMRF</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T3.4.2.1\">TON</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.2.2\">10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.2.3\">27</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.2.4\">70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.4.2.5\">240</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.4.3.1\">CIDDS</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.3.2\">20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.3.3\">100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.3.4\">55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.3.5\">N/A</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.4.4.1\">UGR16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.2\">40</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.3\">94</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.4\">55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.5\">N/A</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T3.4.5.1\">CAIDA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.5.2\">35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.5.3\">30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.5.4\">54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.5.5\">N/A</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T3.4.6.1\">DC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.4.6.2\">20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.4.6.3\">100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.4.6.4\">24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.4.6.5\">N/A</td>\n</tr>\n</table>\n</figure>",
+            "capture": "Table 3. Running Time of each method in minutes."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T4\">\n<div class=\"ltx_flex_figure ltx_flex_table\">\n<div class=\"ltx_flex_cell ltx_flex_size_2\">\n<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st1\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st1.5\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st1.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st1.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st1.3.3.2\">82828</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st1.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st1.4.4.2\">68748</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st1.5.5.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st1.5.5.2\">27255</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st1.8.1.1\" style=\"font-size:90%;\">(a)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st1.9.2\" style=\"font-size:90%;\">1-way marginal for <span class=\"ltx_text ltx_font_typewriter\" id=\"A3.T4.st1.9.2.1\">dstport</span>.</span></figcaption>\n</figure>\n</div>\n<div class=\"ltx_flex_cell ltx_flex_size_2\">\n<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st2\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st2.4\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st2.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st2.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st2.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st2.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st2.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st2.3.3.2\">166494</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st2.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st2.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st2.4.4.2\">15951</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st2.7.1.1\" style=\"font-size:90%;\">(b)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st2.8.2\" style=\"font-size:90%;\">1-way marginal for <span class=\"ltx_text ltx_font_typewriter\" id=\"A3.T4.st2.8.2.1\">type</span>.</span></figcaption>\n</figure>\n</div>\n<div class=\"ltx_flex_break\"></div>\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st3\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st3.8\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st3.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st3.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st3.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st3.3.3.2\">74547.08</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.4.4.2\">554.71</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.5.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.5.5.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.5.5.2\">12297.88</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.6.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.6.6.2\">15396.66</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.7.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.7.7.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.7.7.2\">27247.02</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st3.8.8.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st3.8.8.2\">20.09</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st3.10.1.1\" style=\"font-size:90%;\">(c)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st3.11.2\" style=\"font-size:90%;\">2-way noisy marginal before marginal post-processing.</span></figcaption>\n</figure>\n</div>\n<div class=\"ltx_flex_break\"></div>\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st4\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st4.8\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st4.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st4.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st4.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st4.3.3.2\">74566</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.4.4.2\">558</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.5.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.5.5.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.5.5.2\">12308</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.6.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.6.6.2\">15364</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.7.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.7.7.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.7.7.2\">27255</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st4.8.8.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st4.8.8.2\">0</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st4.10.1.1\" style=\"font-size:90%;\">(d)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st4.11.2\" style=\"font-size:90%;\">Actual 2-way marginal.</span></figcaption>\n</figure>\n</div>\n</div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.4.1.1\" style=\"font-size:90%;\">Table 4</span>. </span><span class=\"ltx_text\" id=\"A3.T4.5.2\" style=\"font-size:90%;\">Marginal tables for <span class=\"ltx_text ltx_font_typewriter\" id=\"A3.T4.5.2.1\">dstport</span> and <span class=\"ltx_text ltx_font_typewriter\" id=\"A3.T4.5.2.2\">type</span> computed on TON dataset. Due to space limit, only the first few rows are shown.</span></figcaption>\n</figure>",
+            "capture": "(a) 1-way marginal for dstport."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st1\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st1.5\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st1.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st1.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st1.3.3.2\">82828</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st1.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st1.4.4.2\">68748</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st1.5.5.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st1.5.5.2\">27255</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st1.8.1.1\" style=\"font-size:90%;\">(a)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st1.9.2\" style=\"font-size:90%;\">1-way marginal for <span class=\"ltx_text ltx_font_typewriter\" id=\"A3.T4.st1.9.2.1\">dstport</span>.</span></figcaption>\n</figure>",
+            "capture": "(a) 1-way marginal for dstport."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st2\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st2.4\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st2.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st2.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st2.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st2.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st2.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st2.3.3.2\">166494</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st2.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st2.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st2.4.4.2\">15951</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st2.7.1.1\" style=\"font-size:90%;\">(b)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st2.8.2\" style=\"font-size:90%;\">1-way marginal for <span class=\"ltx_text ltx_font_typewriter\" id=\"A3.T4.st2.8.2.1\">type</span>.</span></figcaption>\n</figure>",
+            "capture": "(b) 1-way marginal for type."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st3\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st3.8\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st3.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st3.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st3.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st3.3.3.2\">74547.08</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.4.4.2\">554.71</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.5.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.5.5.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.5.5.2\">12297.88</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.6.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.6.6.2\">15396.66</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.7.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.7.7.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st3.7.7.2\">27247.02</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st3.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st3.8.8.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st3.8.8.2\">20.09</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st3.10.1.1\" style=\"font-size:90%;\">(c)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st3.11.2\" style=\"font-size:90%;\">2-way noisy marginal before marginal post-processing.</span></figcaption>\n</figure>",
+            "capture": "(c) 2-way noisy marginal before marginal post-processing."
+        },
+        "8": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel ltx_align_center\" id=\"A3.T4.st4\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A3.T4.st4.8\">\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st4.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A3.T4.st4.2.2.2\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st4.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T4.st4.3.3.2\">74566</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.4.4.2\">558</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.5.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.5.5.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.5.5.2\">12308</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.6.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.6.6.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.6.6.2\">15364</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.7.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.7.7.1\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T4.st4.7.7.2\">27255</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.st4.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st4.8.8.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T4.st4.8.8.2\">0</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A3.T4.st4.10.1.1\" style=\"font-size:90%;\">(d)</span> </span><span class=\"ltx_text\" id=\"A3.T4.st4.11.2\" style=\"font-size:90%;\">Actual 2-way marginal.</span></figcaption>\n</figure>",
+            "capture": "(d) Actual 2-way marginal."
+        },
+        "9": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A4.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A4.T5.7.1.1\" style=\"font-size:90%;\">Table 5</span>. </span><span class=\"ltx_text\" id=\"A4.T5.8.2\" style=\"font-size:90%;\">Summary of datasets used in our experiments. Domain is computed by summing the domain sizes from all attributes.</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A4.T5.5\" style=\"width:208.1pt;height:78.9pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-38.3pt,14.5pt) scale(0.730869532905537,0.730869532905537) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"A4.T5.5.5\">\n<tr class=\"ltx_tr\" id=\"A4.T5.5.5.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A4.T5.5.5.6.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.5.5.6.1.1\">Dataset</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.5.5.6.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.5.5.6.2.1\">Records</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.5.5.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.5.5.6.3.1\">Attributes</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.5.5.6.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.5.5.6.4.1\">Domain</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.5.5.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.5.5.6.5.1\">Label</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A4.T5.5.5.6.6\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.5.5.6.6.1\">Type</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.1.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"A4.T5.1.1.1.2\">TON</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.1.1.1.3\">295,497</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.1.1.1.4\">11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A4.T5.1.1.1.5\">type</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A4.T5.1.1.1.6\">flow</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A4.T5.2.2.2.2\">UGR16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.2.2.2.3\">1,000,000</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.2.2.2.4\">10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.2.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.2.2.2.5\">type</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A4.T5.2.2.2.6\">flow</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.3.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A4.T5.3.3.3.2\">CIDDS</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.3.3.3.3\">1,000,000</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.3.3.3.4\">11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.3.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.3.3.3.5\">type</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A4.T5.3.3.3.6\">flow</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.4.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"A4.T5.4.4.4.2\">CAIDA</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.4.4.4.3\">1,000,000</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.4.4.4.4\">15</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.4.4.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A4.T5.4.4.4.5\">flag</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A4.T5.4.4.4.6\">packet</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.5.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"A4.T5.5.5.5.2\">DC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A4.T5.5.5.5.3\">1,000,000</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A4.T5.5.5.5.4\">15</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A4.T5.5.5.5.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"A4.T5.5.5.5.5\">flag</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"A4.T5.5.5.5.6\">packet</td>\n</tr>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 5. Summary of datasets used in our experiments. Domain is computed by summing the domain sizes from all attributes."
+        },
+        "10": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A6.T6\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A6.T6.3\">\n<tr class=\"ltx_tr\" id=\"A6.T6.3.4\">\n<td class=\"ltx_td ltx_border_tt\" id=\"A6.T6.3.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"A6.T6.3.4.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T6.3.4.2.1\">DT</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"A6.T6.3.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T6.3.4.3.1\">RF</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T6.1.1.2\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"A6.T6.1.1.2.1\">NetDPSyn</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T6.1.1.3\">NetShare</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T6.1.1.4\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"A6.T6.1.1.4.1\">NetDPSyn</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.1.1.5\">NetShare</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.3.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.3.5.1\">4.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T6.3.5.2\">0.910</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T6.3.5.3\">0.213</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T6.3.5.4\">0.932</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T6.3.5.5\">0.368</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.3.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.3.6.1\">16.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.6.2\">0.941</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.6.3\">0.235</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.6.4\">0.954</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.3.6.5\">0.389</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.3.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.3.7.1\">32.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.7.2\">0.943</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.7.3\">0.257</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.7.4\">0.955</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.3.7.5\">0.413</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.3.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.3.8.1\">64.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.8.2\">0.946</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.8.3\">0.258</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.3.8.4\">0.955</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.3.8.5\">0.427</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.2.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.2.2.2\">0.947</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.2.2.3\">0.260</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T6.2.2.4\">0.956</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T6.2.2.5\">0.423</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T6.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"A6.T6.3.3.2\">0.948</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"A6.T6.3.3.3\">0.389</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"A6.T6.3.3.4\">0.957</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T6.3.3.5\">0.580</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A6.T6.8.2.1\" style=\"font-size:90%;\">Table 6</span>. </span><span class=\"ltx_text\" id=\"A6.T6.5.1\" style=\"font-size:90%;\">Comparison of TON (NetFlow) accuracy between <span class=\"ltx_text ltx_font_smallcaps\" id=\"A6.T6.5.1.1\">NetDPSyn</span> and NetShare with a large range of .</span></figcaption>\n</figure>",
+            "capture": "Table 6. Comparison of TON (NetFlow) accuracy between NetDPSyn and NetShare with a large range of ."
+        },
+        "11": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A6.T7\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"A6.T7.3\">\n<tr class=\"ltx_tr\" id=\"A6.T7.3.4\">\n<td class=\"ltx_td ltx_border_tt\" id=\"A6.T7.3.4.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"A6.T7.3.4.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T7.3.4.2.1\">DT</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"A6.T7.3.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A6.T7.3.4.3.1\">RF</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T7.1.1.2\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"A6.T7.1.1.2.1\">NetDPSyn</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T7.1.1.3\">NetShare</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T7.1.1.4\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"A6.T7.1.1.4.1\">NetDPSyn</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.1.1.5\">NetShare</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.3.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.3.5.1\">4.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T7.3.5.2\">0.976</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T7.3.5.3\">0.779</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"A6.T7.3.5.4\">0.986</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A6.T7.3.5.5\">0.870</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.3.6\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.3.6.1\">16.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.6.2\">0.978</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.6.3\">0.781</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.6.4\">0.987</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.3.6.5\">0.874</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.3.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.3.7.1\">32.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.7.2\">0.980</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.7.3\">0.781</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.7.4\">0.988</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.3.7.5\">0.875</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.3.8\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.3.8.1\">64.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.8.2\">0.983</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.8.3\">0.782</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.3.8.4\">0.988</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.3.8.5\">0.878</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.2.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.2.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.2.2.2\">0.986</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.2.2.3\">0.783</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"A6.T7.2.2.4\">0.990</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A6.T7.2.2.5\">0.878</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A6.T7.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T7.3.3.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"A6.T7.3.3.2\">0.989</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"A6.T7.3.3.3\">0.783</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"A6.T7.3.3.4\">0.992</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A6.T7.3.3.5\">0.879</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"A6.T7.8.2.1\" style=\"font-size:90%;\">Table 7</span>. </span><span class=\"ltx_text\" id=\"A6.T7.5.1\" style=\"font-size:90%;\">Comparison of UGR16 (NetFlow) accuracy between <span class=\"ltx_text ltx_font_smallcaps\" id=\"A6.T7.5.1.1\">NetDPSyn</span> and NetShare with a large range of .</span></figcaption>\n</figure>",
+            "capture": "Table 7. Comparison of UGR16 (NetFlow) accuracy between NetDPSyn and NetShare with a large range of ."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.05249v1_figure_1.png",
+            "caption": "Figure 1. High-level workflow of NetDPSyn.",
+            "url": "http://arxiv.org/html/2409.05249v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.05249v1_figure_2.png",
+            "caption": "Figure 2. Relative error of various sketch algorithms. The lower the better.",
+            "url": "http://arxiv.org/html/2409.05249v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.05249v1_figure_3.png",
+            "caption": "Figure 3. Classification accuracy of three flow datasets. The higher the better.",
+            "url": "http://arxiv.org/html/2409.05249v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2409.05249v1_figure_4.png",
+            "caption": "Figure 4. NetML results on two packet datasets. The lower the better.",
+            "url": "http://arxiv.org/html/2409.05249v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2409.05249v1_figure_5.png",
+            "caption": "Figure 5. TON (NetFlow) JSD and EMD. The lower the better.",
+            "url": "http://arxiv.org/html/2409.05249v1/x5.png"
+        },
+        "6": {
+            "figure_path": "2409.05249v1_figure_6.png",
+            "caption": "Figure 6. CAIDA (Packet) JSD and EMD. The lower the better.",
+            "url": "http://arxiv.org/html/2409.05249v1/x6.png"
+        },
+        "7": {
+            "figure_path": "2409.05249v1_figure_7.png",
+            "caption": "Figure 7. TON (NetFlow) accuracy with different ε𝜀\\varepsilonitalic_ε value. The higher the better.",
+            "url": "http://arxiv.org/html/2409.05249v1/x7.png"
+        },
+        "8": {
+            "figure_path": "2409.05249v1_figure_8.png",
+            "caption": "Figure 8. Comparison between GUMMI and GUM in update iterations from 1 to 20. The classification accuracies of DT and GB on TON are shown.",
+            "url": "http://arxiv.org/html/2409.05249v1/x8.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "PGM code repo.",
+                "author": "2020.",
+                "venue": "https://github.com/ryan112358/private-pgm.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "The CAIDA UCSD Anonymized Internet Traces.",
+                "author": "2022.",
+                "venue": "https://www.caida.org/catalog/datasets/passive_dataset.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Capture files from Mid-Atlantic CCDC.",
+                "author": "2022.",
+                "venue": "https://www.netresec.com/?page=MACCDC.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "NetShare code repo.",
+                "author": "2023.",
+                "venue": "https://github.com/netsharecmu/NetShare.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "PrivMRF code repo.",
+                "author": "2023.",
+                "venue": "https://github.com/caicre/PrivMRF.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Deep learning with differential privacy. In Proceedings of the 2016 ACM SIGSAC conference on computer and communications security. 308–318.",
+                "author": "Martin Abadi, Andy Chu, Ian Goodfellow, H Brendan McMahan, Ilya Mironov, Kunal Talwar, and Li Zhang. 2016.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Differentially private release of datasets using Gaussian copula.",
+                "author": "Hassan Jameel Asghar, Ming Ding, Thierry Rakotoarivelo, Sirine Mrabet, and Dali Kaafar. 2020.",
+                "venue": "Journal of Privacy and Confidentiality 10, 2 (2020).",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Stateful NAT64: Network Address and Protocol Translation from IPv6 Clients to IPv4 Servers.",
+                "author": "M Bagnulo, P Matthews, and I van Beijnum. 2011.",
+                "venue": "Technical Report.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Network traffic characteristics of data centers in the wild. In Proceedings of the 10th ACM SIGCOMM Internet Measurement Conference, IMC 2010, Melbourne, Australia - November 1-3, 2010, Mark Allman (Ed.). ACM, 267–280.",
+                "author": "Theophilus Benson, Aditya Akella, and David A. Maltz. 2010a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Network traffic characteristics of data centers in the wild. In Proceedings of the 10th ACM SIGCOMM conference on Internet measurement. 267–280.",
+                "author": "Theophilus Benson, Aditya Akella, and David A Maltz. 2010b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Time series analysis: forecasting and control.",
+                "author": "George EP Box, Gwilym M Jenkins, Gregory C Reinsel, and Greta M Ljung. 2015.",
+                "venue": "John Wiley & Sons.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Concentrated Differential Privacy: Simplifications, Extensions, and Lower Bounds. In Theory of Cryptography - 14th International Conference, TCC 2016-B (Lecture Notes in Computer Science, Vol. 9985), Martin Hirt and Adam D. Smith (Eds.). 635–658.",
+                "author": "Mark Bun and Thomas Steinke. 2016.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Intrusion Detection Datasets: An overview of datasets suitable for IDS research.",
+                "author": "Philipp Bönninghausen. 2024.",
+                "venue": "https://fkie-cad.github.io/intrusion-detection-datasets/content/all_datasets/.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Data Synthesis via Differentially Private Markov Random Fields.",
+                "author": "Kuntai Cai, Xiaoyu Lei, Jianxin Wei, and Xiaokui Xiao. 2021.",
+                "venue": "Proc. VLDB Endow. 14, 11 (jul 2021), 2190–2202.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "PrivLava: Synthesizing Relational Data with Foreign Keys under Differential Privacy.",
+                "author": "Kuntai Cai, Xiaokui Xiao, and Graham Cormode. 2023.",
+                "venue": "Proc. ACM Manag. Data 1, 2, Article 142 (jun 2023).",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Membership inference attacks from first principles. In 2022 IEEE Symposium on Security and Privacy (SP). IEEE, 1897–1914.",
+                "author": "Nicholas Carlini, Steve Chien, Milad Nasr, Shuang Song, Andreas Terzis, and Florian Tramer. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "RON-Gauss: Enhancing Utility in Non-Interactive Private Data Release.",
+                "author": "Thee Chanyaswad, Changchang Liu, and Prateek Mittal. 2019.",
+                "venue": "Proceedings on Privacy Enhancing Technologies 1 (2019), 26–46.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "PAC-GAN: Packet generation of network traffic using generative adversarial networks. In 2019 IEEE 10th Annual Information Technology, Electronics and Mobile Communication Conference (IEMCON). IEEE, 0728–0734.",
+                "author": "Adriel Cheng. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Workshop on Overcoming Measurement Barriers to Internet Research (WOMBIR 2021) Final Report.",
+                "author": "KC Claffy, David Clark, John Heidemann, Fabian Bustamante, Mattijs Jonker, Aaron Schulman, and Ellen Zegura. 2021.",
+                "venue": "ACM SIGCOMM Computer Communication Review 51, 3 (2021), 33–40.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Linear program reconstruction in practice.",
+                "author": "Aloni Cohen and Kobbi Nissim. 2018.",
+                "venue": "arXiv preprint arXiv:1810.05692 (2018).",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "An improved data stream summary: the count-min sketch and its applications.",
+                "author": "Graham Cormode and Shan Muthukrishnan. 2005.",
+                "venue": "Journal of Algorithms 55, 1 (2005), 58–75.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Synthetic Data: Methods, Use Cases, and Risks.",
+                "author": "Emiliano De Cristofaro. 2024.",
+                "venue": "IEEE Security & Privacy (2024).",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Differentially Private Diffusion Models.",
+                "author": "Tim Dockhorn, Tianshi Cao, Arash Vahdat, and Karsten Kreis. 2023.",
+                "venue": "Transactions on Machine Learning Research (2023).",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "LDPTrace: Locally Differentially Private Trajectory Synthesis.",
+                "author": "Yuntao Du, Yujia Hu, Zhikun Zhang, Ziquan Fang, Lu Chen, Baihua Zheng, and Yunjun Gao. 2023.",
+                "venue": "arXiv preprint arXiv:2302.06180 (2023).",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Calibrating noise to sensitivity in private data analysis. In Theory of Cryptography: Third Theory of Cryptography Conference,. Springer, 265–284.",
+                "author": "Cynthia Dwork, Frank McSherry, Kobbi Nissim, and Adam Smith. 2006.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Exposed! a survey of attacks on private data.",
+                "author": "Cynthia Dwork, Adam Smith, Thomas Steinke, and Jonathan Ullman. 2017.",
+                "venue": "Annual Review of Statistics and Its Application 4 (2017), 61–84.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "DPNeT: Differentially private network traffic synthesis with generative adversarial networks. In IFIP Annual Conference on Data and Applications Security and Privacy. Springer, 3–21.",
+                "author": "Liyue Fan and Akarsh Pokkunuru. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Privacy amplification by iteration. In 2018 IEEE 59th Annual Symposium on Foundations of Computer Science (FOCS). IEEE, 521–532.",
+                "author": "Vitaly Feldman, Ilya Mironov, Kunal Talwar, and Abhradeep Thakurta. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Differentially Private Generative Adversarial Networks for Time Series, Continuous, and Discrete Open Data. In ICT Systems Security and Privacy Protection, Vol. 562. Springer, 151–164.",
+                "author": "Lorenzo Frigerio, Anderson Santana de Oliveira, Laurent Gomez, and Patrick Duverger. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Growing synthetic data through differentially-private vine copulas.",
+                "author": "Sébastien Gambs, Frédéric Ladouceur, Antoine Laurent, and Alexandre Roy-Gaumond. 2021.",
+                "venue": "Proc. Priv. Enhancing Technol. 2021, 3 (2021), 122–141.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Understanding database reconstruction attacks on public data.",
+                "author": "Simson Garfinkel, John M Abowd, and Christian Martindale. 2019.",
+                "venue": "Commun. ACM 62, 3 (2019), 46–53.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Differentially Private Diffusion Models Generate Useful Synthetic Images.",
+                "author": "Sahra Ghalebikesabi, Leonard Berrada, Sven Gowal, Ira Ktena, Robert Stanforth, Jamie Hayes, Soham De, Samuel L. Smith, Olivia Wiles, and Borja Balle. 2023.",
+                "venue": "CoRR abs/2302.13861 (2023).",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "User-level differentially private learning via correlated sampling.",
+                "author": "Badih Ghazi, Ravi Kumar, and Pasin Manurangsi. 2021.",
+                "venue": "Advances in Neural Information Processing Systems 34 (2021), 20172–20184.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "A packet-length-adjustable attention model based on bytes embedding using flow-wgan for smart cybersecurity.",
+                "author": "Luchao Han, Yiqiang Sheng, and Xuewen Zeng. 2019.",
+                "venue": "IEEE Access 7 (2019), 82913–82926.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "TAPAS: a Toolbox for Adversarial Privacy Auditing of Synthetic Data.",
+                "author": "Florimond Houssiau, James Jordon, Samuel N. Cohen, Owen Daniel, Andrew Elliott, James Geddes, Callum Mole, Camila Rangel-Smith, and Lukasz Szpruch. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "SoK: Privacy-Preserving Data Synthesis.",
+                "author": "Yuzheng Hu, Fan Wu, Qinbin Li, Yunhui Long, Gonzalo Munilla Garrido, Chang Ge, Bolin Ding, David Forsyth, Bo Li, and Dawn Song. 2023.",
+                "venue": "arXiv preprint arXiv:2307.02106 (2023).",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Institutional privacy risks in sharing DNS data. In Proceedings of the Applied Networking Research Workshop. 69–75.",
+                "author": "Basileal Imana, Aleksandra Korolova, and John Heidemann. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "NetDiffusion: Network Data Augmentation Through Protocol-Constrained Traffic Generation.",
+                "author": "Xi Jiang, Shinan Liu, Aaron Gember-Jacobson, Arjun Nitin Bhagoji, Paul Schmitt, Francesco Bronzino, and Nick Feamster. 2023.",
+                "venue": "arXiv preprint arXiv:2310.08543 (2023).",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Differentially private synthesization of multi-dimensional data using copula functions. In Advances in database technology: proceedings. International conference on extending database technology, Vol. 2014. NIH Public Access, 475.",
+                "author": "Haoran Li, Li Xiong, and Xiaoqian Jiang. 2014.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Meticulously Selecting 1% of the Dataset for Pre-training! Generating Differentially Private Images Data with Semantics Query.",
+                "author": "Kecen Li, Chen Gong, Zhixiang Li, Yuzhong Zhao, Xinwen Hou, and Tianhao Wang. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "PEARL: Data Synthesis via Private Embeddings and Adversarial Reconstruction Learning. In International Conference on Learning Representations.",
+                "author": "Seng Pei Liew, Tsubasa Takahashi, and Michihiko Ueno. 2022.",
+                "venue": "https://openreview.net/forum?id=M6M8BEmd6dq",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Using gans for sharing networked time series data: Challenges, initial promise, and open questions. In Proceedings of the ACM Internet Measurement Conference. 464–483.",
+                "author": "Zinan Lin, Alankar Jain, Chen Wang, Giulia Fanti, and Vyas Sekar. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Nitrosketch: Robust and general sketch-based monitoring in software switches.",
+                "author": "Zaoxing Liu, Ran Ben-Basat, Gil Einziger, Yaron Kassner, Vladimir Braverman, Roy Friedman, and Vyas Sekar. 2019.",
+                "venue": "In Proceedings of the ACM Special Interest Group on Data Communication. 334–350.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "One sketch to rule them all: Rethinking network flow monitoring with univmon. In Proceedings of the 2016 ACM SIGCOMM Conference. 101–114.",
+                "author": "Zaoxing Liu, Antonis Manousis, Gregory Vorsanger, Vyas Sekar, and Vladimir Braverman. 2016.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "UGR’16: A new dataset for the evaluation of cyclostationarity-based network IDSs.",
+                "author": "Gabriel Maciá-Fernández, José Camacho, Roberto Magán-Carrión, Pedro García-Teodoro, and Roberto Therón. 2018.",
+                "venue": "Comput. Secur. 73 (2018), 411–424.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "AIM: An Adaptive and Iterative Mechanism for Differentially Private Synthetic Data.",
+                "author": "Ryan McKenna, Brett Mullins, Daniel Sheldon, and Gerome Miklau. 2022.",
+                "venue": "Proc. VLDB Endow. 15, 11 (2022), 2599–2612.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Relaxed marginal consistency for differentially private query answering.",
+                "author": "Ryan McKenna, Siddhant Pradhan, Daniel R Sheldon, and Gerome Miklau. 2021.",
+                "venue": "Advances in Neural Information Processing Systems 34 (2021), 20696–20707.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Graphical-model based estimation and inference for differential privacy. In Proceedings of the 36th International Conference on Machine Learning, ICML (Proceedings of Machine Learning Research, Vol. 97). PMLR, 4435–4444.",
+                "author": "Ryan McKenna, Daniel Sheldon, and Gerome Miklau. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Differentially-private network trace analysis.",
+                "author": "Frank McSherry and Ratul Mahajan. 2010.",
+                "venue": "ACM SIGCOMM Computer Communication Review 40, 4 (2010), 123–134.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Achilles’ heels: vulnerable record identification in synthetic data publishing. In European Symposium on Research in Computer Security. Springer, 380–399.",
+                "author": "Matthieu Meeus, Florent Guepin, Ana-Maria Creţu, and Yves-Alexandre de Montjoye. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "A new distributed architecture for evaluating AI-based security systems at the edge: Network TON_IoT datasets.",
+                "author": "Nour Moustafa. 2021.",
+                "venue": "Sustainable Cities and Society 72 (2021), 102994.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Detection of early-stage enterprise infection by mining large-scale log data. In 2015 45th Annual IEEE/IFIP International Conference on Dependable Systems and Networks. IEEE, 45–56.",
+                "author": "Alina Oprea, Zhou Li, Ting-Fang Yen, Sang H Chin, and Sumayah Alrwais. 2015.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Priview: practical differentially private release of marginal contingency tables. In Proceedings of the 2014 ACM SIGMOD international conference on Management of data. 1435–1446.",
+                "author": "Wahbeh Qardaji, Weining Yang, and Ninghui Li. 2014.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "Flow-based network traffic generation using generative adversarial networks.",
+                "author": "Markus Ring, Daniel Schlör, Dieter Landes, and Andreas Hotho. 2019.",
+                "venue": "Computers & Security 82 (2019), 156–172.",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Creation of flow-based data sets for intrusion detection.",
+                "author": "Markus Ring, Sarah Wunderlich, Dominik Grüdl, Dieter Landes, and Andreas Hotho. 2017.",
+                "venue": "Journal of Information Warfare 16, 4 (2017), 41–54.",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "NetDiffus: Network Traffic Generation by Diffusion Models through Time-Series Imaging.",
+                "author": "Nirhoshan Sivaroopan, Dumindu Bandara, Chamara Madarasingha, Guilluame Jourjon, Anura Jayasumana, and Kanchana Thilakarathna. 2023a.",
+                "venue": "arXiv preprint arXiv:2310.04429 (2023).",
+                "url": null
+            }
+        },
+        {
+            "57": {
+                "title": "SyNIG: Synthetic Network Traffic Generation through Time Series Imaging. In 2023 IEEE 48th Conference on Local Computer Networks (LCN). IEEE, 1–9.",
+                "author": "Nirhoshan Sivaroopan, Chamara Madarasingha, Shashika Muramudalige, Guillaume Jourjon, Anura Jayasumana, and Kanchana Thilakarathna. 2023b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "58": {
+                "title": "Synthetic data–anonymisation groundhog day. In 31st USENIX Security Symposium (USENIX Security 22). 1451–1468.",
+                "author": "Theresa Stadler, Bristena Oprisanu, and Carmela Troncoso. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "59": {
+                "title": "Privacy-Preserving In-Context Learning with Differentially Private Few-Shot Generation.",
+                "author": "Xinyu Tang, Richard Shin, Huseyin A. Inan, Andre Manoel, Fatemehsadat Mireshghallah, Zinan Lin, Sivakanth Gopi, Janardhan Kulkarni, and Robert Sim. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "60": {
+                "title": "PrivTrace: Differentially Private Trajectory Synthesis by Adaptive Markov Model. In USENIX Security Symposium 2023.",
+                "author": "Haiming Wang, Zhikun Zhang, Tianhao Wang, Shibo He, Michael Backes, Jiming Chen, and Yang Zhang. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "61": {
+                "title": "PacketCGAN: Exploratory study of class imbalance for encrypted traffic classification using CGAN. In ICC 2020-2020 IEEE International Conference on Communications (ICC). IEEE, 1–7.",
+                "author": "Pan Wang, Shuhang Li, Feng Ye, Zixuan Wang, and Moxuan Zhang. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "62": {
+                "title": "Prefix-preserving ip address anonymization: Measurement-based security evaluation and a new cryptography-based scheme. In 10th IEEE International Conference on Network Protocols, 2002. Proceedings. IEEE, 280–289.",
+                "author": "Jun Xu, Jinliang Fan, Mostafa H Ammar, and Sue B Moon. 2002.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "63": {
+                "title": "Modeling tabular data using conditional gan.",
+                "author": "Lei Xu, Maria Skoularidou, Alfredo Cuesta-Infante, and Kalyan Veeramachaneni. 2019.",
+                "venue": "Advances in neural information processing systems 32 (2019).",
+                "url": null
+            }
+        },
+        {
+            "64": {
+                "title": "A comparative study of network traffic representations for novelty detection.",
+                "author": "Kun Yang, Samory Kpotufe, and Nick Feamster. 2020.",
+                "venue": "arXiv preprint arXiv:2006.16993 (2020).",
+                "url": null
+            }
+        },
+        {
+            "65": {
+                "title": "Privacy risk in machine learning: Analyzing the connection to overfitting. In 2018 IEEE 31st computer security foundations symposium (CSF). IEEE, 268–282.",
+                "author": "Samuel Yeom, Irene Giacomelli, Matt Fredrikson, and Somesh Jha. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "66": {
+                "title": "Practical gan-based synthetic ip header trace generation using netshare. In Proceedings of the ACM SIGCOMM 2022 Conference. 458–472.",
+                "author": "Yucheng Yin, Zinan Lin, Minhao Jin, Giulia Fanti, and Vyas Sekar. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "67": {
+                "title": "PATE-GAN: Generating Synthetic Data with Differential Privacy Guarantees. In International Conference on Learning Representations.",
+                "author": "Jinsung Yoon, James Jordon, and Mihaela van der Schaar. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "68": {
+                "title": "PrivGraph: Differentially Private Graph Data Publication by Exploiting Community Information. In 32nd USENIX Security Symposium, USENIX Security 2023. USENIX Association, 3241–3258.",
+                "author": "Quan Yuan, Zhikun Zhang, Linkang Du, Min Chen, Peng Cheng, and Mingyang Sun. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "69": {
+                "title": "Synthetic Text Generation with Differential Privacy: A Simple and Practical Recipe. In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers). 1321–1342.",
+                "author": "Xiang Yue, Huseyin Inan, Xuechen Li, Girish Kumar, Julia McAnallen, Hoda Shajari, Huan Sun, David Levitan, and Robert Sim. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "70": {
+                "title": "PrivBayes: private data release via bayesian networks. In International Conference on Management of Data, SIGMOD. ACM, 1423–1434.",
+                "author": "Jun Zhang, Graham Cormode, Cecilia M. Procopiuc, Divesh Srivastava, and Xiaokui Xiao. 2014.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "71": {
+                "title": "PrivSyn: Differentially Private Data Synthesis. In 30th USENIX Security Symposium (USENIX Security 21). 929–946.",
+                "author": "Zhikun Zhang, Tianhao Wang, Ninghui Li, Jean Honorio, Michael Backes, Shibo He, Jiming Chen, and Yang Zhang. 2021.",
+                "venue": "",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.05249v1",
+    "Chart": [
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "3.1": [
+                "We revisit the generative-model-based approaches for trace synthesis and argue that they cannot rigorously guard users’ privacy.",
+                "In fact, Stadler et al.",
+                "found the generative models like CTGAN (Xu et al., 2019 ) suffer from linkage attacks, which allows an attacker to infer the presence of a record in the original dataset with high confidence (Stadler et al., 2022 ).",
+                "Though DP has been considered to harden the generative models (Yin et al., 2022 ; Fan and Pokkunuru, 2021 ), we found they all choose DP-SGD (Abadi et al., 2016 ), which clips each gradient and adds Gaussian noise to make the generative models fulfill -DP.",
+                "However, the data utility can be significantly worse.",
+                "For example, Table 5 of (Yin et al., 2022 ) shows the Earth Mover’s Distance (EMD) is increased from 0.10 (without DP-SGD) to 0.35 (with DP-SGD), even under a very large .",
+                "In fact, DP-SGD is known to add excessive noises due to that its privacy guarantee is proved on each SGD step (Feldman et al., 2018 ).",
+                "Instead of synthesizing network records with generative models and modifying them to fulfill DP, we choose to capture the underlying distributions of the original data and synthesize network records from them after DP protects them.",
+                "By doing so, we can directly control the privacy-utility tradeoff on the data distributions and avoid adding excessive noises.",
+                "Figure 1 shows the general workflow of our approach.",
+                "To generate DP-protected correlations, we extend a prior work PrivSyn (Zhang et al., 2021 ) which handles high-dimensional datasets by automatically selecting and constructing noisy marginal tables that capture the data distributions.",
+                "It turns out to be more effective and efficient than the approaches based on probabilistic graphical model (e.g., Bayesian network (Zhang et al., 2014 ) and Markov Random Fields (McKenna et al., 2021 , 2019 , 2022 )) as shown in our evaluation.",
+                "We incorporate the network domain knowledge to adapt PrivSyn for network traces, by 1) developing a new binning technique to pre-process continuous attribute values; 2) augmenting the network traces with temporal features; 3) applying various protocol constraints for data consistency; 4) bootstrapping Gradually Update Method (GUM) of PrivSyn with an initialized dataset to scale up the synthesis process.",
+                "NetDPSyn consists of 3 main steps.",
+                "First, it pre-processes the network traces with data binning and feature addition.",
+                "Then, it selects 2-way marginals under an optimization procedure, publishes them by adding Gaussian noises, and post-processes the marginal tables to apply protocol-related restrictions for consistency.",
+                "Finally, it synthesizes the network traces from the marginal tables.",
+                "The workflow of NetDPSyn with pseudo-code is shown in Appendix B ."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "Many network applications leverage sketching to create a compact, efficient data structure for summarizing and analyzing network traffic in real-time.",
+                "Like NetShare, we consider 4 common sketching algorithms, including Count-Min Sketch (CMS) (Cormode and Muthukrishnan, 2005 ), Count Sketch (CS) (Cormode and Muthukrishnan, 2005 ), Universal Monitoring (UM) (Liu et al., 2016 ), and NitroSketch (NS) (Liu et al., 2019 ).",
+                "The threshold for heavy hitters is set to 0.1%.",
+                "We compute relative error for heavy hitter count estimation between synthesized and raw data.",
+                "Assuming the errors for synthesized and raw data are and , the relative error is .",
+                "We use two packet datasets, CAIDA and DC, for this task and compute heavy hitter counts on CAIDA’s srcip and DC’s dstip.",
+                "As the sketching algorithms have randomness, we run each sketch 10 times.",
+                "In Figure 2 , we show the results of 4 sketching methods on the datasets, and NetShare is significantly worse than the other methods, except for NitroSketch on DC.",
+                "In fact, NetShare performs particularly worse for simpler sketching algorithms, like CSM on DC (12x relative error compared to NetDPSyn) and CS on CAIDA (9x relative error compared to NetDPSyn).",
+                "NetDPSyn outperforms PGM in CAIDA when CSM and CS are used.",
+                "For PrivMRF, we found it cannot run on DC and CAIDA as it exceeds our machine’s memory."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "Next, we consider machine-learning tasks, which highly depend on feature engineering, to assess whether the attribute correlations are preserved.",
+                "Classification on flows.",
+                "Anomaly detection is a key use case on network flows.",
+                "We consider 3 datasets, including TON, UGR16, and CIDDS, for this task.",
+                "For TON, we use its type attribute as the classification label, which describes the attack type (10 categorical values including “normal”, “ddos”, etc.).",
+                "For UGR16 and CIDDS, we use their binary label attribute (benign or malicious) as the classification label.",
+                "All attributes except the classification label are used as features.",
+                "We randomly split each data into 80% for training and 20% for testing333NetShare claimed to split the data by time orders in the paper.",
+                "We initially followed the same data split method for TON, but the classification accuracy even on raw data is low.",
+                "We found most of the simulated attacks in TON happen at the end of the period, so the training data will not contain sufficient attack records if splitting by time orders.",
+                "and we measured classification accuracy, which is defined as , where TP, TN, FP and FN are true positives, true negatives, false positives and false negatives.",
+                "We implemented five common models: Decision Tree (DT), Logistic Regression (LR), Random Forest (RF), Gradient Boosting (GB), and Multi-layer Perceptron (MLP).",
+                "Figure 3 compares the classification accuracy of the 3 datasets.",
+                "The performance gap on TON is most prominent, as the data generated by PGM and NetDPSyn lead to close accuracy as the raw data (e.g., 0.987 for Raw data, 0.889 for NetDPSyn, 0.886 for PGM with DT), but the data from NetShare lead to significantly lower accuracy (e.g., 0.235 with DT).",
+                "The accuracy with LR is low for all models, mainly due to the simplicity of LR.",
+                "For UGR16 and CIDDS, the data generated by most methods lead to very high accuracy, which is close to the accuracy on raw data.",
+                "This is mainly because the classification label is binary and the data is highly imbalanced, so achieving high accuracy is much easier (e.g., even predicting every row as benign on UGR16 achieves 0.997 accuracy).",
+                "Still, the data from NetShare lead to 0.1 to 0.2 lower accuracy on UGR16.",
+                "Instead of always achieving high accuracy, it is more important that a classification model achieves similar accuracy on raw and synthesized datasets for fidelity, even if the accuracy is low in both cases.",
+                "As such, we compare the rankings of the 5 models when they are trained/tested on raw/synthetic data.",
+                "Like NetShare, we compute Spearman’s rank correlation coefficient between the raw/synthetic data.",
+                "Table 1 shows that NetDPSyn achieves the highest coefficient.",
+                "We also found NetDPSyn achieves similar or even better data utility than NetShare without DP.",
+                "For example, the rank correlations are 0.70 TON and 0.90 CIDDS for NetShare (Table 3 (Yin et al., 2022 )), while 0.90 and 0.90 for NetDPSyn (Table 1 ).",
+                "Anomaly detection on packets.",
+                "For packet datasets, we leveraged NetML (Yang et al., 2020 ), an open-source library to generate flow representations and leverage its the default one-class support vector machine (OCSVM) to detect abnormal packets.",
+                "Like NetShare, we choose 5 modes of NetML: IAT, SIZE, IAT_SIZE, STATS, SAMP-NUMP (SN) and SAMP-SIZE (SS).",
+                "As an example, STATS contains 10 statistical features from a flow, like flow duration, number of packets per second, etc.",
+                "For each round of running OCSVM, we obtain an anomaly ratio for the raw data () and one for the synthesized data ().",
+                "We compute the relative error as .",
+                "As NetML only accepts flows with at least two packets, a subset of packets can be used.",
+                "Figure 4 shows the results.",
+                "In addition to PrivMRF being unable to run on the two packet datasets, we found that PGM also encounters “NaN” on CAIDA.",
+                "This is because in the dataset generated by PGM, only a few number of flows contain two packets.",
+                "We found NetDPSyn has comparable results as NetShare except SS.",
+                "PGM has a very high relative error for SIZE and SS.",
+                "We also compute the Spearman’s rank correlation coefficient between the raw/synthetic data, and the result is shown in Table 2 .",
+                "NetDPSyn performs best."
+            ]
+        },
+        "4": {
+            "4.3": [
+                "Next, we consider machine-learning tasks, which highly depend on feature engineering, to assess whether the attribute correlations are preserved.",
+                "Classification on flows.",
+                "Anomaly detection is a key use case on network flows.",
+                "We consider 3 datasets, including TON, UGR16, and CIDDS, for this task.",
+                "For TON, we use its type attribute as the classification label, which describes the attack type (10 categorical values including “normal”, “ddos”, etc.).",
+                "For UGR16 and CIDDS, we use their binary label attribute (benign or malicious) as the classification label.",
+                "All attributes except the classification label are used as features.",
+                "We randomly split each data into 80% for training and 20% for testing333NetShare claimed to split the data by time orders in the paper.",
+                "We initially followed the same data split method for TON, but the classification accuracy even on raw data is low.",
+                "We found most of the simulated attacks in TON happen at the end of the period, so the training data will not contain sufficient attack records if splitting by time orders.",
+                "and we measured classification accuracy, which is defined as , where TP, TN, FP and FN are true positives, true negatives, false positives and false negatives.",
+                "We implemented five common models: Decision Tree (DT), Logistic Regression (LR), Random Forest (RF), Gradient Boosting (GB), and Multi-layer Perceptron (MLP).",
+                "Figure 3 compares the classification accuracy of the 3 datasets.",
+                "The performance gap on TON is most prominent, as the data generated by PGM and NetDPSyn lead to close accuracy as the raw data (e.g., 0.987 for Raw data, 0.889 for NetDPSyn, 0.886 for PGM with DT), but the data from NetShare lead to significantly lower accuracy (e.g., 0.235 with DT).",
+                "The accuracy with LR is low for all models, mainly due to the simplicity of LR.",
+                "For UGR16 and CIDDS, the data generated by most methods lead to very high accuracy, which is close to the accuracy on raw data.",
+                "This is mainly because the classification label is binary and the data is highly imbalanced, so achieving high accuracy is much easier (e.g., even predicting every row as benign on UGR16 achieves 0.997 accuracy).",
+                "Still, the data from NetShare lead to 0.1 to 0.2 lower accuracy on UGR16.",
+                "Instead of always achieving high accuracy, it is more important that a classification model achieves similar accuracy on raw and synthesized datasets for fidelity, even if the accuracy is low in both cases.",
+                "As such, we compare the rankings of the 5 models when they are trained/tested on raw/synthetic data.",
+                "Like NetShare, we compute Spearman’s rank correlation coefficient between the raw/synthetic data.",
+                "Table 1 shows that NetDPSyn achieves the highest coefficient.",
+                "We also found NetDPSyn achieves similar or even better data utility than NetShare without DP.",
+                "For example, the rank correlations are 0.70 TON and 0.90 CIDDS for NetShare (Table 3 (Yin et al., 2022 )), while 0.90 and 0.90 for NetDPSyn (Table 1 ).",
+                "Anomaly detection on packets.",
+                "For packet datasets, we leveraged NetML (Yang et al., 2020 ), an open-source library to generate flow representations and leverage its the default one-class support vector machine (OCSVM) to detect abnormal packets.",
+                "Like NetShare, we choose 5 modes of NetML: IAT, SIZE, IAT_SIZE, STATS, SAMP-NUMP (SN) and SAMP-SIZE (SS).",
+                "As an example, STATS contains 10 statistical features from a flow, like flow duration, number of packets per second, etc.",
+                "For each round of running OCSVM, we obtain an anomaly ratio for the raw data () and one for the synthesized data ().",
+                "We compute the relative error as .",
+                "As NetML only accepts flows with at least two packets, a subset of packets can be used.",
+                "Figure 4 shows the results.",
+                "In addition to PrivMRF being unable to run on the two packet datasets, we found that PGM also encounters “NaN” on CAIDA.",
+                "This is because in the dataset generated by PGM, only a few number of flows contain two packets.",
+                "We found NetDPSyn has comparable results as NetShare except SS.",
+                "PGM has a very high relative error for SIZE and SS.",
+                "We also compute the Spearman’s rank correlation coefficient between the raw/synthetic data, and the result is shown in Table 2 .",
+                "NetDPSyn performs best."
+            ]
+        },
+        "5": {},
+        "6": {},
+        "7": {},
+        "8": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "4.3": [
+                "Next, we consider machine-learning tasks, which highly depend on feature engineering, to assess whether the attribute correlations are preserved.",
+                "Classification on flows.",
+                "Anomaly detection is a key use case on network flows.",
+                "We consider 3 datasets, including TON, UGR16, and CIDDS, for this task.",
+                "For TON, we use its type attribute as the classification label, which describes the attack type (10 categorical values including “normal”, “ddos”, etc.).",
+                "For UGR16 and CIDDS, we use their binary label attribute (benign or malicious) as the classification label.",
+                "All attributes except the classification label are used as features.",
+                "We randomly split each data into 80% for training and 20% for testing333NetShare claimed to split the data by time orders in the paper.",
+                "We initially followed the same data split method for TON, but the classification accuracy even on raw data is low.",
+                "We found most of the simulated attacks in TON happen at the end of the period, so the training data will not contain sufficient attack records if splitting by time orders.",
+                "and we measured classification accuracy, which is defined as , where TP, TN, FP and FN are true positives, true negatives, false positives and false negatives.",
+                "We implemented five common models: Decision Tree (DT), Logistic Regression (LR), Random Forest (RF), Gradient Boosting (GB), and Multi-layer Perceptron (MLP).",
+                "Figure 3 compares the classification accuracy of the 3 datasets.",
+                "The performance gap on TON is most prominent, as the data generated by PGM and NetDPSyn lead to close accuracy as the raw data (e.g., 0.987 for Raw data, 0.889 for NetDPSyn, 0.886 for PGM with DT), but the data from NetShare lead to significantly lower accuracy (e.g., 0.235 with DT).",
+                "The accuracy with LR is low for all models, mainly due to the simplicity of LR.",
+                "For UGR16 and CIDDS, the data generated by most methods lead to very high accuracy, which is close to the accuracy on raw data.",
+                "This is mainly because the classification label is binary and the data is highly imbalanced, so achieving high accuracy is much easier (e.g., even predicting every row as benign on UGR16 achieves 0.997 accuracy).",
+                "Still, the data from NetShare lead to 0.1 to 0.2 lower accuracy on UGR16.",
+                "Instead of always achieving high accuracy, it is more important that a classification model achieves similar accuracy on raw and synthesized datasets for fidelity, even if the accuracy is low in both cases.",
+                "As such, we compare the rankings of the 5 models when they are trained/tested on raw/synthetic data.",
+                "Like NetShare, we compute Spearman’s rank correlation coefficient between the raw/synthetic data.",
+                "Table 1 shows that NetDPSyn achieves the highest coefficient.",
+                "We also found NetDPSyn achieves similar or even better data utility than NetShare without DP.",
+                "For example, the rank correlations are 0.70 TON and 0.90 CIDDS for NetShare (Table 3 (Yin et al., 2022 )), while 0.90 and 0.90 for NetDPSyn (Table 1 ).",
+                "Anomaly detection on packets.",
+                "For packet datasets, we leveraged NetML (Yang et al., 2020 ), an open-source library to generate flow representations and leverage its the default one-class support vector machine (OCSVM) to detect abnormal packets.",
+                "Like NetShare, we choose 5 modes of NetML: IAT, SIZE, IAT_SIZE, STATS, SAMP-NUMP (SN) and SAMP-SIZE (SS).",
+                "As an example, STATS contains 10 statistical features from a flow, like flow duration, number of packets per second, etc.",
+                "For each round of running OCSVM, we obtain an anomaly ratio for the raw data () and one for the synthesized data ().",
+                "We compute the relative error as .",
+                "As NetML only accepts flows with at least two packets, a subset of packets can be used.",
+                "Figure 4 shows the results.",
+                "In addition to PrivMRF being unable to run on the two packet datasets, we found that PGM also encounters “NaN” on CAIDA.",
+                "This is because in the dataset generated by PGM, only a few number of flows contain two packets.",
+                "We found NetDPSyn has comparable results as NetShare except SS.",
+                "PGM has a very high relative error for SIZE and SS.",
+                "We also compute the Spearman’s rank correlation coefficient between the raw/synthetic data, and the result is shown in Table 2 .",
+                "NetDPSyn performs best."
+            ]
+        },
+        "2": {
+            "4.3": [
+                "Next, we consider machine-learning tasks, which highly depend on feature engineering, to assess whether the attribute correlations are preserved.",
+                "Classification on flows.",
+                "Anomaly detection is a key use case on network flows.",
+                "We consider 3 datasets, including TON, UGR16, and CIDDS, for this task.",
+                "For TON, we use its type attribute as the classification label, which describes the attack type (10 categorical values including “normal”, “ddos”, etc.).",
+                "For UGR16 and CIDDS, we use their binary label attribute (benign or malicious) as the classification label.",
+                "All attributes except the classification label are used as features.",
+                "We randomly split each data into 80% for training and 20% for testing333NetShare claimed to split the data by time orders in the paper.",
+                "We initially followed the same data split method for TON, but the classification accuracy even on raw data is low.",
+                "We found most of the simulated attacks in TON happen at the end of the period, so the training data will not contain sufficient attack records if splitting by time orders.",
+                "and we measured classification accuracy, which is defined as , where TP, TN, FP and FN are true positives, true negatives, false positives and false negatives.",
+                "We implemented five common models: Decision Tree (DT), Logistic Regression (LR), Random Forest (RF), Gradient Boosting (GB), and Multi-layer Perceptron (MLP).",
+                "Figure 3 compares the classification accuracy of the 3 datasets.",
+                "The performance gap on TON is most prominent, as the data generated by PGM and NetDPSyn lead to close accuracy as the raw data (e.g., 0.987 for Raw data, 0.889 for NetDPSyn, 0.886 for PGM with DT), but the data from NetShare lead to significantly lower accuracy (e.g., 0.235 with DT).",
+                "The accuracy with LR is low for all models, mainly due to the simplicity of LR.",
+                "For UGR16 and CIDDS, the data generated by most methods lead to very high accuracy, which is close to the accuracy on raw data.",
+                "This is mainly because the classification label is binary and the data is highly imbalanced, so achieving high accuracy is much easier (e.g., even predicting every row as benign on UGR16 achieves 0.997 accuracy).",
+                "Still, the data from NetShare lead to 0.1 to 0.2 lower accuracy on UGR16.",
+                "Instead of always achieving high accuracy, it is more important that a classification model achieves similar accuracy on raw and synthesized datasets for fidelity, even if the accuracy is low in both cases.",
+                "As such, we compare the rankings of the 5 models when they are trained/tested on raw/synthetic data.",
+                "Like NetShare, we compute Spearman’s rank correlation coefficient between the raw/synthetic data.",
+                "Table 1 shows that NetDPSyn achieves the highest coefficient.",
+                "We also found NetDPSyn achieves similar or even better data utility than NetShare without DP.",
+                "For example, the rank correlations are 0.70 TON and 0.90 CIDDS for NetShare (Table 3 (Yin et al., 2022 )), while 0.90 and 0.90 for NetDPSyn (Table 1 ).",
+                "Anomaly detection on packets.",
+                "For packet datasets, we leveraged NetML (Yang et al., 2020 ), an open-source library to generate flow representations and leverage its the default one-class support vector machine (OCSVM) to detect abnormal packets.",
+                "Like NetShare, we choose 5 modes of NetML: IAT, SIZE, IAT_SIZE, STATS, SAMP-NUMP (SN) and SAMP-SIZE (SS).",
+                "As an example, STATS contains 10 statistical features from a flow, like flow duration, number of packets per second, etc.",
+                "For each round of running OCSVM, we obtain an anomaly ratio for the raw data () and one for the synthesized data ().",
+                "We compute the relative error as .",
+                "As NetML only accepts flows with at least two packets, a subset of packets can be used.",
+                "Figure 4 shows the results.",
+                "In addition to PrivMRF being unable to run on the two packet datasets, we found that PGM also encounters “NaN” on CAIDA.",
+                "This is because in the dataset generated by PGM, only a few number of flows contain two packets.",
+                "We found NetDPSyn has comparable results as NetShare except SS.",
+                "PGM has a very high relative error for SIZE and SS.",
+                "We also compute the Spearman’s rank correlation coefficient between the raw/synthetic data, and the result is shown in Table 2 .",
+                "NetDPSyn performs best."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "Next, we consider machine-learning tasks, which highly depend on feature engineering, to assess whether the attribute correlations are preserved.",
+                "Classification on flows.",
+                "Anomaly detection is a key use case on network flows.",
+                "We consider 3 datasets, including TON, UGR16, and CIDDS, for this task.",
+                "For TON, we use its type attribute as the classification label, which describes the attack type (10 categorical values including “normal”, “ddos”, etc.).",
+                "For UGR16 and CIDDS, we use their binary label attribute (benign or malicious) as the classification label.",
+                "All attributes except the classification label are used as features.",
+                "We randomly split each data into 80% for training and 20% for testing333NetShare claimed to split the data by time orders in the paper.",
+                "We initially followed the same data split method for TON, but the classification accuracy even on raw data is low.",
+                "We found most of the simulated attacks in TON happen at the end of the period, so the training data will not contain sufficient attack records if splitting by time orders.",
+                "and we measured classification accuracy, which is defined as , where TP, TN, FP and FN are true positives, true negatives, false positives and false negatives.",
+                "We implemented five common models: Decision Tree (DT), Logistic Regression (LR), Random Forest (RF), Gradient Boosting (GB), and Multi-layer Perceptron (MLP).",
+                "Figure 3 compares the classification accuracy of the 3 datasets.",
+                "The performance gap on TON is most prominent, as the data generated by PGM and NetDPSyn lead to close accuracy as the raw data (e.g., 0.987 for Raw data, 0.889 for NetDPSyn, 0.886 for PGM with DT), but the data from NetShare lead to significantly lower accuracy (e.g., 0.235 with DT).",
+                "The accuracy with LR is low for all models, mainly due to the simplicity of LR.",
+                "For UGR16 and CIDDS, the data generated by most methods lead to very high accuracy, which is close to the accuracy on raw data.",
+                "This is mainly because the classification label is binary and the data is highly imbalanced, so achieving high accuracy is much easier (e.g., even predicting every row as benign on UGR16 achieves 0.997 accuracy).",
+                "Still, the data from NetShare lead to 0.1 to 0.2 lower accuracy on UGR16.",
+                "Instead of always achieving high accuracy, it is more important that a classification model achieves similar accuracy on raw and synthesized datasets for fidelity, even if the accuracy is low in both cases.",
+                "As such, we compare the rankings of the 5 models when they are trained/tested on raw/synthetic data.",
+                "Like NetShare, we compute Spearman’s rank correlation coefficient between the raw/synthetic data.",
+                "Table 1 shows that NetDPSyn achieves the highest coefficient.",
+                "We also found NetDPSyn achieves similar or even better data utility than NetShare without DP.",
+                "For example, the rank correlations are 0.70 TON and 0.90 CIDDS for NetShare (Table 3 (Yin et al., 2022 )), while 0.90 and 0.90 for NetDPSyn (Table 1 ).",
+                "Anomaly detection on packets.",
+                "For packet datasets, we leveraged NetML (Yang et al., 2020 ), an open-source library to generate flow representations and leverage its the default one-class support vector machine (OCSVM) to detect abnormal packets.",
+                "Like NetShare, we choose 5 modes of NetML: IAT, SIZE, IAT_SIZE, STATS, SAMP-NUMP (SN) and SAMP-SIZE (SS).",
+                "As an example, STATS contains 10 statistical features from a flow, like flow duration, number of packets per second, etc.",
+                "For each round of running OCSVM, we obtain an anomaly ratio for the raw data () and one for the synthesized data ().",
+                "We compute the relative error as .",
+                "As NetML only accepts flows with at least two packets, a subset of packets can be used.",
+                "Figure 4 shows the results.",
+                "In addition to PrivMRF being unable to run on the two packet datasets, we found that PGM also encounters “NaN” on CAIDA.",
+                "This is because in the dataset generated by PGM, only a few number of flows contain two packets.",
+                "We found NetDPSyn has comparable results as NetShare except SS.",
+                "PGM has a very high relative error for SIZE and SS.",
+                "We also compute the Spearman’s rank correlation coefficient between the raw/synthetic data, and the result is shown in Table 2 .",
+                "NetDPSyn performs best."
+            ],
+            "4.4": [
+                "We compare the efficiency of different methods by measuring their running time, as shown in Table 3 .",
+                "NetDPSyn is much faster than NetShare and PGM in most cases, e.g., it is 5x and 2x faster than Netshare and PGM in processing CIDDS.",
+                "PrivMRF is particularly slow, e.g., taking 240 minutes to synthesize TON, and it even exceeds the memory limit when processing datasets larger than TON.",
+                "This is because PrivMRF selects too many marginals."
+            ]
+        },
+        "4": {
+            "3.2": [
+                "Fields with large domain sizes could lead to excessive noise under DP mechanisms like Gaussian mechanisms, and PrivSyn combines all low-count values into a new value, but this approach would remove too many low-count values or merge values that are not relevant.",
+                "We found this approach is particularly problematic for network traces, and we propose a finer-grained method to bin different network fields disparately based on their distribution and types.",
+                "As the first step, we use a type-dependent binning method on each attribute, and consider 5 field types.",
+                "1) IP (srcip and dstip): we bin the low-count IP addresses by the /30 prefix.",
+                "2) Port (srcport and dstport): we keep a list of common ports under 1024 away from the binning process, and bin the higher port numbers by 10.",
+                "3) Categorical attributes (e.g., proto and label) with small domain size are not binned.",
+                "4) Integer and floating-point attributes (pkt, byt and td): they are binned under log transformation, i.e., , which results in much smaller number of bins than linear binning.",
+                "5) Timestamp (ts): we handle them with a new method detailed in the end of this subsection.",
+                "After the type-dependent binning, we perform another round of frequency-dependent binning, to further aggregate the bins with small frequencies.",
+                "As frequency is related to the actual raw data, to control the information leakage introduced in this step, we apply DP before making the bin selection.",
+                "In particular, for each attribute, we publish noisy 1-way marginals by applying Gaussian Mechanism (see “Adding Noise to Marginals” in Section 3.3 ) on the marginal cell count (e.g., in Table 4 of Appendix C ), with a portion of privacy budget.",
+                "Capturing temporal pattern.",
+                "Inspired by (Lin et al., 2020 ), we create another field tsdiff (the differences between timestamps) from the ts field, which will be treated the same as other fields under data binning, marginal-table selection, etc.",
+                "Instead of directly computing tsdiff on two adjacent time-ordered records, we group the records by an identifier, e.g., the IP 5-tuple, and compute the tsdiff in each group.",
+                "We focus on the group-wise tsdiff as the activities of different groups are less likely to correlate.",
+                "We use tsdiff to represent the temporal patterns because it reflects packet-arrival intervals, which are widely used in downstream applications, like autocorrelation (Box et al., 2015 )."
+            ]
+        },
+        "5": {
+            "3.1": [
+                "We revisit the generative-model-based approaches for trace synthesis and argue that they cannot rigorously guard users’ privacy.",
+                "In fact, Stadler et al.",
+                "found the generative models like CTGAN (Xu et al., 2019 ) suffer from linkage attacks, which allows an attacker to infer the presence of a record in the original dataset with high confidence (Stadler et al., 2022 ).",
+                "Though DP has been considered to harden the generative models (Yin et al., 2022 ; Fan and Pokkunuru, 2021 ), we found they all choose DP-SGD (Abadi et al., 2016 ), which clips each gradient and adds Gaussian noise to make the generative models fulfill -DP.",
+                "However, the data utility can be significantly worse.",
+                "For example, Table 5 of (Yin et al., 2022 ) shows the Earth Mover’s Distance (EMD) is increased from 0.10 (without DP-SGD) to 0.35 (with DP-SGD), even under a very large .",
+                "In fact, DP-SGD is known to add excessive noises due to that its privacy guarantee is proved on each SGD step (Feldman et al., 2018 ).",
+                "Instead of synthesizing network records with generative models and modifying them to fulfill DP, we choose to capture the underlying distributions of the original data and synthesize network records from them after DP protects them.",
+                "By doing so, we can directly control the privacy-utility tradeoff on the data distributions and avoid adding excessive noises.",
+                "Figure 1 shows the general workflow of our approach.",
+                "To generate DP-protected correlations, we extend a prior work PrivSyn (Zhang et al., 2021 ) which handles high-dimensional datasets by automatically selecting and constructing noisy marginal tables that capture the data distributions.",
+                "It turns out to be more effective and efficient than the approaches based on probabilistic graphical model (e.g., Bayesian network (Zhang et al., 2014 ) and Markov Random Fields (McKenna et al., 2021 , 2019 , 2022 )) as shown in our evaluation.",
+                "We incorporate the network domain knowledge to adapt PrivSyn for network traces, by 1) developing a new binning technique to pre-process continuous attribute values; 2) augmenting the network traces with temporal features; 3) applying various protocol constraints for data consistency; 4) bootstrapping Gradually Update Method (GUM) of PrivSyn with an initialized dataset to scale up the synthesis process.",
+                "NetDPSyn consists of 3 main steps.",
+                "First, it pre-processes the network traces with data binning and feature addition.",
+                "Then, it selects 2-way marginals under an optimization procedure, publishes them by adding Gaussian noises, and post-processes the marginal tables to apply protocol-related restrictions for consistency.",
+                "Finally, it synthesizes the network traces from the marginal tables.",
+                "The workflow of NetDPSyn with pseudo-code is shown in Appendix B ."
+            ]
+        },
+        "6": {},
+        "7": {},
+        "8": {},
+        "9": {},
+        "10": {},
+        "11": {}
+    },
+    "image_result": {
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20
+                ]
+            }
+        },
+        "4": {
+            "4.3": {
+                "related_sentences_ids": [
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.3": {
+                "related_sentences_ids": [
+                    22,
+                    23,
+                    24,
+                    25
+                ]
+            }
+        },
+        "2": {
+            "4.3": {
+                "related_sentences_ids": [
+                    32,
+                    33
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    24
+                ]
+            },
+            "4.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3
+                ]
+            }
+        },
+        "4": {
+            "3.2": {
+                "related_sentences_ids": [
+                    11
+                ]
+            }
+        },
+        "5": {
+            "3.1": {
+                "related_sentences_ids": [
+                    5
+                ]
+            }
+        }
+    }
+}

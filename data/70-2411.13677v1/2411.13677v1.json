@@ -1,0 +1,1221 @@
+{
+    "title": "Bimanual Dexterity for Complex Tasks",
+    "abstract": "To train generalist robot policies, machine learning methods often require a substantial amount of expert human teleoperation data. An ideal robot for humans collecting data is one that closely mimics them: bimanual arms and dexterous hands. However, creating such a bimanual teleoperation system with over 50 DoF is a significant challenge. To address this, we introduce BiDex, an extremely dexterous, low-cost, low-latency and portable bimanual dexterous teleoperation system which relies on motion capture gloves and teacher arms. We compare BiDex to a Vision Pro teleoperation system and a SteamVR system and find BiDex to produce better quality data for more complex tasks at a faster rate. Additionally, we show BiDex operating a mobile bimanual robot for in the wild tasks. Please refer to https://bidex-teleop.github.io for video results and instructions to recreate BiDex. The robot hands ($5k) and teleoperation system ($7k) is readily reproducible and can be used on many robot arms including two xArms ($16k).",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "General-purpose robots in human environments will need to perform a wide variety of challenging manipulation tasks. This ranges from intricate movements like screwing in small objects, to cutting vegetables, to operating tools to being able to move large objects like furniture. These are tasks built around humans, and correspond to activities that people can perform. The versatility of human hands in particular is essential for finer-grained tasks ranging from writing and creating art to typing on keyboards. Hence one approach to building such versatile robot systems is to use a hardware form factor that resembles humans with two arms each equipped with a dexterous multi-fingered hands.\nWith the advent of data-driven machine learning methods and low-cost hardware there has been renewed interest in humanoids and dexterous hands. There is great promise for machine learning approaches to enable effective autonomous control for high-dimensional robot systems using large amounts of data [2  ###reference_ib2###, 3  ###reference_ib3###, 4  ###reference_ib4###, 5  ###reference_ib5###, 6  ###reference_ib6###]. A key question remains: how do we collect high-quality expert data for bimanual robots? Such a data collection system must be low-cost, easy to setup and use, low-latency and most importantly accurate enough. It should be effortless for the teleoperator to collect high quality data of robots performing complex tasks of interest to train robot policies.\nTo address this problem, VR headsets have become increasingly prevalent due to their easy-to-use internal body tracking systems [7  ###reference_ib7###, 8  ###reference_ib8###]. However we find that wrist tracking is often jittery and the finger tracking is inaccurate. To mitigate this, SteamVR [9  ###reference_ib9###] uses LiDAR which provides less noisy estimates, but requires external tracking devices which doesn’t allow for data collection for mobile robot setups. For even higher fidelity readings, there is work that uses motion capture and reflective marker-based approaches such as Vicon or Optitrack[10  ###reference_ib10###] but they are extremely expensive and difficult to setup. An aspect of motion capture technology that has been used in robot learning in recent years are wearable gloves [11  ###reference_ib11###, 1  ###reference_ib1###, 12  ###reference_ib12###, 13  ###reference_ib13###] for hand tracking which records human fingertip position using EMF sensors. We use the accuracte Manus Meta glove as part of our system. [14  ###reference_ib14###]\nFor arm tracking, researchers in the robotics community have been recently using joint-level teleoperation for 2-finger grippers [15  ###reference_ib15###, 16  ###reference_ib16###]. Wu et al. [16  ###reference_ib16###]. They find that a low-cost 3D printed scaled teacher arm model that has the same kinematic link structure of a large robot arm can be used for accurate and effective teleoperation. These methods only provide one DOF of finger tracking instead of the twenty two plus DOF of the human hand. Our key insight is to develop a system that combines this joint-based arm tracking along with a Mocap fingertip glove to achieve accurate low-cost teleoperation of an arm and hand system.\nOur contribution is BiDex, a system for dexterous low-cost teleoperation system for bimanual hands and arms in-the-wild in any environment. To operate, the user wears two motion capture gloves and moves naturally to complete everyday dexterous tasks. The gloves captures accurate finger tracking to map motions naturally to the robot hands. The GELLO [16  ###reference_ib16###] inspired arm tracking accurately tracks the human wrist position and joint angles for the robot arm. The data collected by the system can be used to train effective policies using imitation learning, after which the bimanual robot system can perform the task autonomously. BiDex costs around $6k for a pair of Manus gloves and few hundred dollars for the arm teleoperation which works for many existing robot arms. Even including the robot arms ($8k xArms x2) and robot hands used in our demonstration ($3k LEAP Hand V2 x2), the total cost is under $30k. We compare the accuracy and speed of data collection to other commonly used systems: the VR headset and SteamVR. We release videos of our results and instructions to recreate the setup on our website at https://bidex-teleop.github.io  ###reference_bidex-teleop.github.io###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": "Robot Arm Teleop Many common approaches to teleoperation include using joysticks, space mouses [17  ###reference_ib17###], vision-based methods, [18  ###reference_ib18###, 19  ###reference_ib19###], and VR headsets [20  ###reference_ib20###, 8  ###reference_ib8###, 7  ###reference_ib7###] which control arms with inverse kinematics. Joint based teleoperated control has been used in areas such as kinesthetic teaching, Brantner and Khatib [21  ###reference_ib21###], ABB YuMi [22  ###reference_ib22###] and Da Vinci Machines [23  ###reference_ib23###], and recently [24  ###reference_ib24###, 25  ###reference_ib25###] introduced a low-cost version of this with mirroring Trossen Robot arms. GELLO [16  ###reference_ib16###] uses light and inexpensive teacher arms that are 3D printed to control full size robot arms, a system we use in our BiDex due to its lost-cost, accurate, portable design.\nRobot Hand Teleop\nThe high dimensionality makes tracking human hands particularly difficult. To control robot hands, many vision-based techniques such as [26  ###reference_ib26###, 27  ###reference_ib27###, 19  ###reference_ib19###] do not require specialized equipment but are not that accurate. Shadow Hand developed a professional system that uses SteamVR and two gloves to control two Shadow Hands [28  ###reference_ib28###]. Recently, bimanual robot hands and tracking have become accessible for academic labs. Dexcap uses LEAP Hand [1  ###reference_ib1###] and tracks the human with gloves and a SLAM-based robot camera. [11  ###reference_ib11###] Hato uses a VR headset and controller to control two 6 DOF Psyonic Hands [29  ###reference_ib29###, 30  ###reference_ib30###]. A key question in controlling robot hands is how to map the human hand configuration to robot hand joints. These papers introduce inverse kinematics based methods that optimize pinch grasps between the human and robot hands [11  ###reference_ib11###, 26  ###reference_ib26###, 19  ###reference_ib19###, 27  ###reference_ib27###].\nMotion Capture Motion capture and graphics contributions often are useful in the robotic teleoperation domain. Outside-in mocap approaches use external sensing technology to track the human body or other objects in the scene. SteamVR uses external lasers and worn wireless laser receivers. [9  ###reference_ib9###] Vicon-based systems use reflective balls and external cameras to track. Inside-out approaches such as XSens [31  ###reference_ib31###] or Rokoko suit rely on IMUs on the body but these often drift over time and require recalibration [32  ###reference_ib32###, 29  ###reference_ib29###]. For hand data, many vision-based approaches such as Frankmocap [33  ###reference_ib33###] return MANO [34  ###reference_ib34###] parameters which can be converted to robot hand joint angles.\nLearning from Expert Demonstrations Recently the robot learning community has seen notable success in learning from demonstrations driven by the development of imitation learning algorithms [35  ###reference_ib35###, 36  ###reference_ib36###]. Complementing these advances, significant efforts have been made to scale up robotic datasets to facilitate more capable robotic systems [37  ###reference_ib37###, 38  ###reference_ib38###, 39  ###reference_ib39###, 40  ###reference_ib40###]. Despite these efforts, acquiring robotics data remains an expensive and challenging endeavor. To address these issues, developments in low-cost hardware have been instrumental in democratizing access to robotic technology, enabling more widespread research and application [41  ###reference_ib41###, 24  ###reference_ib24###, 25  ###reference_ib25###, 42  ###reference_ib42###]. However, these systems are primarily focused on simple gripper functionalities; and the challenge of achieving more intricate dexterity and intuitive control in robotic systems motivates our bimanual dexterous teleop system."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Bimanual Robot Hand and Arm System",
+            "text": "We present BiDex, a system that allows any operator to effortlessly teleoperate a bimanual robot hand and arm setup. BiDex is designed to be exceptionally precise, affordable, low-latency, and portable, enabling control of any human-like pair of dexterous hands, even those with over 20 degrees of freedom. It achieves accurate tracking of the human hand using a Manus VR glove-based system [14  ###reference_ib14###] and human arm tracking through a GELLO-inspired system [16  ###reference_ib16###]. We outline the process for sending commands and collecting data with bimanual hands in Alg.1  ###reference_###. Importantly, our solution functions seamlessly in both tabletop and mobile environments, as it requires no external tracking devices and is highly portable. In Section 5  ###reference_###, we demonstrate that our system is highly intuitive, precise, and cost-effective compared to widely used methods today, such as VR headsets and SteamVR, across two different pairs of open-source robot hands, LEAP Hand [1  ###reference_ib1###] and LEAP Hand V2 [43  ###reference_ib43###]."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Multi-fingered Hand Tracking",
+            "text": "A hand tracking system must deliver accurate, low-latency joint information for the human hand, which has over 20 degrees of freedom. Many current vision-based tracking solutions, such as those using FrankMocap [33  ###reference_ib33###, 44  ###reference_ib44###] or VR headsets, often face significant inaccuracies due to occlusions and varying lighting conditions, as discussed in Section 5  ###reference_###. In contrast, recent motion capture gloves that utilize EMF sensors provide significantly more accurate tracking without being overly expensive. They avoid the occlusion issues common in vision-based methods and offer detailed data on the skeletal joint structure of the human hand. Additionally, these gloves can be worn comfortably without hindering movement. In BiDex, we opt for the Manus Glove [14  ###reference_ib14###], which has demonstrated reliable tracking performance without overheating or suffering from calibration problems as seen with alternatives like the Rokoko gloves [32  ###reference_ib32###, 29  ###reference_ib29###]. However, mapping this data from the human hand to a robot hand remains challenging due to differences in their morphological structures. How can we translate commands from the operator’s fingers to a robot hand that may have a different kinematic configuration?\nIf the kinematic structure of the robot hand is roughly human-like, one approach would be to directly map the joint angles from human finger joints to those of the robot hand. Although these gloves do not provide true joint angles, they can compute them using an inverse kinematics solver applied to a standard human skeleton. However, if the robot fingers differ significantly in size and proportions from human fingers, the resulting motions may not align properly. The human thumb, in particular, has a complex joint configuration that many robot hands fail to replicate accurately, complicating intuitive thumb control. This can lead to inaccuracies in pinch grasps, negatively impacting the reliability of task performance, as effective manipulation heavily depends on the relative positions of the fingertips.\nPrevious work [26  ###reference_ib26###, 19  ###reference_ib19###] has addressed this challenge by ensuring that pinch grasps are consistent between human and robot hands. Wang et al. [11  ###reference_ib11###] demonstrated that effective mapping can be achieved by optimizing the joint positions of the fingertip and penultimate joint (DIP) on each finger in relation to the wrist, ensuring similarity between the human and robot hands through an SDLS IK solver [45  ###reference_ib45###]. We employ the Manus gloves [14  ###reference_ib14###] using a similar inverse kinematics approach, which allows for precise pinch grasps and proper thumb positioning.\n###figure_1###"
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Arm Tracking",
+            "text": "Our system must accurately track the human wrist pose to control two robot arms. Traditionally, various methods have been developed by both the motion capture and robotics communities. However, many of these approaches rely on calibrated external tracking devices which either are costly or have high latency. These external tracking devices are also non-portable, making it hard to scale to mobile systems. Instead, we leverage key insights from Zhao et al. [15  ###reference_ib15###], Wu et al. [16  ###reference_ib16###] which both use lighter teacher arms attached to the human arm to control a robot arm and hand system. Specifically we follow the GELLO system from Wu et al. [16  ###reference_ib16###] to teleoperate a full size robot arms. A key question is how to mount this arm-tracking system on a human wrist and hand. If the robot hand is mounted on the arm in a human-like way, then the glove needs to be mounted in a human-like way on the teacher arm to match. However, this orientation means that the human arm will be parallel with the teacher arm and constantly collide with it. This is jarring for the operator and uncomfortable.\nIn BiDex, we mount the robot hands underneath the arms in the same orientation as if it were a gripper as in Figure 1  ###reference_###. When mirroring this in the teacher arm, the human arm and teacher arm output are perpendicular to each other and do not collide which is more comfortable.\nBecause of the weight of the motion capture glove, we must adjust the teacher arm to be more robust. This includes adding a strong bearing to the base joint of the teacher arm and adding rubber bands to bias additional joints back to the center of the joint range."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Robot Configurations",
+            "text": "Tabletop Manipulation\nFor our tabletop setup, the robotic arms are positioned to face each other similar to Zhao et al. [15  ###reference_ib15###] while the GELLO teaching arms mirror this configuration. Compared to a side-by-side configuration like in Wang et al. [11  ###reference_ib11###], this setup has three main benefits: 1) the human operators avoid collisions with the teacher arms; 2) the setup allows better visibility of the workspace, which will be otherwise occluded by a side-by-side robot arm configuration; 3) and finally, the robot arms have a wider shared workspace.\nMobile Manipulation\nBiDex operates without the need for external tracking systems and is lightweight, making it well-suited for mobile settings. The teacher arms are mounted on a compact mobile cart. For the mobile robot, we attach two robot arms to an articulated torso capable of moving upward to reach high objects and downward toward the ground, similar to the PR2 [46  ###reference_ib46###], as shown in Figure 1  ###reference_###. The robotic assembly, which includes the arms and torso, is mounted on an AgileX Ranger Mini, allowing for movement in any SE(2) direction [47  ###reference_ib47###, 48  ###reference_ib48###]. A secondary operator uses a joystick to control the mobile base and manage task resets.\n###figure_2###"
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiment Setup",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Baseline Teleoperation Approaches",
+            "text": "Vision based VR Headset\nIn recent years, the accessibility of low-cost VR headsets using multi-camera hand tracking has made them popular for teleoperation such as in [7  ###reference_ib7###, 8  ###reference_ib8###] As a baseline we use the Apple Vision Pro which returns both finger data similar to MANO parameters [44  ###reference_ib44###] and wrist coordinate frame data. The finger data is used in the same way as with BiDex through inverse kinematics-based retargeting and commanded onto the robot hands. The wrist data is reoriented, passed through inverse kinematics and the final joint configuration is commanded to the arms.\nSteamVR Tracking\nSteamVR, commonly used in the video gaming community has also seen recent interest in the robotics community from industry [28  ###reference_ib28###] and academia alike. [12  ###reference_ib12###, 49  ###reference_ib49###] It uses active powered laser lighthouses that must be carefully placed around the perimeter of the workspace. Wearable pucks with IMUs and laser receivers are worn on the body of the operator. In our experiment the operator wears one tracker on each wrist and one tracker on their belly. The wrist position is determined relative to the belly pose, mapped to the robot arm, and the joint angles are computed using inverse kinematics. The hand tracking gloves are the same as in BiDex."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Choice of Dexterous End-Effectors",
+            "text": "Leap Hand\nLEAP Hand, introduced by Shaw et al. [1  ###reference_ib1###] is a low-cost, easy-to-assemble robot hand with 16 DOF and 4 fingers. LEAP Hand introduces a novel joint configuration that optimizes for dexterity as well as human-like grasping. We use this hand for many experiments in the paper as it is a readily available dexterous hand available for comparison studies.\nLEAP Hand V2\nWe would like a hand that is smaller and more compliant than LEAP Hand. LEAP Hand V2 is crafted to mimic the suppleness and strength of the human hand with fingers that have a 3D-printed flexible outer skin paired with a sturdy inner framework resembling bones. These fingers do not break but instead bend and flex upon impact. We also introduce an active articulated palm which integrates two motorized joints, one spanning the fingers and another for the thumb, enabling natural tight grasping. LEAP Hand V2 contains 21 degrees of freedom and is sized to resemble a human hand, easy to assemble and is economical. Because of the human-like size and kinematics, it is easy to retarget to and can complete many more dexterous tasks successfully."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Task Descriptions",
+            "text": "Tabletop In Handover, the robot picks up a pringles can and passes it from its right hand to its left hand in the air. In Pour, the robot pours from a glass bottle in one hand into a plastic cup held by the other hand. In Tabletop Cup Stack the agent stacks one cup into another cup in the other hand.\nMobile\nIn Transport Box, the agent moves a box from one table to another table using two hands. In Mobile Chair Push, the agent needs to grasp a chair, and then align it with a table. In Clear Trash, the robot clears trash from the table into a dustbin. We visualize the chair push and clear trash tasks in Figure 2  ###reference_###."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Results",
+            "text": "We investigate BiDex teleoperating in both the tabletop scenario and in the mobile in-the-wild scenario against a few baselines. For these comparisons, we use LEAP Hand by Shaw et al. [1  ###reference_ib1###] because it is an open source easy to assemble robot hand that is readily attainable by any robotics lab. We also use BiDex with the more recent LEAP Hand v2, which is made of a combination of rigid and soft material and capable of performing more complex tasks."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Bimanual Dexterous Teleoperation Results",
+            "text": "BiDex provides more stable arm tracking.\nThe teacher arm system makes BiDex highly reliable, with minimal jitter, low latency and high uptime, making it ideal for arm tracking. The teacher arm is lightweight and doesn’t impede the user more than the gloves’ weight. The kinematic feedback from arm resistance is subtle but helps operators navigate around arm singularities intuitively. As shown in Tables 1  ###reference_### and 2  ###reference_###, BiDex achieves a higher completion rate in less time for teleoperators.\nIn contrast, the Vision Pro often experiences jittery arm tracking, complicating the teleoperation of more demanding tasks. While low-pass filtering can mitigate this issue somewhat, it introduces undesirable latency. Occasionally, the system may stop functioning entirely, which can be disconcerting for users.\nThe SteamVR system offers wireless connectivity, allowing users to be untethered, and it generally provides accurate tracking. However, it can experience brief episodes of high latency or disconnections every 5-10 minutes, which can be jarring. Notably, the SteamVR system cannot be used in mobile settings due to the need for external tracking lighthouses to be set up around the teleoperation environment.\nBiDex provides more accurate hand tracking.\nWith BiDex, fingertip tracking is highly accurate when using the Manus glove. When mapping to different robots, only minor adjustments to inverse kinematics are required for operators with varying hand sizes. The accuracy of abduction and adduction at the MCP joint remains dependable across different conditions. These benefits are particularly crucial in LEAP Hand V2, where precision is essential for executing more complex tasks.\nIn contrast, the Vision Pro can struggle with hand size variability under different lighting conditions, making the retargeting process to robot hands more challenging. Additionally, finger abduction and adduction estimates can be impacted by occlusions, which complicates the performance of intricate tasks. The latency is noticeable and can pose a significant issue for teleoperation."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Training Dexterous Visuomotor Policies with BiDex",
+            "text": "To verify that the data that is collected by our system is high quality and useful for machine learning we train single task closed loop behavior cloning policies.\nSpecifically, we train an action chunking transformer from [15  ###reference_ib15###] with a horizon length of 16 at 30hz using pretrained weights from [50  ###reference_ib50###] on around 50 demonstrations.\nThe state space is the current joint angles of the robot hand and the images from the camera. The action space in the case of LEAP Hand is 16 dimensions for each hand and 6 dimensions for each arm for a total of 44 dimensions.\nDuring rollouts, the behavior of the policies are very smooth, exhibiting the high quality of the teleop data. In tasks such as the YCB Pringles can [51  ###reference_ib51###] handover, we even see good generalization of the policy to different initial locations of the can."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Extreme Dexterity using LEAP Hand V2",
+            "text": "###figure_3### To push BiDex to its dexterous limits, we use LEAP Hand V2: an extremely dexterous 21 DOF hybrid low-cost hand which is explained in Section 4.2  ###reference_###.\nTo do this, we show a variety of very challenging tasks as in Figure LABEL:fig:teaser and Figure 3  ###reference_###. These tasks include pouring, scooping, hammering, chopstick picking, hanger picking, picking up basket, drilling, plate pickup and pot picking. In these experiments we find that BiDex scales well to this high DOF hand and it feels very natural to control this soft-rigid robot hand. We provide Table 4  ###reference_### and video results on our website at https://bidex-teleop.github.io  ###reference_bidex-teleop.github.io###"
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Discussion and Limitations",
+            "text": "In this paper, we introduce BiDex, a portable, low-cost and extremely accurate method for teleoperating a bimanual, human-like robot hand and arm system. We demonstrate the system’s applicability to both a tabletop and a mobile setting and show its efficiency in performing bimanual dexterous tasks in comparison to alternative approaches including SteamVR and Vision Pro.\nNevertheless, our BiDex is not without limitations. Due to the lack of haptic feedback, the human operator has to rely on visual feedback for teleoperation and cannot feel what the robot hand is feeling. Additionally, they cannot exert intricate force control and can only control the kinematics of the robot hand and arm which can make it challenging for fine-grained manipulation tasks. A promising direction in the future would be to integrate haptic feedback into our system which will unlock further potential for collecting extreme dexterity data."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Videos, Assembly Instructions and Software on our Website",
+            "text": "Please see our project website  ###reference_bidex-teleop.github.io### for videos, assembly instructions and software. This information is useful to recreate BiDex and create variants of it using high quality motion capture gloves."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "Detailed Cost Analysis",
+            "text": "Please see Table 5  ###reference_### and Table 6  ###reference_### for a detailed Bill of Materials and breakdown of the cost to create BiDex. This is accurate pricing as of the paper submission. While we assert that BiDex is low cost, we acknowledge that it is still not affordable for everyone such as hobbyists. We believe that the price of motion capture gloves will continue to decrease over time as technology improves and demand increases in our field as well as other adjacent fields. Altogether, the cost of the robot arms, hands, and teleop system costs around $30k and can be accessible for academic or industry labs.\n###table_1### ###table_2###"
+        },
+        {
+            "section_id": "9",
+            "parent_section_id": null,
+            "section_name": "User Study",
+            "text": "To further evaluate BiDex, we conducted a user study involving novice users who tested both BiDex and the Apple Vision Pro system. Each participant performed the Pringles handover task over 10 trials, following a 3-minute practice session with each system. We collected data on average task completion times and success rates, as well as users’ ratings (on a scale from 1 to 5) regarding accuracy, responsiveness, ease of use, and their confidence in each system. The results are summarized in Fig. 7  ###reference_###.\nOur findings reveal that users completed tasks significantly faster with BiDex. While all participants achieved high success rates with BiDex, the Apple Vision Pro exhibited greater variability in performance. Notably, one user (User 5) struggled with controlling the Apple Vision Pro, resulting in a broken robot hand and a zero success rate for that trial. However, a few users managed to achieve success rates with the Apple Vision Pro that were comparable to those with BiDex. Overall, participants rated BiDex as more accurate, responsive, and easier to use, and they expressed greater confidence in using it.\n###figure_4###"
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T1.1\" style=\"width:433.6pt;height:81.4pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-22.9pt,4.3pt) scale(0.904367752941277,0.904367752941277) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T1.1.1\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T1.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"3\" id=\"S5.T1.1.1.1.2\">Completion Rate</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"3\" id=\"S5.T1.1.1.1.3\">Time Taken</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.2\">\n<td class=\"ltx_td\" id=\"S5.T1.1.1.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.2.2\">Handover</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.2.3\">Cup Stacking</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.2.4\">Bottle Pouring</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.2.5\">Handover</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.2.6\">Cup Stacking</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.2.7\">Bottle Pouring</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.1.1.3.1\"><span class=\"ltx_text ltx_font_typewriter\" id=\"S5.T1.1.1.3.1.1\">Vision Pro VR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.2\">60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.3\">40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.4\">70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.5\">21.6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.6\">38.8</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.7\">35.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.1.1.4.1\"><span class=\"ltx_text ltx_font_typewriter\" id=\"S5.T1.1.1.4.1.1\">SteamVR</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2\">80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.3\">85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.4\">60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.5\">17.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.6\">16.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.7\">15.5</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_t\" id=\"S5.T1.1.1.5.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S5.T1.1.1.5.1.1\">BiDex</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T1.1.1.5.2\">95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T1.1.1.5.3\">75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T1.1.1.5.4\">85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T1.1.1.5.5\">6.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T1.1.1.5.6\">15.5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T1.1.1.5.7\">14.9</td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.3.1\">Tabletop Teleoperation</span>: We compare BiDex on the handover, cup stacking, and bottle pouring tasks to two baseline methods, SteamVR and Vision Pro. BiDex enables more reliable and faster data collection, especially for harder tasks like bottle pouring.</figcaption>\n</figure>",
+            "capture": "Table 1: Tabletop Teleoperation: We compare BiDex on the handover, cup stacking, and bottle pouring tasks to two baseline methods, SteamVR and Vision Pro. BiDex enables more reliable and faster data collection, especially for harder tasks like bottle pouring."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T2.1\" style=\"width:433.6pt;height:66.5pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-17.8pt,2.7pt) scale(0.923959509509158,0.923959509509158) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T2.1.1\">\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T2.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"3\" id=\"S5.T2.1.1.1.2\">Completion Rate</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"3\" id=\"S5.T2.1.1.1.3\">Time Taken</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.2\">\n<td class=\"ltx_td\" id=\"S5.T2.1.1.2.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.2.2\">Chair Pushing</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.2.3\">Box Carry</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.2.4\">Clear Trash</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.2.5\">Chair Pushing</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.2.6\">Box Carry</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.2.7\">Clear Trash</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.3.1\"><span class=\"ltx_text ltx_font_typewriter\" id=\"S5.T2.1.1.3.1.1\">Vision Pro VR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.3.2\">75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.3.3\">75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.3.4\">50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.3.5\">15.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.3.6\">33.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.1.1.3.7\">79.8</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_t\" id=\"S5.T2.1.1.4.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S5.T2.1.1.4.1.1\">BiDex</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T2.1.1.4.2\">95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T2.1.1.4.3\">95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T2.1.1.4.4\">75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T2.1.1.4.5\">16.4</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T2.1.1.4.6\">29.7</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T2.1.1.4.7\">74.6</td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1\">Mobile Teleoperation</span>: Completion rate and time taken averaged across 20 trials using a mobile bimanual system with LEAP Hand <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.13677v1#biba.bib1\" title=\"\">1</a>]</cite>, for different tasks. BiDex is versatile and compact enough to be adopted to successfully collect data for mobile tasks. </figcaption>\n</figure>",
+            "capture": "Table 2: Mobile Teleoperation: Completion rate and time taken averaged across 20 trials using a mobile bimanual system with LEAP Hand [1], for different tasks. BiDex is versatile and compact enough to be adopted to successfully collect data for mobile tasks. "
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table ltx_align_floatright\" id=\"S5.T3\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.1\" style=\"width:433.6pt;height:54.6pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(73.8pt,-9.3pt) scale(1.51629839411544,1.51629839411544) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T3.1.1\">\n<tr class=\"ltx_tr\" id=\"S5.T3.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T3.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.1.1.1.2\">Can Handover</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.1.1.1.3\">Cup Stacking</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.1.1.1.4\">Bottle Pouring</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.1.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_t\" id=\"S5.T3.1.1.2.1\">Leap Hand</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T3.1.1.2.2\">7/10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T3.1.1.2.3\">14/20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T3.1.1.2.4\">16/20</td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1\">Imitation learning</span>: We train ACT from <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.13677v1#biba.bib15\" title=\"\">15</a>]</cite> using data collected by BiDex and find that our system can perform well even in this 44 dimension action space. This demonstrates that our robot data is high quality for training robot policies.</figcaption>\n</figure>",
+            "capture": "Table 3: Imitation learning: We train ACT from [15] using data collected by BiDex and find that our system can perform well even in this 44 dimension action space. This demonstrates that our robot data is high quality for training robot policies."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table ltx_align_floatright\" id=\"S5.T4\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T4.1\" style=\"width:433.6pt;height:51pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(63.8pt,-7.5pt) scale(1.41705619307977,1.41705619307977) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T4.1.1\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T4.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T4.1.1.1.2\">Drill</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T4.1.1.1.3\">Lift Pot</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T4.1.1.1.4\">Bottle Pouring</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T4.1.1.1.5\">Plate Pickup</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.2.1\">Leap Hand v2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.2.2\">15/20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.2.3\">15/20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.2.4\">15/20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.2.5\">13/20</td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.3.1\">Imitation learning LEAP v2</span>: We also train ACT using LEAP Hand v2 and show task completion on more dexterous tasks.</figcaption>\n</figure>",
+            "capture": "Table 4: Imitation learning LEAP v2: We also train ACT using LEAP Hand v2 and show task completion on more dexterous tasks."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S8.T5\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S8.T5.1\">\n<tr class=\"ltx_tr\" id=\"S8.T5.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"S8.T5.1.1.1\">Object</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S8.T5.1.1.2\">Quantity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S8.T5.1.1.3\">Total</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T5.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S8.T5.1.2.1\">Pair of Manus Meta Gloves</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S8.T5.1.2.2\">1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S8.T5.1.2.3\">$6000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T5.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T5.1.3.1\">Dynamixel XL330-M288 (Gello)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.3.2\">12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.3.3\">$300</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T5.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T5.1.4.1\">U2D2 Control PCB</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.4.2\">2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.4.3\">$40</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T5.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T5.1.5.1\">5v 20A Power Supply</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.5.2\">2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.5.3\">$25</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T5.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T5.1.6.1\">14 AWG Cabling</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.6.2\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.6.3\">$20</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T5.1.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T5.1.7.1\">PLA Printer Plastic</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.7.2\">N/A</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T5.1.7.3\">$10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T5.1.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_t\" id=\"S8.T5.1.8.1\">Total</td>\n<td class=\"ltx_td ltx_border_bb ltx_border_t\" id=\"S8.T5.1.8.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S8.T5.1.8.3\">$6395</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>We present the bill of materials of BiDex for two tracker arms and gloves. The total cost is around $6000, mostly due to the Manus Meta gloves.</figcaption>\n</figure>",
+            "capture": "Table 5: We present the bill of materials of BiDex for two tracker arms and gloves. The total cost is around $6000, mostly due to the Manus Meta gloves."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S8.T6\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S8.T6.1\">\n<tr class=\"ltx_tr\" id=\"S8.T6.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"S8.T6.1.1.1\">Object</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S8.T6.1.1.2\">Quantity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S8.T6.1.1.3\">Total</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T6.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S8.T6.1.2.1\">xArm 6</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S8.T6.1.2.2\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S8.T6.1.2.3\">$18000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T6.1.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T6.1.3.1\">Ubuntu Laptop</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.3.2\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.3.3\">$2000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T6.1.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T6.1.4.1\">Mobile Base</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.4.2\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.4.3\">$6000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T6.1.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T6.1.5.1\">Zed Camera</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.5.2\">3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.5.3\">$1200</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T6.1.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S8.T6.1.6.1\">LEAP Hand or LEAP Hand V2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.6.2\">2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S8.T6.1.6.3\">$4000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S8.T6.1.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_t\" id=\"S8.T6.1.7.1\">Total</td>\n<td class=\"ltx_td ltx_border_bb ltx_border_t\" id=\"S8.T6.1.7.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S8.T6.1.7.3\">$31,2000</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>We present the bill of materials of the mobile robot setup. The robot and BiDex costs around $35,000 in total which we believe is reasonable for a dexterous bimanual robot hand setup with 50+ degrees of freedom.</figcaption>\n</figure>",
+            "capture": "Table 6: We present the bill of materials of the mobile robot setup. The robot and BiDex costs around $35,000 in total which we believe is reasonable for a dexterous bimanual robot hand setup with 50+ degrees of freedom."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S10.T7\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S10.T7.2\">\n<tr class=\"ltx_tr\" id=\"S10.T7.2.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S10.T7.2.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.3.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.3.1.1.1\" style=\"width:156.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S10.T7.2.3.1.1.1.1\">Hyperparameter</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S10.T7.2.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.3.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.3.2.1.1\" style=\"width:113.8pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S10.T7.2.3.2.1.1.1\">Value</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.4\">\n<td class=\"ltx_td ltx_align_center ltx_align_top ltx_border_t\" colspan=\"2\" id=\"S10.T7.2.4.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S10.T7.2.4.1.1\">Behavior Policy Training</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S10.T7.2.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.5.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.5.1.1.1\" style=\"width:156.5pt;\">optimizer</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top ltx_border_t\" id=\"S10.T7.2.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.5.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.5.2.1.1\" style=\"width:113.8pt;\">AdamW</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.6.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.6.1.1.1\" style=\"width:156.5pt;\">base learning rate</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.6.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.6.2.1.1\" style=\"width:113.8pt;\">3e-4</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.7\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.7.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.7.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.7.1.1.1\" style=\"width:156.5pt;\">weight decay</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.7.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.7.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.7.2.1.1\" style=\"width:113.8pt;\">0.05</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.1.1.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.1.1.2.1.1\" style=\"width:156.5pt;\">optimizer momentum</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.1.1.1.1.1\" style=\"width:113.8pt;\"></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.8\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.8.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.8.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.8.1.1.1\" style=\"width:156.5pt;\">batch size</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.8.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.8.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.8.2.1.1\" style=\"width:113.8pt;\">64</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.9\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.9.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.9.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.9.1.1.1\" style=\"width:156.5pt;\">learning rate schedule</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.9.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.9.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.9.2.1.1\" style=\"width:113.8pt;\">cosine decay</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.10\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.10.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.10.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.10.1.1.1\" style=\"width:156.5pt;\">total steps</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.10.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.10.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.10.2.1.1\" style=\"width:113.8pt;\">10000</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.11\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.11.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.11.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.11.1.1.1\" style=\"width:156.5pt;\">warmup steps</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.11.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.11.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.11.2.1.1\" style=\"width:113.8pt;\">500</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.12\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.12.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.12.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.12.1.1.1\" style=\"width:156.5pt;\">augmentation</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.12.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.12.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.12.2.1.1\" style=\"width:113.8pt;\">GaussianBlur, Normalize, RandomResizedCrop</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.13\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.13.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.13.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.13.1.1.1\" style=\"width:156.5pt;\">GPU</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.13.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.13.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.13.2.1.1\" style=\"width:113.8pt;\">RTX4090 (24 gb)</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.2.2.1.1\" style=\"width:156.5pt;\">Wall-clock time</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.2.1.1.1\" style=\"width:113.8pt;\"> 1 hour</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.14\">\n<td class=\"ltx_td ltx_align_center ltx_align_top ltx_border_t\" colspan=\"2\" id=\"S10.T7.2.14.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S10.T7.2.14.1.1\">Visual Backbone ViT Architecture</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.15\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S10.T7.2.15.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.15.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.15.1.1.1\" style=\"width:156.5pt;\">patch size</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top ltx_border_t\" id=\"S10.T7.2.15.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.15.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.15.2.1.1\" style=\"width:113.8pt;\">16</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.16\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.16.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.16.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.16.1.1.1\" style=\"width:156.5pt;\">#layers</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.16.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.16.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.16.2.1.1\" style=\"width:113.8pt;\">12</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.17\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.17.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.17.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.17.1.1.1\" style=\"width:156.5pt;\">#MHSA heads</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.17.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.17.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.17.2.1.1\" style=\"width:113.8pt;\">12</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.18\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.18.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.18.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.18.1.1.1\" style=\"width:156.5pt;\">hidden dim</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.18.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.18.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.18.2.1.1\" style=\"width:113.8pt;\">768</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.19\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.19.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.19.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.19.1.1.1\" style=\"width:156.5pt;\">class token</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.19.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.19.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.19.2.1.1\" style=\"width:113.8pt;\">yes</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.20\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.20.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.20.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.20.1.1.1\" style=\"width:156.5pt;\">positional encoding</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.20.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.20.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.20.2.1.1\" style=\"width:113.8pt;\">sin cos</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.21\">\n<td class=\"ltx_td ltx_align_center ltx_align_top ltx_border_t\" colspan=\"2\" id=\"S10.T7.2.21.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S10.T7.2.21.1.1\">Action Chunking Transformer Architecture</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.22\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S10.T7.2.22.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.22.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.22.1.1.1\" style=\"width:156.5pt;\"># encoder layers</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top ltx_border_t\" id=\"S10.T7.2.22.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.22.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.22.2.1.1\" style=\"width:113.8pt;\">6</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.23\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.23.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.23.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.23.1.1.1\" style=\"width:156.5pt;\"># decoder layers</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.23.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.23.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.23.2.1.1\" style=\"width:113.8pt;\">6</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.24\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.24.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.24.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.24.1.1.1\" style=\"width:156.5pt;\">#MHSA heads</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.24.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.24.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.24.2.1.1\" style=\"width:113.8pt;\">8</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.25\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.25.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.25.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.25.1.1.1\" style=\"width:156.5pt;\">hidden dim</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.25.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.25.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.25.2.1.1\" style=\"width:113.8pt;\">512</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.26\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.26.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.26.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.26.1.1.1\" style=\"width:156.5pt;\">feedforward dim</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.26.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.26.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.26.2.1.1\" style=\"width:113.8pt;\">2048</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.27\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.27.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.27.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.27.1.1.1\" style=\"width:156.5pt;\">dropout</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.27.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.27.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.27.2.1.1\" style=\"width:113.8pt;\">0.1</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.28\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S10.T7.2.28.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.28.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.28.1.1.1\" style=\"width:156.5pt;\">positional encoding</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S10.T7.2.28.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.28.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.28.2.1.1\" style=\"width:113.8pt;\">sin cos</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S10.T7.2.29\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S10.T7.2.29.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.29.1.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.29.1.1.1\" style=\"width:156.5pt;\">action chunk</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S10.T7.2.29.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S10.T7.2.29.2.1\">\n<span class=\"ltx_p\" id=\"S10.T7.2.29.2.1.1\" style=\"width:113.8pt;\">100</span>\n</span>\n</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 7: </span>Hyperparameters for Behavior Cloning Policy Training</figcaption>\n</figure>",
+            "capture": "Table 7: Hyperparameters for Behavior Cloning Policy Training"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.13677v1_figure_1.png",
+            "caption": "Figure 1: Mobile bimanual teleoperation system Left: An operator strapped into BiDex. Right: Our bimanual robot setup including two xArm robot arms, two LEAP Hands [1] and three cameras on an AgileX base.",
+            "url": "http://arxiv.org/html/2411.13677v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2411.13677v1_figure_2.png",
+            "caption": "Figure 2: All Tasks: Teleoperation of the mobile robot systems with BiDex. Top: Picking up trash from a table and discarding it into a bin. Bottom: Grasping a chair and moving it to align with a table.",
+            "url": "http://arxiv.org/html/2411.13677v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2411.13677v1_figure_3.png",
+            "caption": "Figure 3: Clearing the Dishes: In this task, we use BiDex to perform a long horizon task to place bowls and spoons into a drying rack and lift the drying rack away from the table.",
+            "url": "http://arxiv.org/html/2411.13677v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2411.13677v1_figure_4.png",
+            "caption": "Figure 4: Behavior Cloning Policy Architecture",
+            "url": "http://arxiv.org/html/2411.13677v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2411.13677v1_figure_5.png",
+            "caption": "Figure 5: Training autonomous policies with BiDex enables a higher success rate with less data than an Apple Vision Pro baseline. This is thanks to the higher quality data.",
+            "url": "http://arxiv.org/html/2411.13677v1/extracted/6011066/figs/bc.png"
+        },
+        "6": {
+            "figure_path": "2411.13677v1_figure_6.png",
+            "caption": "Figure 6: We compare BiDex to the GELLO system designed for 1 DOF grippers. Our system uses a motion capture glove to capture full fingertip information and is reinforced to handle the wears and tears of this additional weight.",
+            "url": "http://arxiv.org/html/2411.13677v1/x5.png"
+        },
+        "7(a)": {
+            "figure_path": "2411.13677v1_figure_7(a).png",
+            "caption": "(a) Bidex has consistently better user success rates.\nFigure 7: Novice operators were asked to complete the Pringles can handover tasks for ten trials with BiDex and the Apple Vision Pro. * User 5 found it hard to control the system with the Apple Vision Pro and broke robot hands during operation, resulting in zero success rate.",
+            "url": "http://arxiv.org/html/2411.13677v1/extracted/6011066/figs/user_success.png"
+        },
+        "7(b)": {
+            "figure_path": "2411.13677v1_figure_7(b).png",
+            "caption": "(b) Bidex is faster as seen in these user mean and standard deviation completion times.\nFigure 7: Novice operators were asked to complete the Pringles can handover tasks for ten trials with BiDex and the Apple Vision Pro. * User 5 found it hard to control the system with the Apple Vision Pro and broke robot hands during operation, resulting in zero success rate.",
+            "url": "http://arxiv.org/html/2411.13677v1/extracted/6011066/figs/user_time.png"
+        },
+        "7(c)": {
+            "figure_path": "2411.13677v1_figure_7(c).png",
+            "caption": "(c) Users feedback on accuracy, responsiveness, ease of use, and confidence in using each system shows that Bidex is empirically easier to use.\nFigure 7: Novice operators were asked to complete the Pringles can handover tasks for ten trials with BiDex and the Apple Vision Pro. * User 5 found it hard to control the system with the Apple Vision Pro and broke robot hands during operation, resulting in zero success rate.",
+            "url": "http://arxiv.org/html/2411.13677v1/extracted/6011066/figs/user_feedback.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Leap hand: Low-cost, efficient, and anthropomorphic hand for robot learning.",
+                "author": "K. Shaw, A. Agarwal, and D. Pathak.",
+                "venue": "arXiv preprint arXiv:2309.06440, 2023.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "End-to-end training of deep visuomotor policies.",
+                "author": "S. Levine, C. Finn, T. Darrell, and P. Abbeel.",
+                "venue": "Journal of Machine Learning Research, 17(39):1–40, 2016.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Solving rubik’s cube with a robot hand.",
+                "author": "I. Akkaya, M. Andrychowicz, M. Chociej, M. Litwin, B. McGrew, A. Petron, A. Paino, M. Plappert, G. Powell, R. Ribas, et al.",
+                "venue": "arXiv preprint arXiv:1910.07113, 2019.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Learning agile and dynamic motor skills for legged robots.",
+                "author": "J. Hwangbo, J. Lee, A. Dosovitskiy, D. Bellicoso, V. Tsounis, V. Koltun, and M. Hutter.",
+                "venue": "Science Robotics, 4(26):eaau5872, 2019.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Rma: Rapid motor adaptation for legged robots.",
+                "author": "A. Kumar, Z. Fu, D. Pathak, and J. Malik.",
+                "venue": "arXiv preprint arXiv:2107.04034, 2021.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Scalable deep reinforcement learning for vision-based robotic manipulation.",
+                "author": "D. Kalashnikov, A. Irpan, P. Pastor, J. Ibarz, A. Herzog, E. Jang, D. Quillen, E. Holly, M. Kalakrishnan, V. Vanhoucke, et al.",
+                "venue": "In Conference on robot learning, pages 651–673. PMLR, 2018.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Bunny-visionpro: Bimanual dexterous teleoperation with real-time retargeting using vision pro.",
+                "author": "R. Ding, Y. Qin, J. Zhu, C. Jia, S. Yang, R. Yang, X. Qi, and X. Wang.",
+                "venue": "2024.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Using apple vision pro to train and control robots, 2024.",
+                "author": "Y. Park and P. Agrawal.",
+                "venue": "URL https://github.com/Improbable-AI/VisionProTeleop.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "https://store.steampowered.com/steamvr.",
+                "author": "Valve Corporation.",
+                "venue": "[Virtual reality platform].",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "https://www.vicon.com/.",
+                "author": "Vicon.",
+                "venue": "[Motion capture technology].",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Dexcap: Scalable and portable mocap data collection system for dexterous manipulation.",
+                "author": "C. Wang, H. Shi, W. Wang, R. Zhang, L. Fei-Fei, and C. K. Liu.",
+                "venue": "arXiv preprint arXiv:2403.07788, 2024.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Designing anthropomorphic soft hands through interaction.",
+                "author": "P. Mannam, K. Shaw, D. Bauer, J. Oh, D. Pathak, and N. Pollard.",
+                "venue": "In 2023 IEEE-RAS 22nd International Conference on Humanoid Robots (Humanoids), pages 1–8, 2023.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Learning dexterity from human hand motion in internet videos.",
+                "author": "K. Shaw, S. Bahl, A. Sivakumar, A. Kannan, and D. Pathak.",
+                "venue": "The International Journal of Robotics Research, 43(4):513–532, 2024.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "https://www.manus-meta.com/.",
+                "author": "Manus.",
+                "venue": "[VR haptic gloves].",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Learning fine-grained bimanual manipulation with low-cost hardware.",
+                "author": "T. Z. Zhao, V. Kumar, S. Levine, and C. Finn.",
+                "venue": "arXiv preprint arXiv:2304.13705, 2023.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Gello: A general, low-cost, and intuitive teleoperation framework for robot manipulators.",
+                "author": "P. Wu, Y. Shentu, Z. Yi, X. Lin, and P. Abbeel.",
+                "venue": "arXiv preprint arXiv:2309.13037, 2023.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Robot learning on the job: Human-in-the-loop autonomy and learning during deployment.",
+                "author": "H. Liu, S. Nasiriany, L. Zhang, Z. Bao, and Y. Zhu.",
+                "venue": "arXiv preprint arXiv:2211.08416, 2022.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Recent advances in robot learning from demonstration.",
+                "author": "H. Ravichandar, A. S. Polydoros, S. Chernova, and A. Billard.",
+                "venue": "Annual review of control, robotics, and autonomous systems, 3:297–330, 2020.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Robotic telekinesis: Learning a robotic hand imitator by watching humans on youtube.",
+                "author": "A. Sivakumar, K. Shaw, and D. Pathak.",
+                "venue": "arXiv preprint arXiv:2202.10448, 2022.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Holo-dex: Teaching dexterity with immersive mixed reality.",
+                "author": "S. P. Arunachalam, I. Güzey, S. Chintala, and L. Pinto.",
+                "venue": "In 2023 IEEE International Conference on Robotics and Automation (ICRA), pages 5962–5969. IEEE, 2023.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Controlling ocean one: Human–robot collaboration for deep-sea manipulation.",
+                "author": "G. Brantner and O. Khatib.",
+                "venue": "Journal of Field Robotics, 38(1):28–51, 2021.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Using dvrk teleoperation to facilitate deep learning of automation tasks for an industrial robot.",
+                "author": "J. Liang, J. Mahler, M. Laskey, P. Li, and K. Goldberg.",
+                "venue": "In 2017 13th IEEE Conference on Automation Science and Engineering (CASE), pages 1–8, 2017.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Technical review of the da vinci surgical telemanipulator.",
+                "author": "C. Freschi, V. Ferrari, F. Melfi, M. Ferrari, F. Mosca, and A. Cuschieri.",
+                "venue": "The International Journal of Medical Robotics and Computer Assisted Surgery, 9(4):396–406, 2013.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Learning fine-grained bimanual manipulation with low-cost hardware.",
+                "author": "T. Z. Zhao, V. Kumar, S. Levine, and C. Finn.",
+                "venue": "arXiv preprint arXiv:2304.13705, 2023.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Mobile aloha: Learning bimanual mobile manipulation with low-cost whole-body teleoperation.",
+                "author": "Z. Fu, T. Z. Zhao, and C. Finn.",
+                "venue": "arXiv preprint arXiv:2401.02117, 2024.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Dexpilot: Vision-based teleoperation of dexterous robotic hand-arm system.",
+                "author": "A. Handa, K. Van Wyk, W. Yang, J. Liang, Y.-W. Chao, Q. Wan, S. Birchfield, N. Ratliff, and D. Fox.",
+                "venue": "In 2020 IEEE International Conference on Robotics and Automation (ICRA), pages 9164–9170. IEEE, 2020.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Anyteleop: A general vision-based dexterous robot arm-hand teleoperation system.",
+                "author": "Y. Qin, W. Yang, B. Huang, K. Van Wyk, H. Su, X. Wang, Y.-W. Chao, and D. Fox.",
+                "venue": "arXiv preprint arXiv:2307.04577, 2023.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "https://www.shadowrobot.com/.",
+                "author": "Shadow Robot Company.",
+                "venue": "[Robotic hand].",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Learning visuotactile skills with two multifingered hands.",
+                "author": "T. Lin, Y. Zhang, Q. Li, H. Qi, B. Yi, S. Levine, and J. Malik.",
+                "venue": "arXiv:2404.16823, 2024.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "https://www.psyonic.io.",
+                "author": "Psyonic.",
+                "venue": "[Bionic hand].",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "https://www.movella.com/products/xsens#overview.",
+                "author": "Movella.",
+                "venue": "[Motion capture technology].",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "https://www.rokoko.com/.",
+                "author": "Rokoko.",
+                "venue": "[Motion capture hardware and software].",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Frankmocap: A monocular 3d whole-body pose estimation system via regression and integration.",
+                "author": "Y. Rong, T. Shiratori, and H. Joo.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 1749–1759, 2021.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Embodied hands: Modeling and capturing hands and bodies together.",
+                "author": "J. Romero, D. Tzionas, and M. J. Black.",
+                "venue": "arXiv preprint arXiv:2201.02610, 2022.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "What matters in learning from offline human demonstrations for robot manipulation.",
+                "author": "A. Mandlekar, D. Xu, J. Wong, S. Nasiriany, C. Wang, R. Kulkarni, L. Fei-Fei, S. Savarese, Y. Zhu, and R. Martín-Martín.",
+                "venue": "arXiv preprint arXiv:2108.03298, 2021.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Diffusion policy: Visuomotor policy learning via action diffusion.",
+                "author": "C. Chi, S. Feng, Y. Du, Z. Xu, E. Cousineau, B. Burchfiel, and S. Song.",
+                "venue": "arXiv preprint arXiv:2303.04137, 2023.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Robonet: Large-scale multi-robot learning.",
+                "author": "S. Dasari, F. Ebert, S. Tian, S. Nair, B. Bucher, K. Schmeckpeper, S. Singh, S. Levine, and C. Finn.",
+                "venue": "arXiv preprint arXiv:1910.11215, 2019.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Open x-embodiment: Robotic learning datasets and rt-x models.",
+                "author": "A. Padalkar, A. Pooley, A. Jain, A. Bewley, A. Herzog, A. Irpan, A. Khazatsky, A. Rai, A. Singh, A. Brohan, et al.",
+                "venue": "arXiv preprint arXiv:2310.08864, 2023.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Droid: A large-scale in-the-wild robot manipulation dataset.",
+                "author": "A. Khazatsky, K. Pertsch, S. Nair, A. Balakrishna, S. Dasari, S. Karamcheti, S. Nasiriany, M. K. Srirama, L. Y. Chen, K. Ellis, et al.",
+                "venue": "arXiv preprint arXiv:2403.12945, 2024.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Bridgedata v2: A dataset for robot learning at scale.",
+                "author": "H. R. Walke, K. Black, T. Z. Zhao, Q. Vuong, C. Zheng, P. Hansen-Estruch, A. W. He, V. Myers, M. J. Kim, M. Du, et al.",
+                "venue": "In Conference on Robot Learning, pages 1723–1736. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Grasping in the wild: Learning 6dof closed-loop grasping from low-cost demonstrations.",
+                "author": "S. Song, A. Zeng, J. Lee, and T. Funkhouser.",
+                "venue": "IEEE Robotics and Automation Letters, 5(3):4978–4985, 2020.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Universal manipulation interface: In-the-wild robot teaching without in-the-wild robots.",
+                "author": "C. Chi, Z. Xu, C. Pan, E. Cousineau, B. Burchfiel, S. Feng, R. Tedrake, and S. Song.",
+                "venue": "arXiv preprint arXiv:2402.10329, 2024.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "LEAP hand v2: Dexterous, low-cost anthropomorphic hybrid rigid soft hand for robot learning.",
+                "author": "K. Shaw and D. Pathak.",
+                "venue": "In 2nd Workshop on Dexterous Manipulation: Design, Perception and Control (RSS), 2024.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Reconstructing hands in 3D with transformers.",
+                "author": "G. Pavlakos, D. Shan, I. Radosavovic, A. Kanazawa, D. Fouhey, and J. Malik.",
+                "venue": "In CVPR, 2024.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Selectively damped least squares for inverse kinematics.",
+                "author": "S. R. Buss and J.-S. Kim.",
+                "venue": "Journal of Graphics tools, 10(3):37–49, 2005.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Towards autonomous robotic butlers: Lessons learned with the pr2.",
+                "author": "J. Bohren, R. B. Rusu, E. G. Jones, E. Marder-Eppstein, C. Pantofaru, M. Wise, L. Mösenlechner, W. Meeussen, and S. Holzer.",
+                "venue": "In 2011 IEEE International Conference on Robotics and Automation, pages 5568–5575. IEEE, 2011.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Adaptive mobile manipulation for articulated objects in the open world.",
+                "author": "H. Xiong, R. Mendonca, K. Shaw, and D. Pathak.",
+                "venue": "arXiv preprint arXiv:2401.14403, 2024.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Ranger mini.",
+                "author": "AgileX Robotics.",
+                "venue": "https://global.agilex.ai/products/ranger-mini, 2023.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Dexterous functional grasping.",
+                "author": "A. Agarwal, S. Uppal, K. Shaw, and D. Pathak.",
+                "venue": "In Conference on Robot Learning, pages 3453–3467. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "An unbiased look at datasets for visuo-motor pre-training.",
+                "author": "S. Dasari, M. K. Srirama, U. Jain, and A. Gupta.",
+                "venue": "In Conference on Robot Learning, pages 1183–1198. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Yale-cmu-berkeley dataset for robotic manipulation research.",
+                "author": "B. Calli, A. Singh, J. Bruce, A. Walsman, K. Konolige, S. Srinivasa, P. Abbeel, and A. M. Dollar.",
+                "venue": "The International Journal of Robotics Research, 36(3):261–268, 2017.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "An image is worth 16x16 words: Transformers for image recognition at scale.",
+                "author": "A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, et al.",
+                "venue": "arXiv preprint arXiv:2010.11929, 2020.",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Leap hand: Low-cost, efficient, and anthropomorphic hand for robot learning.",
+                "author": "K. Shaw, A. Agarwal, and D. Pathak.",
+                "venue": "arXiv preprint arXiv:2309.06440, 2023.",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "End-to-end training of deep visuomotor policies.",
+                "author": "S. Levine, C. Finn, T. Darrell, and P. Abbeel.",
+                "venue": "Journal of Machine Learning Research, 17(39):1–40, 2016.",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Solving rubik’s cube with a robot hand.",
+                "author": "I. Akkaya, M. Andrychowicz, M. Chociej, M. Litwin, B. McGrew, A. Petron, A. Paino, M. Plappert, G. Powell, R. Ribas, et al.",
+                "venue": "arXiv preprint arXiv:1910.07113, 2019.",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "Learning agile and dynamic motor skills for legged robots.",
+                "author": "J. Hwangbo, J. Lee, A. Dosovitskiy, D. Bellicoso, V. Tsounis, V. Koltun, and M. Hutter.",
+                "venue": "Science Robotics, 4(26):eaau5872, 2019.",
+                "url": null
+            }
+        },
+        {
+            "57": {
+                "title": "Rma: Rapid motor adaptation for legged robots.",
+                "author": "A. Kumar, Z. Fu, D. Pathak, and J. Malik.",
+                "venue": "arXiv preprint arXiv:2107.04034, 2021.",
+                "url": null
+            }
+        },
+        {
+            "58": {
+                "title": "Scalable deep reinforcement learning for vision-based robotic manipulation.",
+                "author": "D. Kalashnikov, A. Irpan, P. Pastor, J. Ibarz, A. Herzog, E. Jang, D. Quillen, E. Holly, M. Kalakrishnan, V. Vanhoucke, et al.",
+                "venue": "In Conference on robot learning, pages 651–673. PMLR, 2018.",
+                "url": null
+            }
+        },
+        {
+            "59": {
+                "title": "Bunny-visionpro: Bimanual dexterous teleoperation with real-time retargeting using vision pro.",
+                "author": "R. Ding, Y. Qin, J. Zhu, C. Jia, S. Yang, R. Yang, X. Qi, and X. Wang.",
+                "venue": "2024.",
+                "url": null
+            }
+        },
+        {
+            "60": {
+                "title": "Using apple vision pro to train and control robots, 2024.",
+                "author": "Y. Park and P. Agrawal.",
+                "venue": "URL https://github.com/Improbable-AI/VisionProTeleop.",
+                "url": null
+            }
+        },
+        {
+            "61": {
+                "title": "https://store.steampowered.com/steamvr.",
+                "author": "Valve Corporation.",
+                "venue": "[Virtual reality platform].",
+                "url": null
+            }
+        },
+        {
+            "62": {
+                "title": "https://www.vicon.com/.",
+                "author": "Vicon.",
+                "venue": "[Motion capture technology].",
+                "url": null
+            }
+        },
+        {
+            "63": {
+                "title": "Dexcap: Scalable and portable mocap data collection system for dexterous manipulation.",
+                "author": "C. Wang, H. Shi, W. Wang, R. Zhang, L. Fei-Fei, and C. K. Liu.",
+                "venue": "arXiv preprint arXiv:2403.07788, 2024.",
+                "url": null
+            }
+        },
+        {
+            "64": {
+                "title": "Designing anthropomorphic soft hands through interaction.",
+                "author": "P. Mannam, K. Shaw, D. Bauer, J. Oh, D. Pathak, and N. Pollard.",
+                "venue": "In 2023 IEEE-RAS 22nd International Conference on Humanoid Robots (Humanoids), pages 1–8, 2023.",
+                "url": null
+            }
+        },
+        {
+            "65": {
+                "title": "Learning dexterity from human hand motion in internet videos.",
+                "author": "K. Shaw, S. Bahl, A. Sivakumar, A. Kannan, and D. Pathak.",
+                "venue": "The International Journal of Robotics Research, 43(4):513–532, 2024.",
+                "url": null
+            }
+        },
+        {
+            "66": {
+                "title": "https://www.manus-meta.com/.",
+                "author": "Manus.",
+                "venue": "[VR haptic gloves].",
+                "url": null
+            }
+        },
+        {
+            "67": {
+                "title": "Learning fine-grained bimanual manipulation with low-cost hardware.",
+                "author": "T. Z. Zhao, V. Kumar, S. Levine, and C. Finn.",
+                "venue": "arXiv preprint arXiv:2304.13705, 2023.",
+                "url": null
+            }
+        },
+        {
+            "68": {
+                "title": "Gello: A general, low-cost, and intuitive teleoperation framework for robot manipulators.",
+                "author": "P. Wu, Y. Shentu, Z. Yi, X. Lin, and P. Abbeel.",
+                "venue": "arXiv preprint arXiv:2309.13037, 2023.",
+                "url": null
+            }
+        },
+        {
+            "69": {
+                "title": "Robot learning on the job: Human-in-the-loop autonomy and learning during deployment.",
+                "author": "H. Liu, S. Nasiriany, L. Zhang, Z. Bao, and Y. Zhu.",
+                "venue": "arXiv preprint arXiv:2211.08416, 2022.",
+                "url": null
+            }
+        },
+        {
+            "70": {
+                "title": "Recent advances in robot learning from demonstration.",
+                "author": "H. Ravichandar, A. S. Polydoros, S. Chernova, and A. Billard.",
+                "venue": "Annual review of control, robotics, and autonomous systems, 3:297–330, 2020.",
+                "url": null
+            }
+        },
+        {
+            "71": {
+                "title": "Robotic telekinesis: Learning a robotic hand imitator by watching humans on youtube.",
+                "author": "A. Sivakumar, K. Shaw, and D. Pathak.",
+                "venue": "arXiv preprint arXiv:2202.10448, 2022.",
+                "url": null
+            }
+        },
+        {
+            "72": {
+                "title": "Holo-dex: Teaching dexterity with immersive mixed reality.",
+                "author": "S. P. Arunachalam, I. Güzey, S. Chintala, and L. Pinto.",
+                "venue": "In 2023 IEEE International Conference on Robotics and Automation (ICRA), pages 5962–5969. IEEE, 2023.",
+                "url": null
+            }
+        },
+        {
+            "73": {
+                "title": "Controlling ocean one: Human–robot collaboration for deep-sea manipulation.",
+                "author": "G. Brantner and O. Khatib.",
+                "venue": "Journal of Field Robotics, 38(1):28–51, 2021.",
+                "url": null
+            }
+        },
+        {
+            "74": {
+                "title": "Using dvrk teleoperation to facilitate deep learning of automation tasks for an industrial robot.",
+                "author": "J. Liang, J. Mahler, M. Laskey, P. Li, and K. Goldberg.",
+                "venue": "In 2017 13th IEEE Conference on Automation Science and Engineering (CASE), pages 1–8, 2017.",
+                "url": null
+            }
+        },
+        {
+            "75": {
+                "title": "Technical review of the da vinci surgical telemanipulator.",
+                "author": "C. Freschi, V. Ferrari, F. Melfi, M. Ferrari, F. Mosca, and A. Cuschieri.",
+                "venue": "The International Journal of Medical Robotics and Computer Assisted Surgery, 9(4):396–406, 2013.",
+                "url": null
+            }
+        },
+        {
+            "76": {
+                "title": "Learning fine-grained bimanual manipulation with low-cost hardware.",
+                "author": "T. Z. Zhao, V. Kumar, S. Levine, and C. Finn.",
+                "venue": "arXiv preprint arXiv:2304.13705, 2023.",
+                "url": null
+            }
+        },
+        {
+            "77": {
+                "title": "Mobile aloha: Learning bimanual mobile manipulation with low-cost whole-body teleoperation.",
+                "author": "Z. Fu, T. Z. Zhao, and C. Finn.",
+                "venue": "arXiv preprint arXiv:2401.02117, 2024.",
+                "url": null
+            }
+        },
+        {
+            "78": {
+                "title": "Dexpilot: Vision-based teleoperation of dexterous robotic hand-arm system.",
+                "author": "A. Handa, K. Van Wyk, W. Yang, J. Liang, Y.-W. Chao, Q. Wan, S. Birchfield, N. Ratliff, and D. Fox.",
+                "venue": "In 2020 IEEE International Conference on Robotics and Automation (ICRA), pages 9164–9170. IEEE, 2020.",
+                "url": null
+            }
+        },
+        {
+            "79": {
+                "title": "Anyteleop: A general vision-based dexterous robot arm-hand teleoperation system.",
+                "author": "Y. Qin, W. Yang, B. Huang, K. Van Wyk, H. Su, X. Wang, Y.-W. Chao, and D. Fox.",
+                "venue": "arXiv preprint arXiv:2307.04577, 2023.",
+                "url": null
+            }
+        },
+        {
+            "80": {
+                "title": "https://www.shadowrobot.com/.",
+                "author": "Shadow Robot Company.",
+                "venue": "[Robotic hand].",
+                "url": null
+            }
+        },
+        {
+            "81": {
+                "title": "Learning visuotactile skills with two multifingered hands.",
+                "author": "T. Lin, Y. Zhang, Q. Li, H. Qi, B. Yi, S. Levine, and J. Malik.",
+                "venue": "arXiv:2404.16823, 2024.",
+                "url": null
+            }
+        },
+        {
+            "82": {
+                "title": "https://www.psyonic.io.",
+                "author": "Psyonic.",
+                "venue": "[Bionic hand].",
+                "url": null
+            }
+        },
+        {
+            "83": {
+                "title": "https://www.movella.com/products/xsens#overview.",
+                "author": "Movella.",
+                "venue": "[Motion capture technology].",
+                "url": null
+            }
+        },
+        {
+            "84": {
+                "title": "https://www.rokoko.com/.",
+                "author": "Rokoko.",
+                "venue": "[Motion capture hardware and software].",
+                "url": null
+            }
+        },
+        {
+            "85": {
+                "title": "Frankmocap: A monocular 3d whole-body pose estimation system via regression and integration.",
+                "author": "Y. Rong, T. Shiratori, and H. Joo.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 1749–1759, 2021.",
+                "url": null
+            }
+        },
+        {
+            "86": {
+                "title": "Embodied hands: Modeling and capturing hands and bodies together.",
+                "author": "J. Romero, D. Tzionas, and M. J. Black.",
+                "venue": "arXiv preprint arXiv:2201.02610, 2022.",
+                "url": null
+            }
+        },
+        {
+            "87": {
+                "title": "What matters in learning from offline human demonstrations for robot manipulation.",
+                "author": "A. Mandlekar, D. Xu, J. Wong, S. Nasiriany, C. Wang, R. Kulkarni, L. Fei-Fei, S. Savarese, Y. Zhu, and R. Martín-Martín.",
+                "venue": "arXiv preprint arXiv:2108.03298, 2021.",
+                "url": null
+            }
+        },
+        {
+            "88": {
+                "title": "Diffusion policy: Visuomotor policy learning via action diffusion.",
+                "author": "C. Chi, S. Feng, Y. Du, Z. Xu, E. Cousineau, B. Burchfiel, and S. Song.",
+                "venue": "arXiv preprint arXiv:2303.04137, 2023.",
+                "url": null
+            }
+        },
+        {
+            "89": {
+                "title": "Robonet: Large-scale multi-robot learning.",
+                "author": "S. Dasari, F. Ebert, S. Tian, S. Nair, B. Bucher, K. Schmeckpeper, S. Singh, S. Levine, and C. Finn.",
+                "venue": "arXiv preprint arXiv:1910.11215, 2019.",
+                "url": null
+            }
+        },
+        {
+            "90": {
+                "title": "Open x-embodiment: Robotic learning datasets and rt-x models.",
+                "author": "A. Padalkar, A. Pooley, A. Jain, A. Bewley, A. Herzog, A. Irpan, A. Khazatsky, A. Rai, A. Singh, A. Brohan, et al.",
+                "venue": "arXiv preprint arXiv:2310.08864, 2023.",
+                "url": null
+            }
+        },
+        {
+            "91": {
+                "title": "Droid: A large-scale in-the-wild robot manipulation dataset.",
+                "author": "A. Khazatsky, K. Pertsch, S. Nair, A. Balakrishna, S. Dasari, S. Karamcheti, S. Nasiriany, M. K. Srirama, L. Y. Chen, K. Ellis, et al.",
+                "venue": "arXiv preprint arXiv:2403.12945, 2024.",
+                "url": null
+            }
+        },
+        {
+            "92": {
+                "title": "Bridgedata v2: A dataset for robot learning at scale.",
+                "author": "H. R. Walke, K. Black, T. Z. Zhao, Q. Vuong, C. Zheng, P. Hansen-Estruch, A. W. He, V. Myers, M. J. Kim, M. Du, et al.",
+                "venue": "In Conference on Robot Learning, pages 1723–1736. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "93": {
+                "title": "Grasping in the wild: Learning 6dof closed-loop grasping from low-cost demonstrations.",
+                "author": "S. Song, A. Zeng, J. Lee, and T. Funkhouser.",
+                "venue": "IEEE Robotics and Automation Letters, 5(3):4978–4985, 2020.",
+                "url": null
+            }
+        },
+        {
+            "94": {
+                "title": "Universal manipulation interface: In-the-wild robot teaching without in-the-wild robots.",
+                "author": "C. Chi, Z. Xu, C. Pan, E. Cousineau, B. Burchfiel, S. Feng, R. Tedrake, and S. Song.",
+                "venue": "arXiv preprint arXiv:2402.10329, 2024.",
+                "url": null
+            }
+        },
+        {
+            "95": {
+                "title": "LEAP hand v2: Dexterous, low-cost anthropomorphic hybrid rigid soft hand for robot learning.",
+                "author": "K. Shaw and D. Pathak.",
+                "venue": "In 2nd Workshop on Dexterous Manipulation: Design, Perception and Control (RSS), 2024.",
+                "url": null
+            }
+        },
+        {
+            "96": {
+                "title": "Reconstructing hands in 3D with transformers.",
+                "author": "G. Pavlakos, D. Shan, I. Radosavovic, A. Kanazawa, D. Fouhey, and J. Malik.",
+                "venue": "In CVPR, 2024.",
+                "url": null
+            }
+        },
+        {
+            "97": {
+                "title": "Selectively damped least squares for inverse kinematics.",
+                "author": "S. R. Buss and J.-S. Kim.",
+                "venue": "Journal of Graphics tools, 10(3):37–49, 2005.",
+                "url": null
+            }
+        },
+        {
+            "98": {
+                "title": "Towards autonomous robotic butlers: Lessons learned with the pr2.",
+                "author": "J. Bohren, R. B. Rusu, E. G. Jones, E. Marder-Eppstein, C. Pantofaru, M. Wise, L. Mösenlechner, W. Meeussen, and S. Holzer.",
+                "venue": "In 2011 IEEE International Conference on Robotics and Automation, pages 5568–5575. IEEE, 2011.",
+                "url": null
+            }
+        },
+        {
+            "99": {
+                "title": "Adaptive mobile manipulation for articulated objects in the open world.",
+                "author": "H. Xiong, R. Mendonca, K. Shaw, and D. Pathak.",
+                "venue": "arXiv preprint arXiv:2401.14403, 2024.",
+                "url": null
+            }
+        },
+        {
+            "100": {
+                "title": "Ranger mini.",
+                "author": "AgileX Robotics.",
+                "venue": "https://global.agilex.ai/products/ranger-mini, 2023.",
+                "url": null
+            }
+        },
+        {
+            "101": {
+                "title": "Dexterous functional grasping.",
+                "author": "A. Agarwal, S. Uppal, K. Shaw, and D. Pathak.",
+                "venue": "In Conference on Robot Learning, pages 3453–3467. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "102": {
+                "title": "An unbiased look at datasets for visuo-motor pre-training.",
+                "author": "S. Dasari, M. K. Srirama, U. Jain, and A. Gupta.",
+                "venue": "In Conference on Robot Learning, pages 1183–1198. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "103": {
+                "title": "Yale-cmu-berkeley dataset for robotic manipulation research.",
+                "author": "B. Calli, A. Singh, J. Bruce, A. Walsman, K. Konolige, S. Srinivasa, P. Abbeel, and A. M. Dollar.",
+                "venue": "The International Journal of Robotics Research, 36(3):261–268, 2017.",
+                "url": null
+            }
+        },
+        {
+            "104": {
+                "title": "An image is worth 16x16 words: Transformers for image recognition at scale.",
+                "author": "A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, et al.",
+                "venue": "arXiv preprint arXiv:2010.11929, 2020.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.13677v1",
+    "Chart": [
+        "5",
+        "7(a)",
+        "7(b)",
+        "7(c)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "3.2": [
+                "Our system must accurately track the human wrist pose to control two robot arms.",
+                "Traditionally, various methods have been developed by both the motion capture and robotics communities.",
+                "However, many of these approaches rely on calibrated external tracking devices which either are costly or have high latency.",
+                "These external tracking devices are also non-portable, making it hard to scale to mobile systems.",
+                "Instead, we leverage key insights from Zhao et al.",
+                "[15 ], Wu et al.",
+                "[16 ] which both use lighter teacher arms attached to the human arm to control a robot arm and hand system.",
+                "Specifically we follow the GELLO system from Wu et al.",
+                "[16 ] to teleoperate a full size robot arms.",
+                "A key question is how to mount this arm-tracking system on a human wrist and hand.",
+                "If the robot hand is mounted on the arm in a human-like way, then the glove needs to be mounted in a human-like way on the teacher arm to match.",
+                "However, this orientation means that the human arm will be parallel with the teacher arm and constantly collide with it.",
+                "This is jarring for the operator and uncomfortable.",
+                "In BiDex, we mount the robot hands underneath the arms in the same orientation as if it were a gripper as in Figure 1 .",
+                "When mirroring this in the teacher arm, the human arm and teacher arm output are perpendicular to each other and do not collide which is more comfortable.",
+                "Because of the weight of the motion capture glove, we must adjust the teacher arm to be more robust.",
+                "This includes adding a strong bearing to the base joint of the teacher arm and adding rubber bands to bias additional joints back to the center of the joint range."
+            ],
+            "3.3": [
+                "Tabletop Manipulation For our tabletop setup, the robotic arms are positioned to face each other similar to Zhao et al.",
+                "[15 ] while the GELLO teaching arms mirror this configuration.",
+                "Compared to a side-by-side configuration like in Wang et al.",
+                "[11 ], this setup has three main benefits: 1) the human operators avoid collisions with the teacher arms; 2) the setup allows better visibility of the workspace, which will be otherwise occluded by a side-by-side robot arm configuration; 3) and finally, the robot arms have a wider shared workspace.",
+                "Mobile Manipulation BiDex operates without the need for external tracking systems and is lightweight, making it well-suited for mobile settings.",
+                "The teacher arms are mounted on a compact mobile cart.",
+                "For the mobile robot, we attach two robot arms to an articulated torso capable of moving upward to reach high objects and downward toward the ground, similar to the PR2 [46 ], as shown in Figure 1 .",
+                "The robotic assembly, which includes the arms and torso, is mounted on an AgileX Ranger Mini, allowing for movement in any SE(2) direction [47 , 48 ].",
+                "A secondary operator uses a joystick to control the mobile base and manage task resets."
+            ]
+        },
+        "2": {
+            "4.3": [
+                "Tabletop In Handover, the robot picks up a pringles can and passes it from its right hand to its left hand in the air.",
+                "In Pour, the robot pours from a glass bottle in one hand into a plastic cup held by the other hand.",
+                "In Tabletop Cup Stack the agent stacks one cup into another cup in the other hand.",
+                "Mobile In Transport Box, the agent moves a box from one table to another table using two hands.",
+                "In Mobile Chair Push, the agent needs to grasp a chair, and then align it with a table.",
+                "In Clear Trash, the robot clears trash from the table into a dustbin.",
+                "We visualize the chair push and clear trash tasks in Figure 2 ."
+            ]
+        },
+        "3": {
+            "5.3": [
+                "To push BiDex to its dexterous limits, we use LEAP Hand V2: an extremely dexterous 21 DOF hybrid low-cost hand which is explained in Section 4.2 .",
+                "To do this, we show a variety of very challenging tasks as in Figure LABEL:fig:teaser and Figure 3 .",
+                "These tasks include pouring, scooping, hammering, chopstick picking, hanger picking, picking up basket, drilling, plate pickup and pot picking.",
+                "In these experiments we find that BiDex scales well to this high DOF hand and it feels very natural to control this soft-rigid robot hand.",
+                "We provide Table 4 and video results on our website at https://bidex-teleop.github.io"
+            ]
+        },
+        "4": {},
+        "5": {},
+        "6": {},
+        "7(a)": {
+            "9": [
+                "To further evaluate BiDex, we conducted a user study involving novice users who tested both BiDex and the Apple Vision Pro system.",
+                "Each participant performed the Pringles handover task over 10 trials, following a 3-minute practice session with each system.",
+                "We collected data on average task completion times and success rates, as well as users’ ratings (on a scale from 1 to 5) regarding accuracy, responsiveness, ease of use, and their confidence in each system.",
+                "The results are summarized in Figure 7 .",
+                "Our findings reveal that users completed tasks significantly faster with BiDex.",
+                "While all participants achieved high success rates with BiDex, the Apple Vision Pro exhibited greater variability in performance.",
+                "Notably, one user (User 5) struggled with controlling the Apple Vision Pro, resulting in a broken robot hand and a zero success rate for that trial.",
+                "However, a few users managed to achieve success rates with the Apple Vision Pro that were comparable to those with BiDex.",
+                "Overall, participants rated BiDex as more accurate, responsive, and easier to use, and they expressed greater confidence in using it."
+            ]
+        },
+        "7(b)": {
+            "9": [
+                "To further evaluate BiDex, we conducted a user study involving novice users who tested both BiDex and the Apple Vision Pro system.",
+                "Each participant performed the Pringles handover task over 10 trials, following a 3-minute practice session with each system.",
+                "We collected data on average task completion times and success rates, as well as users’ ratings (on a scale from 1 to 5) regarding accuracy, responsiveness, ease of use, and their confidence in each system.",
+                "The results are summarized in Figure 7 .",
+                "Our findings reveal that users completed tasks significantly faster with BiDex.",
+                "While all participants achieved high success rates with BiDex, the Apple Vision Pro exhibited greater variability in performance.",
+                "Notably, one user (User 5) struggled with controlling the Apple Vision Pro, resulting in a broken robot hand and a zero success rate for that trial.",
+                "However, a few users managed to achieve success rates with the Apple Vision Pro that were comparable to those with BiDex.",
+                "Overall, participants rated BiDex as more accurate, responsive, and easier to use, and they expressed greater confidence in using it."
+            ]
+        },
+        "7(c)": {
+            "9": [
+                "To further evaluate BiDex, we conducted a user study involving novice users who tested both BiDex and the Apple Vision Pro system.",
+                "Each participant performed the Pringles handover task over 10 trials, following a 3-minute practice session with each system.",
+                "We collected data on average task completion times and success rates, as well as users’ ratings (on a scale from 1 to 5) regarding accuracy, responsiveness, ease of use, and their confidence in each system.",
+                "The results are summarized in Figure 7 .",
+                "Our findings reveal that users completed tasks significantly faster with BiDex.",
+                "While all participants achieved high success rates with BiDex, the Apple Vision Pro exhibited greater variability in performance.",
+                "Notably, one user (User 5) struggled with controlling the Apple Vision Pro, resulting in a broken robot hand and a zero success rate for that trial.",
+                "However, a few users managed to achieve success rates with the Apple Vision Pro that were comparable to those with BiDex.",
+                "Overall, participants rated BiDex as more accurate, responsive, and easier to use, and they expressed greater confidence in using it."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {},
+        "2": {},
+        "3": {},
+        "4": {
+            "5.3": [
+                "To push BiDex to its dexterous limits, we use LEAP Hand V2: an extremely dexterous 21 DOF hybrid low-cost hand which is explained in Section 4.2 .",
+                "To do this, we show a variety of very challenging tasks as in Figure LABEL:fig:teaser and Figure 3 .",
+                "These tasks include pouring, scooping, hammering, chopstick picking, hanger picking, picking up basket, drilling, plate pickup and pot picking.",
+                "In these experiments we find that BiDex scales well to this high DOF hand and it feels very natural to control this soft-rigid robot hand.",
+                "We provide Table 4 and video results on our website at https://bidex-teleop.github.io"
+            ]
+        },
+        "5": {
+            "8": [
+                "Please see Table 5 and Table 6 for a detailed Bill of Materials and breakdown of the cost to create BiDex.",
+                "This is accurate pricing as of the paper submission.",
+                "While we assert that BiDex is low cost, we acknowledge that it is still not affordable for everyone such as hobbyists.",
+                "We believe that the price of motion capture gloves will continue to decrease over time as technology improves and demand increases in our field as well as other adjacent fields.",
+                "Altogether, the cost of the robot arms, hands, and teleop system costs around $30k and can be accessible for academic or industry labs."
+            ]
+        },
+        "6": {
+            "8": [
+                "Please see Table 5 and Table 6 for a detailed Bill of Materials and breakdown of the cost to create BiDex.",
+                "This is accurate pricing as of the paper submission.",
+                "While we assert that BiDex is low cost, we acknowledge that it is still not affordable for everyone such as hobbyists.",
+                "We believe that the price of motion capture gloves will continue to decrease over time as technology improves and demand increases in our field as well as other adjacent fields.",
+                "Altogether, the cost of the robot arms, hands, and teleop system costs around $30k and can be accessible for academic or industry labs."
+            ]
+        },
+        "7": {}
+    },
+    "image_result": {
+        "7(a)": {
+            "9": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "7(b)": {
+            "9": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "7(c)": {
+            "9": {
+                "related_sentences_ids": [
+                    2,
+                    8
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "4": {
+            "5.3": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4
+                ]
+            }
+        },
+        "5": {
+            "8": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    4
+                ]
+            }
+        },
+        "6": {
+            "8": {
+                "related_sentences_ids": [
+                    0,
+                    4
+                ]
+            }
+        }
+    }
+}

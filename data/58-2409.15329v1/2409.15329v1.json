@@ -1,0 +1,816 @@
+{
+    "title": "Causality-Driven Reinforcement Learning for Joint Communication and Sensing",
+    "abstract": "The next-generation wireless network, 6G and beyond, envisions to integrate communication and sensing to overcome interference, improve spectrum efficiency, and reduce hardware and power consumption. Massive Multiple-Input Multiple Output (mMIMO)-based Joint Communication and Sensing (JCAS) systems realize this integration for 6G applications such as autonomous driving, as it requires accurate environmental sensing and time-critical communication with neighboring vehicles. Reinforcement Learning (RL) is used for mMIMO antenna beamforming in the existing literature. However, the huge search space for actions associated with antenna beamforming causes the learning process for the RL agent to be inefficient due to high beam training overhead. The learning process does not consider the causal relationship between action space and the reward, and gives all actions equal importance. In this work, we explore a causally-aware RL agent which can intervene and discover causal relationships for mMIMO-based JCAS environments, during the training phase. We use a state dependent action dimension selection strategy to realize causal discovery for RL-based JCAS. Evaluation of the causally-aware RL framework in different JCAS scenarios shows the benefit of our proposed framework over baseline methods in terms of the beamforming gain.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "INTRODUCTION",
+            "text": "The use of a large number of antennas at the transmitter and receiver to enable Massive Multiple-Input Multiple Output (mMIMO) is a key characteristic of future generation Joint Communication and Sensing (JCAS) systems as it significantly compensates for path loss and ensures sufficient signal strength. These systems use analog beamformers where the transceivers employ networks of phase shifters [1  ###reference_b1###] to enable antenna beamforming of beam codebooks. Traditionally, beam codebooks consists of a large number of single-lobe directional beams which are used for data transmission and/or sensing [2  ###reference_b2###]. However, the design of beam codebooks is challenging due to the highly dynamic nature of wireless channels. Furthermore, the beam design criteria for communication and sensing functions are different. For example, a communication beam is designed to focus the transmitter power towards the receiver, while a sensing beam is designed to focus on sensing targets in the environment [3  ###reference_b3###]. This requires that the beamforming technique adapts to its environment in relation to user distribution and sensing targets, which can potentially be achieved if the mMIMO system incorporates a data-driven artificial intelligence component. Traditionally, Reinforcement Learning (RL)-based techniques have been employed for JCAS-based optimized beamforming as they can account for the complex interactions between the environment and the mMIMO antenna system [4  ###reference_b4###, 5  ###reference_b5###].\nHowever, traditional RL techniques suffer from high beamforming training overhead to cover all possible directions using a large number of beams in the beam codebook. This high training overhead is mainly due to the difficulty in exploration caused by the large action space and state space of the beamformers in the beamforming codebook. Techniques such as immitation learning [6  ###reference_b6###], [7  ###reference_b7###] cannot be used for the reduction of exploration space in the context of wireless communication due to the highly dynamic nature of the state space.\nThe dynamic nature of the problem, with its larger state and action spaces, makes it computationally expensive.\nWe address the gap in the state-of-art as follows; the agent, that learns the antenna beam pattern, needs to discover the causal relationship for the environment to select useful action space during policy training to improve learning efficiency. In this work, we propose the use of the State-Wise Action-Refined Temporal Difference Learning algorithm with IC-INVASE framework (TD3-INVASE) presented in [8  ###reference_b8###] to conduct interventions on the action space during training for discovering the causal relationship between the action space and the reward in a mMIMO-based JCAS setup. This model enables the selection of relevant actions based on causal discovery, which will facilitate sample efficient training for extremely large action and state space applications like mMIMO-based JCAS. In addition to capturing the causal relationships via TD3-INVASE, the framework is also capable of capturing causal relationships from expert and domain knowledge.\nThis is the first work that incorporates causal discovery for efficient state space exploration in mMIMO-based JCAS applications. The State-Wise Action-Refined Temporal Difference Learning framework [8  ###reference_b8###] intervenes the learning process and selects the relevant actions based on the causal discovery. This reduces the exploration for extremely large action space such as in case of JCAS applications. In this context, our proposed model is the first work that incorporates causal discovery in mMIMO-based JCAS.\nThe main contributions of this paper are as follows:\nWe propose a novel RL-based framework for beamforming in JCAS environments that learns codebook beam patterns for both communication and sensing based on different environments, user distributions, array geometry and sensing target locations.\nIn this context, we explore the use of causal RL based neural learning architectures like TD3-INVASE [8  ###reference_b8###] that enables causal relationship learning between actions and states, leading to exploration of exremely high dimensional beamforming action space.\nThough we demonstrate our approach using TD3-INVASE, the framework allows the capture of causal relationships via expert, domain knowledge, known correlations of the radio propagation environment, or other approaches as well.\nFor validating our approach, we consider a diverse set of mobility scenarios generated using well known benchmarking tools. Our experiments establish that causality ascription between state and action spaces in the context of JCAS-based beamforming provides for sample efficient training and higher beamforming gain in comparison to baseline RL training policies employed for communication-only beamforming [9  ###reference_b9###].\nRelated Works: The idea of using RL for beamforming in JCAS applications have been extensively explored in the recent studies [10  ###reference_b10###], [11  ###reference_b11###], [12  ###reference_b12###], [9  ###reference_b9###], [4  ###reference_b4###], [5  ###reference_b5###], [13  ###reference_b13###], [14  ###reference_b14###]. The works [10  ###reference_b10###], [11  ###reference_b11###] investigate the beamforming design problem and proposes value-based reinforcement learning models to optimize the beam pattern. The work reported in [11  ###reference_b11###] uses the deep Q-learning model to optimize the beamforming vector for achieving the best beamforming gain. However, size of the deep Q-learning model keep increasing as the action dimension increases, thus making it infeasable for mMIMO systems. To address this issue, the authors in [12  ###reference_b12###], [9  ###reference_b9###] proposed the use of Wolpertinger-based architecture [15  ###reference_b15###] for Deep Reinforcement Learning (DRL). Their proposed models can autonomously learn the beamforming codebook to best match the surrounding environment, user distribution, and antenna array geometry and achieve higher beamforming gain than pre-defined classical codebooks. Extending this to JCAS, Lifan et. al. in [4  ###reference_b4###] proposed a method that uses the Wolpertinger architecture-based framework for beamforming vector learning in order to enhance the performance of automotive radar-based JCAS. Their model can intelligently adjust its phase shifters to steer the beam for tracking a target of interest or enhance communication capacity, while addressing the large dimensionality issue of the action space. Similarly, the authors in [5  ###reference_b5###] propose an RL-based framework that jointly optimizes the beam design, power and computational cost for JSAC applications, by incorporating antenna selection in each channel use. Chen et. al. in [14  ###reference_b14###] proposed a beam-tracking mechanism for JCAS using Deep Neural Network (DNN) to predict the beam direction by learning channel correlations with the help of aggregated sensing information from multiple radars. Furthermore, the authors in [13  ###reference_b13###] propose a model-driven learning architecture for optimizing the beam design for MIMO sensing and multiple-input single-output (MISO) communication. Although, the prior works on beamforming in JCAS have addressed the issue of high action dimensionality in terms of architectural modeling, the traditional exploration methods lead to significant training overhead and sub-optimal beam pattern design, particularly in highly dynamic wireless environments. Furthermore, design of optimum beamforming solutions involve prohibitive computational overheads due to the necessity to exhaustively explore huge state and action spaces.\nIn this work, we propose an RL technique founded on TD3-INVASE [8  ###reference_b8###] for a dynamic mMIMO-based JCAS setup.\nThe rest of the paper is organized as follows. Section 3  ###reference_### outlines the overall problem formulation. Section 5  ###reference_### and Section 4  ###reference_### presents the proposed framework for RL-based JCAS with causal discovery. Experimental environment setup and results have been presented in Section 6  ###reference_### and Section 7  ###reference_###, respectively. The concluding remarks are given in Section 8  ###reference_###."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "BACKGROUND",
+            "text": "Reinforcement Learning:  In general, a RL task is defined by a Markov Decision Process (MDP) [16  ###reference_b16###] denoted by a tuple , where  is the state space,  is the action space,  is the transition probability function of the environment,  is the reward function, and  is the discount factor. A policy  is a probability function that maps states to actions, i.e., , where  is the set of all policies. At each time instant , the agent in state , takes an action  given by the policy , transitions to state , and receives a reward . The objective of the RL algorithm is to learn a policy  that maximizes the agent’s expected cumulative reward , where  is the trajectory obtained from  under the influence of the transition dynamics .\nIn many environments, it becomes impossible to model the transition probability function  as all the state variables may not be visible to the agent. This makes design of the MDP infeasible.\nModel-free learning allows the agent to make decisions based on experiences from interactions with the environment, treated as a black box. The reward function  acts as a state-action quality evaluator, returning a value that reflects the quality of the state-action pair.\nIn Deep Reinforcement Learning (DRL), neural networks are used to represent policy  and the state-action quality evaluator . One prominent DRL approach is the actor-critic framework [17  ###reference_b17###]. In the actor-critic model, the policy , which maps the agent’s state  to action , is represented by the actor network with parameter  as . The critic network with parameter  approximates the estimated return for the current state-action pair  as . Each interaction of the agent with the environment is stored in the replay buffer  as a tuple . For a set of tuples , the critic is optimized to minimize the Temporal Difference (TD) error [18  ###reference_b18###],\nThe reward estimate  from the critic network is used to update the policy (actor) network by gradient descent such that the critic’s output is maximized, i.e., . The gradient of the policy network is given by .\nINVASE: This particular learning architecture was proposed in [19  ###reference_b19###] to perform instance-wise feature selection to reduce over-fitting in predictive models by discovering a subset of most relevant features at each sampling instance. A selection function is learned by minimizing a Kullback-Leibler (KL) divergence  between the conditional probability distribution for all features  and minimal-selected-features , which is represented as,\nHere,  is the input feature and  is the predicted output. Function  is a feature selection function,  denotes the number of selected features,  is the dimension of input features, and  denote the element-wise product of  with the selection function . The KL divergence for any random variables  and  with densities  and  is defined as . An optimal selection function  can minimize Equation 2  ###reference_###. INVASE uses the actor-critic framework to optimize the . The selection function  is represented by a neural network , parameterized by , and uses a stochastic actor to generate probabilities for each feature. Prediction and baseline networks (used for variance reduction) are trained to return the loss function , based on which  is optimized using gradient descent ."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "PROBLEM FORMULATION",
+            "text": "We consider a scenario depicted in Fig. 1  ###reference_###, where a mMIMO base station with  number of antennas is communicating with single antenna users (fleet of vehicle users in Fig. 1  ###reference_###) and is sensing targets in the environment. The fleet of vehicles are equipped with lidar and radar systems that can only sense Line-of-Sight (LOS) traffic. Therefore, incoming traffic from Non-Line-of-Sight (NLOS) can be potential hazards to these vehicle users. The incoming NLOS traffic are sensing targets for the base station, so that the vehicle users are notified about the potential hazard beforehand. The base station uses analog-only beamformers with a network of -bit quantized phase shifters. Let the beamforming codebook  adopted by the base station consist of  beamforming vectors, where each vector takes the form\nwhere each  phase shifter takes the values from a finite set of  possible discrete values drawn uniformly from (]. Let  be the number of communication beams and  be the number of sensing beams in the -sized beam codebook. Fig. 1  ###reference_### depicts dashed beam () to serve communicating users and solid beam () to sense potential hazards. Here,  is beamforming vector responsible for communication, while  is the vector responsible for sensing.\n###figure_1### Let us consider that the communicating users do uplink transmission by sending some signal  to the base station with power . Then, the received signal at the base station after combining with the beamforming vector  can be expresses as , where  is the uplink channel vector between the user (or multiple users with similar channel)  and the base station antennas, and  is the received noise vector at the base station [20  ###reference_b20###]. Here, , where  is the set of communication beam indices in the beam codebook and . The beamforming gain of the communication beamformer  for user  is .\nIn the context of sensing, the base station antennas’ array response is given as\nwhere  denotes the transmit antenna positions. The angle  is the Angle of Arrival (AoA) of the echo signal for sensing from the target. The received sensing gain at the base station is given as . Here,  is the set of sensing beam indices in the beamforming codebook and .\nOur objective is to learn optimal beamforming vectors  for mMIMO-based JCAS. We formulate a joint optimization problem where the communication beam learning problem can be formulated as,\nand the sensing beam learning problem can be formulated as,\nwhere  is the optimum beamforming vector for communication beams  and sensing beams ,  is the  element in the beamforming vector ,  is the discrete set of possible phase values and  is the channel set that contains single or multiple similar channels."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "DRL BEAM CODEBOOK LEARNING FOR JCAS",
+            "text": "###figure_2### In this section, we describe our multi-network DRL architecture to optimize the JCAS beam learning problem formulated in the previous section with reference to the Fig. 2  ###reference_###. The work [9  ###reference_b9###] has presented a three stage beam codebook learning framework for communication. We extend their model to JCAS by incorporating a three stage pipeline for sensing beam learning in our proposed framework. We will first discuss the stages for communication that has been proposed in the existing literature. Then we will discuss our proposed approach for sensing beam design in order to realize JCAS."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "COMMUNICATION BEAM DESIGN",
+            "text": ""
+        },
+        {
+            "section_id": "4.1.1",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.1 STAGE 1",
+            "text": "The first stage partitions or clusters the users in the environment based on channel similarity. The clustering method relies on a sampled subset  of the communication beam vectors (Equation 3  ###reference_###) to gather information about the user distribution in the environment in the form of received gain, where . Let  channels contribute to the received gain in the clustering process and they are denoted by , where . The received gains are used to construct a matrix  given as,\nHere, each column represents the received gains of each user cluster in the environment. Applying a clustering algorithm directly on  has been empirically shown to yield overlapping clusters that are hard to separate [9  ###reference_b9###]. Therefore, the authors in [9  ###reference_b9###] propose to construct a feature matrix  by finding the pair-wise differences of the columns in matrix , which is constructed as follows,\nNow, the clustering is applied on the columns of the matrix  to form  channel (user) clusters using K-means algorithm [21  ###reference_b21###]. The columns , where , are C-dimensional vectors given as input to the distortion measure objective function , where  is a C-dimensional vector representing the centre of the  cluster and  indicates whether  is assigned to cluster . The objective function  is minimized in two phases, (a) re-assignment of columns  to clusters, and (b) re-computing the cluster centres , until there is no further change in clustering assignment. The channels in  are partitioned into  disjoint sets as , where ."
+        },
+        {
+            "section_id": "4.1.2",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.2 STAGE 2",
+            "text": "The second stage assigns each of  channel clusters to  different DRL agents, where each DRL learns the communication beam for the assigned channel cluster. Let  be the new cluster assignment based on the k-means clustering algorithm discussed before. Let  be the \"temporarily best\" beamforming vectors of each of the  DRL agents assigned to corresponding channel clusters in . The goal is to find the cluster-network assignment that minimizes a cost sum which is a function of the average beamforming gain calculated using the newly assigned channels  and current beamforming vector . The cost function is calculated as ,\nwhere  is the average beamforming gain of the  temporarily best beamforming vector in  with the -th channel cluster in . Using the cost matrix, the clustering assignment is formulated as a linear sum assignment problem,\nThis problem is solved using Hungarian algorithm [22  ###reference_b22###] to obtain  tuples which associates each beamforming vector to the channel cluster as ."
+        },
+        {
+            "section_id": "4.1.3",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.3 STAGE 3",
+            "text": "After channel clustering and their assignment, each channel cluster is used by a DRL agent to train its own beam. The user clustering and assignment are two key stages that are performed at frequent intervals in order to enable adaptibility to dynamic environment. The beam pattern learning at each of the  DRL agents proceed according to the procedure which we will discuss in Section 5  ###reference_###, with an additional fine-tuning step involving perturbation of the beam vector with exploration noise, quantization of the vector, and it’s evaluation on the assigned user cluster."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "SENSING BEAM DESIGN",
+            "text": ""
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1 STAGE 1",
+            "text": "The first stage involves identifying the sensing targets. Let there be  targets that need to be sensed in the environment and tracked by the sensing beams of the base station. We provide our model the initial location of each of the targets in  as coordinates ."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2 STAGE 2",
+            "text": "The second stage calculates the AoA  at the antenna steering vector (Equation 4  ###reference_###) located on the base station. The AoA for each target in  is obtained as\nwhere  is the coordinate of the base station. We obtain AoAs for all targets , where the index of  is indicative of the target index in . Each target in  is assigned with a DRL agent for sensing beam learning."
+        },
+        {
+            "section_id": "4.2.3",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.3 STAGE 3",
+            "text": "The third stage learns the beam pattern for each of these targets, where each DRL assigned to each target learns the sensing beam in accordance with the description in Section 5  ###reference_###. Each sensing beam vector undergoes similar steps of perturbation, quantization, and evaluation on the assigned target as that for the communication beam vectors."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "CAUSAL DRL FOR BEAM PATTERN DESIGN",
+            "text": "We propose the use of the INVASE framework used in [8  ###reference_b8###], to adjust the phase shifters for addressing the beam pattern design problem. The beam design problem aims to either maximize the beamforming gain of communication user or maximizing the beamforming gain for sensing targets, depending on the of the DRL agent. The RL setup consists of the following building blocks.\nState: We define state  as a vector that consists of the phases of all the phase shifters at the  iteration, , where  are the phase angles of the  BS antennas that constitute the beamforming vector  and they lie within the range (].\nAction: We define action  as the element-wise changes to all the phases in . The action becomes the next state, i.e., .\nReward: We define a reward mechanism for both communication and sensing such that the reward at the  iteration, denoted as , takes values from . To compute the reward, we compare the current beamforming gain, denoted by , with (a) an adaptive threshold , and (b) the previous beamforming gain . The reward at  iteration is,\nThe adaptive threshold  does not rely on any prior knowledge of the channel distribution or the AoA of the sensing target. The threshold has an initial value of zero. Whenever the beamforming gain  surpasses the current threshold , the system updates the threshold with the current gain , i.e., . The sensing beam threshold has a different value than the communication beam threshold. To generalize, there could be other data and domain driven approaches for site-specific reward.\n###figure_3### Now, we discuss the vanilla INVASE architecture [19  ###reference_b19###] using temporal difference learning that is used to train our DRL agents. The architecture has been illustrated in Fig. 3  ###reference_###. The agent interacts with the environment and stores the state, action, reward, and next state in the replay buffer as a tuple . States and actions sampled from replay buffer are fed into the selector network which selects the selection probabilities of different dimensions of the action. A selection mask is generated according to the selection probability vector and multiplied with the action vector to obtain the most relevant actions. Hence, the selector network intervenes and discovers the causal relationship between the action dimensions and the state. The critic network is trained to minimize the Temporal Difference (TD) error with the states and the selected action dimensions, while the baseline network is trained to minimize the TD error with the states and the primal action space. The difference between the TD errors is used to conduct policy gradient to update the selector network. We use the Iterative Curriculum INVASE (IC-INVASE) [8  ###reference_b8###] which incorporates two improvements over vanilla INVASE to make it suitable for action selection when the action dimension in RL is extremely high, for instance, the huge action dimension in mMIMO beamforming applications. The first improvement is based on curriculum learning and it is used to tackle the problem of convergence of the INVASE to sub-optimal solutions by pruning all actions when the  parameter in Equation 2  ###reference_### is large [19  ###reference_b19###]. The second improvement provides an iterative structure of the action selection such that the selection function  (previously defined as  in Section 2  ###reference_###) conducts hierarchical action selection with less computational expenses."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "CURRICULUM FOR HIGH DIMENSIONAL ACTION SELECTION",
+            "text": "Curriculum learning [23  ###reference_b23###] mimics human learning by gradually training to make decisions for more difficult tasks and its effectiveness has been demonstrated in several works [24  ###reference_b24###, 25  ###reference_b25###, 26  ###reference_b26###]. Intuitively, it will be easier to select  useful actions out of  primal actions when  is large, the most trivial solution being that all of the  actions are selected, i.e., . The authors in [8  ###reference_b8###] design two curriculum for the purpose of selecting less but important actions, (a) curriculum on the penalty  (Equation 2  ###reference_###), and (b) curriculum on the proportion of actions selected. The curriculum on the penalty  is designed in such a way that the  value is increased from 0 to some value, for e.g. , to impose larger penalty on the number of actions selected by the selector network . The proportion of the variables selected, denoted as , is decreased from a value between  to  to force the selector to select less but increasingly important actions gradually. For instance, when , the selector network will be penalized for selecting less or more than half of the actions. Thus, the learning objective of the curriculum-INVASE is given as\nHere, ,  is the cardinality of the selected actions,  is the primal action dimension, and  denotes the element-wise product of  and the selection mask ."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "ITERATIVE SELECTION OF ACTIONS",
+            "text": "The selection function  is be applied for multiple times to perform coarse-to-fine action selection. The  dimension of the action after selection  is given as\nwhere  is the selection function output for the  action dimension. Then  is fed into the selector network to form the hierarchical action selection over  selection processes given as\nAfter each selection operation, the most relevant  actions are selected, for instance, if , , , and  most important actions will be selected after the first three selection operations. IC-INVASE is a combination of these two improvements and this contributes to high learning efficiency in high-dimensional action selection tasks."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "TEMPORAL DIFFERENCE STATE-WISE ACTION REFINEMENT",
+            "text": "We use the algorithm named TD-SWAR proposed in [8  ###reference_b8###] on top of the vanilla Twin Delayed Deep Deterministic Policy Gradient (TD3) [27  ###reference_b27###] algorithm (referred to as TD3-INVASE) to minimize the loss function for the IC-INVASE architecture that we have employed for the beam pattern learning by DRL agent (see Figure 2  ###reference_###). The pseudocode for the algorithm is presented in Algorithm 1  ###reference_###, which depicts the steps for updating the parameters of the modules in Fig. 3  ###reference_###.\nAlgorithm 1  ###reference_### first initializes critic , , baseline , , actor , selector  networks, the corresponding target networks with parameters , , , , , , and replay buffer . At each iteration , the experience tuple is stored in the replay buffer  as tuple , where  is the agent’s state,  is the agent’s action,  is the reward obtained from the environment for action , and  is the predicted next state [Line 3]. For a mini-batch of these tuples sampled from , the algorithm first perturbs the next action obtained from the target actor  with noise sampled from Gaussian distribution to give  [Line 5-6]. The target selector network  finds relevant actions  from this perturbed action  [Line 8]. These relevant action obtained from the selector is used to find the target critic value  [Line 8-10], while the target baseline value  is found using the entire perturbed action . The critic and baseline networks are updated with the Mean-Square Error (MSE) loss between the critic and its target value, and baseline and its target value [Line 13-15]. Here, the critic’s output is obtained using the selector’s output  on the current action . The difference between the MSE losses of critic and baseline gives the loss difference (see Figure 3  ###reference_###) and this loss difference is used conduct the policy gradient to update the selector network [Line 17]. The actor is updated using policy gradient method with different learning rate [Line 20], after which, the target networks are updated [Line 22-24]."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "EXPERIMENTAL SETUP",
+            "text": "In this section, we will discuss about the channel dataset generation from the training scenario used in our experiments, followed by the training setup."
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "DATASET GENERATION FOR JCAS",
+            "text": "To conduct the performance evaluation of the proposed TD3-INVASE for beamforming in a JCAS setup, we consider a dynamic scenario where the base station serves the communication among static users while sensing the vehicles nearest to the communicating users. In our experiments, we demonstrate JCAS at the base station by learning beams for communicating users and beams for sensing vehicles nearest to the communicating users. Therefore, we require the channel dataset (vectors) for training communication beams, and the locations of vehicles, users and base station (coordinates) to compute the AoA for training sensing beams. The channel, vehicle and base station location datasets are sampled from the dynamic scenario, as shown in Figure 4  ###reference_###, at 100 ms and 1000 such sampled snapshots are available as a part of the MIMO channel dataset obtained from benchmarking channel generation tool DeepMIMO [28  ###reference_b28###].\n###figure_4### The dynamic scenario consists of an urban road network where there are communicating users and vehicles moving on the road in between the users and the base station. There are three grids of communicating users and two base stations, out of which the selected user grid and the active base station for our experiment have been highlighted in red boxes in Figure 4  ###reference_###. Using DeepMIMO scripts, we generate two channel datasets  and  for the selected user grid and active base station, where  and  indicates channel dataset without antenna rotation and with antenna rotation respectively. Table 1  ###reference_### shows the channel data generation hyper-parameters. The antenna orientation angles () represent the angle of rotation along x, y, and z axes. In order to generate , we set the () angles to (0,0,0) for both the BS and UEs, while for generating , we set them to (0,30,0) for BS and a random value ranging between [0,30], [30,60], and [60,90] for , , and  in case of UEs. From the location dataset, we find the vehicle closest to the selected user grid at each sampled scenario by using , where  is the index of the vehicle closest to the selected user distribution. The channel datasets  and  for each sampled scenario are given as input to the beam codebook learning framework for JCAS to learn communication beams as described in Section 4  ###reference_###, while the locations of the vehicle index  at each sampled scenario is given as sensing target input (dataset) to learn sensing beams."
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "TRAINING MODEL",
+            "text": "In all experiments performed in the subsequent section, we use the standard neural network structure of actor and critic. Baseline Deep Deterministic Policy Gradient (DDPG) [30  ###reference_b30###] algorithm is used to train this neural network structure. The input to the actor network is the state, i.e. phases of the antenna phase shifters, and hence has a dimension of . The actor has two hidden layers of  neurons which are followed by Rectified Linear Unit (ReLU) activations. The actor’s output layer is activated using hyperbolic tangent (tanh) scaled by  to give the predicted action of dimension . The critic network takes as input the concatenation of state and action with dimension  and has two hidden layers with  neurons followed by ReLU activations. The critic’s output is a 1-dimensional predicted Q value of the input state-action pair. Baseline TD3 used in our experiments has two critics, each having two hidden layers of  neurons followed by ReLU activations. For TD3-INVASE, the two critics take as input the  dimensional state-selected actions pair, while the baseline networks takes as input the  dimensional state-primal actions pair. Both the critic and baseline networks have two hidden layers of  neurons followed by ReLU activations and each of them give 1-dimensional Q value output. The selector network have two hidden layers of  neurons and they are followed by sigmoid activation.\nIn our experiments, we have  antennas on the base station, and hence state and action dimensions are . We add  fictitious antennas to these actual antennas, which is analogous to the fact that we are injecting  redundant actions into the action space. These redundant action dimensions will not affect the state transitions or the reward calculation, but the learning agent needs to identify the redundant actions among the  actions by finding the state-action causal relationships and pruning them during training in order to perform the learning process efficiently."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "RESULTS",
+            "text": "We evaluate the performance of our proposed learning model for JCAS by using the two metrics, (a) average Episodic Beamforming Gain, and (b) True Positive Rate (TPR). The average Episodic Beamforming Gain is computed as the average of the beamforming gain  over each episode. Let us consider that the number of iterations/epochs in each episode is . Then, the average Episodic Beamforming Gain for communication beam is , where  is the beamforming vector at  iteration and  is the channel vector. For sensing beam, the same metric is computed as , where  is the antenna steering vector (Equation 4  ###reference_###). In order to demonstrate the efficacy of the selection process for relevant actions by TD3-INVASE, we define the TPR metric as the percentage ratio of the number of selected actions  to the number of actual relevant actions . Here, we assume that we have knowledge of the actual relevant actions for the mMIMO system beforehand. The closeness of  to  quantifies how well the TD3-INVASE model is able to prune the irrelevant action dimensions, for instance, a TPR of  denotes that the TD3-INVASE is able to select only half of the relevant action dimensions."
+        },
+        {
+            "section_id": "7.1",
+            "parent_section_id": "7",
+            "section_name": "TRAINING RESULTS",
+            "text": "###figure_5### We provide quant-itative comparison between TD3-INVASE, and baselines vanilla TD3 and DDPG policies for learning communication and sensing beams by training the DRL agents on the channel and sensing datasets. The hyper-parameters used for training can be found in Table 2  ###reference_###. In mMIMO systems, the number of antennas on the transmitter/receiver units are higher than 16 [31  ###reference_b31###]. Therefore, we use antenna array of size  for the mMIMO system in our experiments.\nThe first result shows the performance in terms of the average beamforming gain versus the number of episodes comparison, as depicted in Fig. 5  ###reference_###, where each episode consists of 200 epochs. Fig. 5  ###reference_### clearly depicts that the agent learning with TD3-INVASE outperforms both the vanilla TD3 and DDPG baselines. The higher beamforming gain for TD3-INVASE indicates that it is reaching the maximum reward in the minimum number of training epochs per episode, and it is reaching this maximum reward in fewer episodes than the baselines. This indicates that TD3-INVASE is sample efficient and learns faster than TD3 and DDPG to reach maximum reward in each episode.\n###figure_6### ###figure_7###"
+        },
+        {
+            "section_id": "7.1.1",
+            "parent_section_id": "7.1",
+            "section_name": "7.1.1 WITHOUT ANTENNA ROTATION",
+            "text": "The set of results depicted in Fig. 6  ###reference_### shows the performance (Average Beamforming Gain versus Number of Episodes) of TD3-INVASE and TD3 for both communication and sensing in 4 consecutive scenes (referred to as scene 0, 1, 2, and 3), where antennas on BS and UEs have no rotation. In all the scenes and for both communication and sensing, the agent learning with TD3-INVASE outperforms vanilla TD3 baseline by achieving higher gain in fewer episodes. The DRL agents associated with each of the communication and sensing beams selects the relevant actions by using the TD3-INVASE architecture, thus maximizing the reward per episode which translates to higher beamforming gain in fewer episodes indicating sample efficiency. Therefore in all the scenes, the TD3-INVASE architecture is able to achieve high sample efficiency.\nFig. 7  ###reference_### depicts the beam pattern for JCAS after the learning process is complete. In each plot, the normalized gain is indicated by the concentric circles, while the values along the circumference of the outermost circle indicate the angle of the formed beam. The blue beam is the communication beam, while the brown beam is the sensing beam. It shows that the proposed TD3-INVASE model forms communication and sensing beams with higher gain and better directivity than the vanilla TD3 baseline. The high beamforming gain achieved by the TD3-INVASE architecture gets reflected in the beam pattern plot as beams reaching higher normalized gain, for example, in Fig. 7  ###reference_###(a) and (b) (plots for scene 1), TD3-INVASE achieves a normalized gain of more than 0.8 for the communication beam, while the vanilla TD3 achieves normalized gain less than 0.8. Similarly, in the same figures, the sensing beam reaches 0.6 normalized gain using TD3-INVASE, which is higher than that for its vanilla TD3 implementation.\n###figure_8### ###figure_9###"
+        },
+        {
+            "section_id": "7.1.2",
+            "parent_section_id": "7.1",
+            "section_name": "7.1.2 WITH ANTENNA ROTATION",
+            "text": "Here, we analyse the training results illustrated in Fig. 8  ###reference_###. It shows the performance of TD3-INVASE and TD3 for both communication and sensing in the same 4 consecutive scenes, but with the antennas on BS and UEs having rotation (refer to Table 2  ###reference_###). It can be observed that in all the scenes for both communication and sensing, the agent with TD3-INVASE achieves higher average gain in fewer episodes when compared to vanilla TD3. This proves that even when there are different antenna configurations of the BS and UEs, the TD3-INVASE model selects the relevant actions and achieve better sample efficiency than TD3.\nThe trained beam pattern plots depicted in Fig 9  ###reference_### show that TD3-INVASE model forms communication and sensing beams with higher gain and directivity than the TD3 baseline even when the BS and UEs have different antenna rotation. The higher beamforming gain leads to higher normalized gain in the beam pattern plots for both communication and sensing.\nTable 3  ###reference_### shows the quantitative performance of TD3-INVASE in terms of TPR metric. TD3-INVASE achieves high TPR of  for communication beam learning in most of the experiments considered in our study. The TPR for sensing beam has a moderate performance of  on an average. This indicates that the model is able to successfully select most of the relevant actions from among the primal actions. Therefore, we can infer from the training results that the proposed TD3-INVASE model for JCAS can achieve higher sample efficiency for different antenna configurations and different user environments, while successfully selecting most of the relevant actions from the primal action space.\n###table_1###"
+        },
+        {
+            "section_id": "7.2",
+            "parent_section_id": "7",
+            "section_name": "TESTING RESULTS",
+            "text": "Now, we conduct testing of the trained model for different channel datasets obtained by re-orienting the BS antennas to different antenna rotations  for the scenario depicted in Fig. 4  ###reference_###. Our trained has no knowledge about these datasets. Table 4  ###reference_### depicts the average beamforming gain attained by the trained TD3 and TD3-INVASE models for different antenna tilts. It can be observed that for the sensing beam, TD3-INVASE models gives more gain than TD3 over all the antenna tilts. Here, the the gain for sensing beam is unaffected by the antenna tilt as the gain and direction of the sensing beam depends only on the AoA of the sensing beam reflected from the target and the spacing between the mMIMO antenna elements of the base station, which are constant (Refer to Sec. 3  ###reference_###). The communication beam undergoes degradation in the gain value as the antenna tilt over each of the  and  axes are increased. For smaller antenna tilts, i.e., (15,0,0), (30,0,0), (0,0,15), and (0,0,30), the TD3-INVASE model achieves significantly higher gains compared to the TD3 model. However, for larger tilts, i.e, (60,0,0), (90,0,0), (0,0,60), and (0,0,90), the gain achieved by TD3-INVASE degrades and TD3 achieves higher gain compared to TD3-INVASE.\nTD3-INVASE discovers causal relationships by choosing less and relevant actions for the task in hand. However, the causal relationships is not stationary across environments such as in this case of increasing antenna tilts. For higher degrees of antenna tilt, more action dimensions which are not being considered by the trained TD3-INVASE model have more relevance to achieve higher gain. Therefore, the trained TD3 model, which considers all the actions for the gain computation, incorporates higher number of relevant actions required for the highly degraded antenna tilt environments. This makes TD3 model perform better in higher antenna tilt environments. Therefore, as our future work, we will explore the generalization of TD3-INVASE over all scenarios that our framework has not interacted with before."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "CONCLUSION",
+            "text": "In this paper, we tackle the problem of action exploration with respect to the large action space in mMIMO JCAS setup. We employ intervention to discover the causal relationship between action and reward, and prune the action space so that the most relevant actions are used to achieve the maximum reward. We propose a RL-based framework for JCAS which prunes the most relevant actions by using an action selection network in its learning architecture, referred to as TD3-INVASE. The training results show that our proposed method is sample efficient over different scenarios. In case there is a need for retraining to consider certain adjustments, the proposed model is amenable to online learning. As future work, we plan to generalize our proposed RL framework for environments that it has not interacted with from beforehand. We plan to employ causal or counterfactual reasoning to show that our RL framework generalizes over unknown environments."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S6.T1.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S6.T1.2.3.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S6.T1.2.3.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.3.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.3.1.1.1.1\" style=\"width:119.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T1.2.3.1.1.1.1.1\">Parameter</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S6.T1.2.3.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.3.1.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.3.1.2.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T1.2.3.1.2.1.1.1\">Value</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T1.2.4.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S6.T1.2.4.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.4.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.4.1.1.1.1\" style=\"width:119.5pt;\">Name of scenario</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S6.T1.2.4.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.4.1.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.4.1.2.1.1\" style=\"width:85.4pt;\">O2_dyn_3p5</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.5.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.5.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.5.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.5.2.1.1.1\" style=\"width:119.5pt;\">Active BS</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.5.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.5.2.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.5.2.2.1.1\" style=\"width:85.4pt;\">2</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.6.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.6.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.6.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.6.3.1.1.1\" style=\"width:119.5pt;\">Active users</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.6.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.6.3.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.6.3.2.1.1\" style=\"width:85.4pt;\">100 to 150</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.7.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T1.2.7.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.7.4.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.7.4.1.1.1\" style=\"width:119.5pt;\">Number of antennas (x,y,z)</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T1.2.7.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.7.4.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.7.4.2.1.1\" style=\"width:85.4pt;\">(1,32,1)</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.1.1.1.1.1\" style=\"width:119.5pt;\">BS antenna orientation ()</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.1.1.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.1.1.2.1.1\" style=\"width:85.4pt;\">{(0,0,0), (0,30,0)}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.2.1.1.1\" style=\"width:119.5pt;\">UE antenna orientation ()</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.2.2.1.1\" style=\"width:85.4pt;\">{(0,0,0), ([0,30],[30,60],[60,90])}</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.8.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T1.2.8.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.8.5.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.8.5.1.1.1\" style=\"width:119.5pt;\">System BW</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T1.2.8.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.8.5.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.8.5.2.1.1\" style=\"width:85.4pt;\">0.5 GHz</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.9.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.9.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.9.6.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.9.6.1.1.1\" style=\"width:119.5pt;\">Antenna spacing</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.9.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.9.6.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.9.6.2.1.1\" style=\"width:85.4pt;\">0.5 m</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.10.7\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.10.7.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.10.7.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.10.7.1.1.1\" style=\"width:119.5pt;\">Number of OFDM sub-carriers</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.10.7.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.10.7.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.10.7.2.1.1\" style=\"width:85.4pt;\">1</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.11.8\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T1.2.11.8.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.11.8.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.11.8.1.1.1\" style=\"width:119.5pt;\">OFDM sampling factor</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T1.2.11.8.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.11.8.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.11.8.2.1.1\" style=\"width:85.4pt;\">1</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.12.9\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.12.9.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.12.9.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.12.9.1.1.1\" style=\"width:119.5pt;\">OFDM limit</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S6.T1.2.12.9.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.12.9.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.12.9.2.1.1\" style=\"width:85.4pt;\">1</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T1.2.13.10\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S6.T1.2.13.10.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.13.10.1.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.13.10.1.1.1\" style=\"width:119.5pt;\">Number of multipaths</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S6.T1.2.13.10.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T1.2.13.10.2.1\">\n<span class=\"ltx_p\" id=\"S6.T1.2.13.10.2.1.1\" style=\"width:85.4pt;\">5</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Channel generation hyper-parameters for training</figcaption>\n</figure>",
+            "capture": "Table 1: Channel generation hyper-parameters for training"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S7.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S7.T2.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S7.T2.4.5.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S7.T2.4.5.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.5.1.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.5.1.1.1.1\" style=\"width:91.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T2.4.5.1.1.1.1.1\">Parameter</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S7.T2.4.5.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.5.1.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.5.1.2.1.1\" style=\"width:22.8pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T2.4.5.1.2.1.1.1\">Value</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S7.T2.4.6.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T2.4.6.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.6.1.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.6.1.1.1.1\" style=\"width:91.0pt;\">Mini-batch size</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T2.4.6.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.6.1.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.6.1.2.1.1\" style=\"width:22.8pt;\">1024</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.1.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.1.1.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.1.1.2.1.1\" style=\"width:91.0pt;\">Learning rate</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.1.1.1.1.1\" style=\"width:22.8pt;\"></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.4.7.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T2.4.7.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.7.2.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.7.2.1.1.1\" style=\"width:91.0pt;\">Number of epochs</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T2.4.7.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.7.2.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.7.2.2.1.1\" style=\"width:22.8pt;\">200000</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.4.8.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.4.8.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.8.3.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.8.3.1.1.1\" style=\"width:91.0pt;\">Data buffering epochs</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.4.8.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.8.3.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.8.3.2.1.1\" style=\"width:22.8pt;\">50000</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.4.9.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.4.9.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.9.4.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.9.4.1.1.1\" style=\"width:91.0pt;\">Epochs per episode</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.4.9.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.9.4.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.9.4.2.1.1\" style=\"width:22.8pt;\">200</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.2.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T2.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.2.2.1.1.1\" style=\"width:91.0pt;\">State dimension ()</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T2.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.2.2.2.1.1\" style=\"width:22.8pt;\">32</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.3.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.3.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.3.3.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.3.3.1.1.1\" style=\"width:91.0pt;\">Action dimension ()</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T2.3.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.3.3.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.3.3.2.1.1\" style=\"width:22.8pt;\">32</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.4.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T2.4.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.4.1.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.4.1.1.1\" style=\"width:91.0pt;\">Redundant actions ()</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T2.4.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T2.4.4.2.1\">\n<span class=\"ltx_p\" id=\"S7.T2.4.4.2.1.1\" style=\"width:22.8pt;\">100</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Model training hyper-parameters</figcaption>\n</figure>",
+            "capture": "Table 2: Model training hyper-parameters"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S7.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S7.T3.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S7.T3.1.1.1\">\n<td class=\"ltx_td ltx_align_top ltx_border_t\" id=\"S7.T3.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" colspan=\"2\" id=\"S7.T3.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.1.1.2.1\">Without Antenna Rotation</span></td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" colspan=\"2\" id=\"S7.T3.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.1.1.3.1\">With Antenna Rotation</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T3.1.2.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T3.1.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.2.2.1.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.2.2.1.1.1.1\">Scene</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T3.1.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.2.2.2.1.1\" style=\"width:34.1pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.2.2.2.1.1.1\">Comm-unication</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T3.1.2.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.2.2.3.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.2.2.3.1.1\" style=\"width:31.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.2.2.3.1.1.1\">Sensing</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T3.1.2.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.2.2.4.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.2.2.4.1.1\" style=\"width:34.1pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.2.2.4.1.1.1\">Comm-unication</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T3.1.2.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.2.2.5.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.2.2.5.1.1\" style=\"width:31.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.2.2.5.1.1.1\">Sensing</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T3.1.3.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T3.1.3.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.3.3.1.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.3.3.1.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.3.3.1.1.1.1\">0</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T3.1.3.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.3.3.2.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.3.3.2.1.1\" style=\"width:34.1pt;\">100</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T3.1.3.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.3.3.3.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.3.3.3.1.1\" style=\"width:31.3pt;\">53.2</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T3.1.3.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.3.3.4.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.3.3.4.1.1\" style=\"width:34.1pt;\">100</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T3.1.3.3.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.3.3.5.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.3.3.5.1.1\" style=\"width:31.3pt;\">65.6</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T3.1.4.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.4.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.4.4.1.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.4.4.1.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.4.4.1.1.1.1\">1</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.4.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.4.4.2.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.4.4.2.1.1\" style=\"width:34.1pt;\">90.6</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.4.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.4.4.3.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.4.4.3.1.1\" style=\"width:31.3pt;\">71.8</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.4.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.4.4.4.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.4.4.4.1.1\" style=\"width:34.1pt;\">100</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.4.4.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.4.4.5.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.4.4.5.1.1\" style=\"width:31.3pt;\">68.7</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T3.1.5.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.5.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.5.5.1.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.5.5.1.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.5.5.1.1.1.1\">2</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.5.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.5.5.2.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.5.5.2.1.1\" style=\"width:34.1pt;\">93.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.5.5.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.5.5.3.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.5.5.3.1.1\" style=\"width:31.3pt;\">75</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.5.5.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.5.5.4.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.5.5.4.1.1\" style=\"width:34.1pt;\">93.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T3.1.5.5.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.5.5.5.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.5.5.5.1.1\" style=\"width:31.3pt;\">78.1</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T3.1.6.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T3.1.6.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.6.6.1.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.6.6.1.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.6.6.1.1.1.1\">3</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T3.1.6.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.6.6.2.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.6.6.2.1.1\" style=\"width:34.1pt;\">100</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T3.1.6.6.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.6.6.3.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.6.6.3.1.1\" style=\"width:31.3pt;\">71.8</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T3.1.6.6.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.6.6.4.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.6.6.4.1.1\" style=\"width:34.1pt;\">100</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T3.1.6.6.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T3.1.6.6.5.1\">\n<span class=\"ltx_p\" id=\"S7.T3.1.6.6.5.1.1\" style=\"width:31.3pt;\">81.2</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>TPR for communication and sensing over 1000 episodes of TD3-INVASE for BS antenna orientations (without and with antenna rotation) in different scenes.</figcaption>\n</figure>",
+            "capture": "Table 3: TPR for communication and sensing over 1000 episodes of TD3-INVASE for BS antenna orientations (without and with antenna rotation) in different scenes."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S7.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S7.T4.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S7.T4.1.1.1\">\n<td class=\"ltx_td ltx_align_top ltx_border_t\" id=\"S7.T4.1.1.1.1\"></td>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" colspan=\"2\" id=\"S7.T4.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.1.1.2.1\">Communication Beam</span></th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" colspan=\"2\" id=\"S7.T4.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.1.1.3.1\">Sensing Beam</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.2.2\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S7.T4.1.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.2.2.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.2.2.1.1.1.1\">Antenna Tilt</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S7.T4.1.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.2.2.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.2.2.2.1.1.1\">TD3</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S7.T4.1.2.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.2.2.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.2.2.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.2.2.3.1.1.1\">TD3-INVASE</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S7.T4.1.2.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.2.2.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.2.2.4.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.2.2.4.1.1.1\">TD3</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S7.T4.1.2.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.2.2.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.2.2.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.2.2.5.1.1.1\">TD3-INVASE</span></span>\n</span>\n</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.3.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T4.1.3.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.3.3.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.3.3.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.3.3.1.1.1.1\">(15,0,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T4.1.3.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.3.3.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.3.3.2.1.1\" style=\"width:28.5pt;\">1969.3</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T4.1.3.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.3.3.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.3.3.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.3.3.3.1.1.1\">8328.1</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T4.1.3.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.3.3.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.3.3.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S7.T4.1.3.3.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.3.3.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.3.3.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.3.3.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.4.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.4.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.4.4.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.4.4.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.4.4.1.1.1.1\">(30,0,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.4.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.4.4.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.4.4.2.1.1\" style=\"width:28.5pt;\">642.2</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.4.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.4.4.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.4.4.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.4.4.3.1.1.1\">1214.7</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.4.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.4.4.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.4.4.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.4.4.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.4.4.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.4.4.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.4.4.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.5.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.5.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.5.5.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.5.5.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.5.5.1.1.1.1\">(60,0,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.5.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.5.5.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.5.5.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.5.5.2.1.1.1\">327.1</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.5.5.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.5.5.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.5.5.3.1.1\" style=\"width:28.5pt;\">162.5</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.5.5.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.5.5.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.5.5.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.5.5.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.5.5.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.5.5.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.5.5.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.6.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.6.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.6.6.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.6.6.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.6.6.1.1.1.1\">(90,0,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.6.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.6.6.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.6.6.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.6.6.2.1.1.1\">315.8</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.6.6.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.6.6.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.6.6.3.1.1\" style=\"width:28.5pt;\">247.4</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.6.6.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.6.6.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.6.6.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.6.6.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.6.6.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.6.6.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.6.6.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.7.7\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.7.7.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.7.7.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.7.7.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.7.7.1.1.1.1\">(0,15,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.7.7.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.7.7.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.7.7.2.1.1\" style=\"width:28.5pt;\">3214.5</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.7.7.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.7.7.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.7.7.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.7.7.3.1.1.1\">12788.4</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.7.7.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.7.7.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.7.7.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.7.7.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.7.7.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.7.7.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.7.7.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.8.8\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.8.8.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.8.8.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.8.8.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.8.8.1.1.1.1\">(0,30,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.8.8.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.8.8.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.8.8.2.1.1\" style=\"width:28.5pt;\">3214.5</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.8.8.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.8.8.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.8.8.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.8.8.3.1.1.1\">12788.4</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.8.8.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.8.8.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.8.8.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.8.8.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.8.8.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.8.8.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.8.8.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.9.9\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.9.9.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.9.9.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.9.9.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.9.9.1.1.1.1\">(0,60,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.9.9.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.9.9.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.9.9.2.1.1\" style=\"width:28.5pt;\">3214.5</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.9.9.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.9.9.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.9.9.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.9.9.3.1.1.1\">12788.4</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.9.9.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.9.9.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.9.9.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.9.9.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.9.9.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.9.9.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.9.9.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.10.10\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.10.10.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.10.10.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.10.10.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.10.10.1.1.1.1\">(0,90,0)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.10.10.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.10.10.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.10.10.2.1.1\" style=\"width:28.5pt;\">3214.5</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.10.10.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.10.10.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.10.10.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.10.10.3.1.1.1\">12788.4</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.10.10.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.10.10.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.10.10.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.10.10.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.10.10.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.10.10.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.10.10.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.11.11\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.11.11.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.11.11.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.11.11.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.11.11.1.1.1.1\">(0,0,15)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.11.11.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.11.11.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.11.11.2.1.1\" style=\"width:28.5pt;\">3686.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.11.11.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.11.11.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.11.11.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.11.11.3.1.1.1\">15122.5</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.11.11.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.11.11.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.11.11.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S7.T4.1.11.11.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.11.11.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.11.11.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.11.11.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.12.12\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.12.12.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.12.12.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.12.12.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.12.12.1.1.1.1\">(0,0,30)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.12.12.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.12.12.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.12.12.2.1.1\" style=\"width:28.5pt;\">2369.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.12.12.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.12.12.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.12.12.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.12.12.3.1.1.1\">8974.5</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.12.12.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.12.12.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.12.12.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.12.12.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.12.12.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.12.12.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.12.12.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.13.13\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.13.13.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.13.13.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.13.13.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.13.13.1.1.1.1\">(0,0,60)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.13.13.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.13.13.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.13.13.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.13.13.2.1.1.1\">675.8</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.13.13.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.13.13.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.13.13.3.1.1\" style=\"width:28.5pt;\">641.1</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.13.13.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.13.13.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.13.13.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S7.T4.1.13.13.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.13.13.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.13.13.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.13.13.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T4.1.14.14\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T4.1.14.14.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.14.14.1.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.14.14.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.14.14.1.1.1.1\">(0,0,90)</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T4.1.14.14.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.14.14.2.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.14.14.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.14.14.2.1.1.1\">1232.6</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T4.1.14.14.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.14.14.3.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.14.14.3.1.1\" style=\"width:28.5pt;\">338.8</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T4.1.14.14.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.14.14.4.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.14.14.4.1.1\" style=\"width:28.5pt;\">21.7</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b\" id=\"S7.T4.1.14.14.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S7.T4.1.14.14.5.1\">\n<span class=\"ltx_p\" id=\"S7.T4.1.14.14.5.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T4.1.14.14.5.1.1.1\">25.3</span></span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Average beamforming gain for JCAS over 250 episodes of baseline and TD3-INVASE for different BS antenna orientations in scene 0. The best gain for each beam is highlighted in bold.</figcaption>\n</figure>",
+            "capture": "Table 4: Average beamforming gain for JCAS over 250 episodes of baseline and TD3-INVASE for different BS antenna orientations in scene 0. The best gain for each beam is highlighted in bold."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.15329v1_figure_1.png",
+            "caption": "Figure 1: A mMIMO base station with antenna array of M𝑀Mitalic_M antennas using beam codebook to serve communication users and sense targets in vicinity",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/Scenario_3.png"
+        },
+        "2": {
+            "figure_path": "2409.15329v1_figure_2.png",
+            "caption": "Figure 2: The proposed beam codebook design framework for mMIMO JCAS using DRL. The codebook design framework for communication has been presented in [9]. We extend that model to JCAS in our proposed framework by adding beam design stages for sensing.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/System_Model_JCAS_new.png"
+        },
+        "3": {
+            "figure_path": "2409.15329v1_figure_3.png",
+            "caption": "Figure 3: Block diagram of the INVASE architecture present in each DRL agent for beam pattern learning [8]. The capture of cause-effect relationship can also be augmented by domain knowledge.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/INVASE_arch.png"
+        },
+        "4": {
+            "figure_path": "2409.15329v1_figure_4.png",
+            "caption": "Figure 4: Top view of the dynamic scenario for training the deep reinforcement learning agents [29]. The active base station and user grid for generating the training data are indicated with red boxes.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/Training_scenario.png"
+        },
+        "5": {
+            "figure_path": "2409.15329v1_figure_5.png",
+            "caption": "Figure 5: Average episodic beamforming gain for communication beam in scene 0.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/TD3INVvsTD3vsDDPG_new_2.png"
+        },
+        "6": {
+            "figure_path": "2409.15329v1_figure_6.png",
+            "caption": "Figure 6: Average episodic beamforming gain for JCAS without antenna rotation in scene 0 ((a)-(b)), scene 1 ((c)-(d)), scene 2 ((e)-(f)), and scene 3 ((g)-(h)). The brown and blue plots indicate the average beamforming gain for TD3-INVASE and TD3 respectively.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/Training_result_new_1.png"
+        },
+        "7": {
+            "figure_path": "2409.15329v1_figure_7.png",
+            "caption": "Figure 7: Trained beam pattern for JCAS without antenna rotation in scene 0 ((a)-(e)), scene 1 ((b)-(f)), scene 2 ((c)-(g)), and scene 3 ((d)-(h)). The blue and brown beam patterns indicate the communication and sensing beams respectively.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/Training_beampattern_result.png"
+        },
+        "8": {
+            "figure_path": "2409.15329v1_figure_8.png",
+            "caption": "Figure 8: Average episodic beamforming gain for JCAS with antenna rotation in scene 0 ((a)-(b)), scene 1 ((c)-(d)), scene 2 ((e)-(f)), and scene 3 ((g)-(h)). The orange and blue plots indicate the average beamforming gain for TD3-INVASE and TD3 respectively.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/Training_result_antorient.png"
+        },
+        "9": {
+            "figure_path": "2409.15329v1_figure_9.png",
+            "caption": "Figure 9: Trained beam pattern for JCAS with antenna rotation in scene 0 ((a)-(b)), scene 1 ((c)-(d)), scene 2 ((e)-(f)), and scene 3 ((g)-(h)). The brown and blue beam patterns indicate the average beamforming gain for TD3-INVASE and TD3 respectively.",
+            "url": "http://arxiv.org/html/2409.15329v1/extracted/5839371/Images/Training_beampattern_result_antorient.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Channel Estimation and Hybrid Precoding for Millimeter Wave Cellular Systems.",
+                "author": "Ahmed Alkhateeb, Omar El Ayach, Geert Leus, and Robert W. Heath.",
+                "venue": "IEEE Journal of Selected Topics in Signal Processing, 8(5):831–846, 2014.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Millimeter Wave Base Stations with Cameras: Vision Aided Beam and Blockage Prediction.",
+                "author": "Muhammad Alrabeiah, Andrew Hredzak, and Ahmed Alkhateeb.",
+                "venue": "CoRR, abs/1911.06255, 2019.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "A Deep Reinforcement Learning Approach for Integrated Automotive Radar Sensing and Communication.",
+                "author": "Lifan Xu, Ruxin Zheng, and Shunqiao Sun.",
+                "venue": "In 2022 IEEE 12th Sensor Array and Multichannel Signal Processing Workshop (SAM), pages 316–320, 2022.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Joint Antenna Selection and Beamforming in Integrated Automotive Radar Sensing-Communications with Quantized Double Phase Shifters.",
+                "author": "Lifan Xu, Shunqiao Sun, Yimin D. Zhang, and Athina Petropulu.",
+                "venue": "In ICASSP 2023 - 2023 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP), pages 1–5, 2023.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "TStarBots: Defeating the Cheating Level Builtin AI in StarCraft II in the Full Game, 2018.",
+                "author": "Peng Sun, Xinghai Sun, Lei Han, Jiechao Xiong, Qing Wang, Bo Li, Yang Zheng, Ji Liu, Yongsheng Liu, Han Liu, and Tong Zhang.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Grandmaster level in StarCraft II using multi-agent reinforcement learning.",
+                "author": "Oriol Vinyals, Igor Babuschkin, Wojciech M Czarnecki, Michaël Mathieu, Andrew Dudzik, Junyoung Chung, David H Choi, Richard Powell, Timo Ewalds, Petko Georgiev, et al.",
+                "venue": "Nature, 575(7782):350–354, 2019.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Toward Causal-Aware RL: State-Wise Action-Refined Temporal Difference.",
+                "author": "Hao Sun.",
+                "venue": "CoRR, abs/2201.00354, 2022.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Reinforcement Learning of Beam Codebooks in Millimeter Wave and Terahertz MIMO Systems.",
+                "author": "Yu Zhang, Muhammad Alrabeiah, and Ahmed Alkhateeb.",
+                "venue": "CoRR, abs/2102.11392, 2021.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Intelligent Beamforming Design in mmWave mMIMO: A Reinforcement Learning Approach.",
+                "author": "Thi Thu Hien Pham, The Vi Nguyen, and Sungrae Cho.",
+                "venue": "In 2022 13th International Conference on Information and Communication Technology Convergence (ICTC), pages 1033–1036, 2022.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "A Reinforcement Learning Based Approach for Multitarget Detection in Massive MIMO Radar.",
+                "author": "Aya Mostafa Ahmed, Alaa Alameer Ahmad, Stefano Fortunati, Aydin Sezgin, Maria Sabrina Greco, and Fulvio Gini.",
+                "venue": "IEEE Transactions on Aerospace and Electronic Systems, 57(5):2622–2636, 2021.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Reinforcement Learning for Beam Pattern Design in Millimeter Wave and Massive MIMO Systems.",
+                "author": "Yu Zhang, Muhammad Alrabeiah, and Ahmed Alkhateeb.",
+                "venue": "In 2020 54th Asilomar Conference on Signals, Systems, and Computers, pages 445–449, 2020.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Model-driven end-to-end learning for integrated sensing and communication.",
+                "author": "José Miguel Mateos-Ramos, Christian Häger, Musa Furkan Keskin, Luc Le Magoarou, and Henk Wymeersch.",
+                "venue": "In ICC 2023-IEEE International Conference on Communications, pages 5695–5700. IEEE, 2023.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Beam Tracking Based on Multi-Point Radar Sensing and DNN Prediction.",
+                "author": "Kean Chen, Danpu Liu, and Zhilong Zhang.",
+                "venue": "In 2023 8th IEEE International Conference on Network Intelligence and Digital Content (IC-NIDC), pages 222–226, 2023.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Reinforcement Learning in Large Discrete Action Spaces.",
+                "author": "Gabriel Dulac-Arnold, Richard Evans, Peter Sunehag, and Ben Coppin.",
+                "venue": "CoRR, abs/1512.07679, 2015.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Markov Decision Processes: Concepts and Algorithms.",
+                "author": "Martijn van Otterlo and Marco A Wiering.",
+                "venue": "2012.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Reinforcement Learning: An Introduction.",
+                "author": "Richard S. Sutton and Andrew G. Barto.",
+                "venue": "A Bradford Book, Cambridge, MA, USA, 2018.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Q-learning.",
+                "author": "Christopher JCH Watkins and Peter Dayan.",
+                "venue": "Machine learning, 8:279–292, 1992.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "INVASE: Instance-wise variable selection using neural networks.",
+                "author": "Jinsung Yoon, James Jordon, and Mihaela van der Schaar.",
+                "venue": "In International Conference on Learning Representations, 2018.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Fundamentals of Massive MIMO.",
+                "author": "T.L. Marzetta, E.G. Larsson, and H. Yang.",
+                "venue": "Fundamentals of Massive MIMO. Cambridge University Press, 2016.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Pattern recognition and machine learning.",
+                "author": "Christopher Bishop.",
+                "venue": "Springer google schola, 2:5–43, 2006.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "The hungarian method for the assignment problem.",
+                "author": "Harold W Kuhn.",
+                "venue": "Naval research logistics quarterly, 2(1-2):83–97, 1955.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Curriculum learning.",
+                "author": "Yoshua Bengio, Jérôme Louradour, Ronan Collobert, and Jason Weston.",
+                "venue": "In Proceedings of the 26th Annual International Conference on Machine Learning, ICML ’09, page 41–48, New York, NY, USA, 2009. Association for Computing Machinery.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Mix and Match - Agent Curricula for Reinforcement Learning, 2018.",
+                "author": "Wojciech Marian Czarnecki, Siddhant M. Jayakumar, Max Jaderberg, Leonard Hasenclever, Yee Whye Teh, Simon Osindero, Nicolas Heess, and Razvan Pascanu.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Teacher-student curriculum learning, 2017.",
+                "author": "Tambet Matiisen, Avital Oliver, Taco Cohen, and John Schulman.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Curriculum learning by transfer learning: Theory and experiments with deep networks.",
+                "author": "Daphna Weinshall, Gad Cohen, and Dan Amir.",
+                "venue": "In International Conference on Machine Learning, pages 5238–5246. PMLR, 2018.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Addressing Function Approximation Error in Actor-Critic Methods.",
+                "author": "Scott Fujimoto, Herke van Hoof, and David Meger.",
+                "venue": "CoRR, abs/1802.09477, 2018.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "DeepMIMO: A Generic Deep Learning Dataset for Millimeter Wave and Massive MIMO Applications.",
+                "author": "Ahmed Alkhateeb.",
+                "venue": "CoRR, abs/1902.06435, 2019.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "DeepMIMO.",
+                "author": "Umut Demirhan, Abdelrahman Taha, and Ahmed Alkhateeb.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Continuous control with deep reinforcement learning.",
+                "author": "Timothy P Lillicrap, Jonathan J Hunt, Alexander Pritzel, Nicolas Heess, Tom Erez, Yuval Tassa, David Silver, and Daan Wierstra.",
+                "venue": "arXiv preprint arXiv:1509.02971, 2015.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Low Complexity Iterative Detection for a Large-Scale Distributed MIMO Prototyping System.",
+                "author": "Yuan Feng, Menghan Wang, Dongming Wang, and You Xiaohu.",
+                "venue": "02 2019.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.15329v1",
+    "Chart": [
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "3": [
+                "We consider a scenario depicted in Figure 1 , where a mMIMO base station with number of antennas is communicating with single antenna users (fleet of vehicle users in Figure 1 ) and is sensing targets in the environment.",
+                "The fleet of vehicles are equipped with lidar and radar systems that can only sense Line-of-Sight (LOS) traffic.",
+                "Therefore, incoming traffic from Non-Line-of-Sight (NLOS) can be potential hazards to these vehicle users.",
+                "The incoming NLOS traffic are sensing targets for the base station, so that the vehicle users are notified about the potential hazard beforehand.",
+                "The base station uses analog-only beamformers with a network of -bit quantized phase shifters.",
+                "Let the beamforming codebook adopted by the base station consist of beamforming vectors, where each vector takes the form where each phase shifter takes the values from a finite set of possible discrete values drawn uniformly from (].",
+                "Let be the number of communication beams and be the number of sensing beams in the -sized beam codebook.",
+                "Figure 1 depicts dashed beam () to serve communicating users and solid beam () to sense potential hazards.",
+                "Here, is beamforming vector responsible for communication, while is the vector responsible for sensing.",
+                "Let us consider that the communicating users do uplink transmission by sending some signal to the base station with power .",
+                "Then, the received signal at the base station after combining with the beamforming vector can be expresses as , where is the uplink channel vector between the user (or multiple users with similar channel) and the base station antennas, and is the received noise vector at the base station [20 ].",
+                "Here, , where is the set of communication beam indices in the beam codebook and .",
+                "The beamforming gain of the communication beamformer for user is .",
+                "In the context of sensing, the base station antennas’ array response is given as where denotes the transmit antenna positions.",
+                "The angle is the Angle of Arrival (AoA) of the echo signal for sensing from the target.",
+                "The received sensing gain at the base station is given as .",
+                "Here, is the set of sensing beam indices in the beamforming codebook and .",
+                "Our objective is to learn optimal beamforming vectors for mMIMO-based JCAS.",
+                "We formulate a joint optimization problem where the communication beam learning problem can be formulated as, and the sensing beam learning problem can be formulated as, where is the optimum beamforming vector for communication beams and sensing beams , is the element in the beamforming vector , is the discrete set of possible phase values and is the channel set that contains single or multiple similar channels."
+            ]
+        },
+        "2": {
+            "4": [
+                "In this section, we describe our multi-network DRL architecture to optimize the JCAS beam learning problem formulated in the previous section with reference to the Figure 2 .",
+                "The work [9 ] has presented a three stage beam codebook learning framework for communication.",
+                "We extend their model to JCAS by incorporating a three stage pipeline for sensing beam learning in our proposed framework.",
+                "We will first discuss the stages for communication that has been proposed in the existing literature.",
+                "Then we will discuss our proposed approach for sensing beam design in order to realize JCAS."
+            ],
+            "5.3": [
+                "We use the algorithm named TD-SWAR proposed in [8 ] on top of the vanilla Twin Delayed Deep Deterministic Policy Gradient (TD3) [27 ] algorithm (referred to as TD3-INVASE) to minimize the loss function for the IC-INVASE architecture that we have employed for the beam pattern learning by DRL agent (see Figure 2 ).",
+                "The pseudocode for the algorithm is presented in Algorithm 1 , which depicts the steps for updating the parameters of the modules in Figure 3 .",
+                "Algorithm 1 first initializes critic , , baseline , , actor , selector networks, the corresponding target networks with parameters , , , , , , and replay buffer .",
+                "At each iteration , the experience tuple is stored in the replay buffer as tuple , where is the agent’s state, is the agent’s action, is the reward obtained from the environment for action , and is the predicted next state [Line 3].",
+                "For a mini-batch of these tuples sampled from , the algorithm first perturbs the next action obtained from the target actor with noise sampled from Gaussian distribution to give [Line 5-6].",
+                "The target selector network finds relevant actions from this perturbed action [Line 8].",
+                "These relevant action obtained from the selector is used to find the target critic value [Line 8-10], while the target baseline value is found using the entire perturbed action .",
+                "The critic and baseline networks are updated with the Mean-Square Error (MSE) loss between the critic and its target value, and baseline and its target value [Line 13-15].",
+                "Here, the critic’s output is obtained using the selector’s output on the current action .",
+                "The difference between the MSE losses of critic and baseline gives the loss difference (see Figure 3 ) and this loss difference is used conduct the policy gradient to update the selector network [Line 17].",
+                "The actor is updated using policy gradient method with different learning rate [Line 20], after which, the target networks are updated [Line 22-24]."
+            ]
+        },
+        "3": {
+            "5": [
+                "We propose the use of the INVASE framework used in [8 ], to adjust the phase shifters for addressing the beam pattern design problem.",
+                "The beam design problem aims to either maximize the beamforming gain of communication user or maximizing the beamforming gain for sensing targets, depending on the of the DRL agent.",
+                "The RL setup consists of the following building blocks.",
+                "State: We define state as a vector that consists of the phases of all the phase shifters at the iteration, , where are the phase angles of the BS antennas that constitute the beamforming vector and they lie within the range (].",
+                "Action: We define action as the element-wise changes to all the phases in .",
+                "The action becomes the next state, i.e., .",
+                "Reward: We define a reward mechanism for both communication and sensing such that the reward at the iteration, denoted as , takes values from .",
+                "To compute the reward, we compare the current beamforming gain, denoted by , with (a) an adaptive threshold , and (b) the previous beamforming gain .",
+                "The reward at iteration is, The adaptive threshold does not rely on any prior knowledge of the channel distribution or the AoA of the sensing target.",
+                "The threshold has an initial value of zero.",
+                "Whenever the beamforming gain surpasses the current threshold , the system updates the threshold with the current gain , i.e., .",
+                "The sensing beam threshold has a different value than the communication beam threshold.",
+                "To generalize, there could be other data and domain driven approaches for site-specific reward.",
+                "Now, we discuss the vanilla INVASE architecture [19 ] using temporal difference learning that is used to train our DRL agents.",
+                "The architecture has been illustrated in Figure 3 .",
+                "The agent interacts with the environment and stores the state, action, reward, and next state in the replay buffer as a tuple .",
+                "States and actions sampled from replay buffer are fed into the selector network which selects the selection probabilities of different dimensions of the action.",
+                "A selection mask is generated according to the selection probability vector and multiplied with the action vector to obtain the most relevant actions.",
+                "Hence, the selector network intervenes and discovers the causal relationship between the action dimensions and the state.",
+                "The critic network is trained to minimize the Temporal Difference (TD) error with the states and the selected action dimensions, while the baseline network is trained to minimize the TD error with the states and the primal action space.",
+                "The difference between the TD errors is used to conduct policy gradient to update the selector network.",
+                "We use the Iterative Curriculum INVASE (IC-INVASE) [8 ] which incorporates two improvements over vanilla INVASE to make it suitable for action selection when the action dimension in RL is extremely high, for instance, the huge action dimension in mMIMO beamforming applications.",
+                "The first improvement is based on curriculum learning and it is used to tackle the problem of convergence of the INVASE to sub-optimal solutions by pruning all actions when the parameter in Equation 2 is large [19 ].",
+                "The second improvement provides an iterative structure of the action selection such that the selection function (previously defined as in Section 2 ) conducts hierarchical action selection with less computational expenses."
+            ],
+            "5.3": [
+                "We use the algorithm named TD-SWAR proposed in [8 ] on top of the vanilla Twin Delayed Deep Deterministic Policy Gradient (TD3) [27 ] algorithm (referred to as TD3-INVASE) to minimize the loss function for the IC-INVASE architecture that we have employed for the beam pattern learning by DRL agent (see Figure 2 ).",
+                "The pseudocode for the algorithm is presented in Algorithm 1 , which depicts the steps for updating the parameters of the modules in Figure 3 .",
+                "Algorithm 1 first initializes critic , , baseline , , actor , selector networks, the corresponding target networks with parameters , , , , , , and replay buffer .",
+                "At each iteration , the experience tuple is stored in the replay buffer as tuple , where is the agent’s state, is the agent’s action, is the reward obtained from the environment for action , and is the predicted next state [Line 3].",
+                "For a mini-batch of these tuples sampled from , the algorithm first perturbs the next action obtained from the target actor with noise sampled from Gaussian distribution to give [Line 5-6].",
+                "The target selector network finds relevant actions from this perturbed action [Line 8].",
+                "These relevant action obtained from the selector is used to find the target critic value [Line 8-10], while the target baseline value is found using the entire perturbed action .",
+                "The critic and baseline networks are updated with the Mean-Square Error (MSE) loss between the critic and its target value, and baseline and its target value [Line 13-15].",
+                "Here, the critic’s output is obtained using the selector’s output on the current action .",
+                "The difference between the MSE losses of critic and baseline gives the loss difference (see Figure 3 ) and this loss difference is used conduct the policy gradient to update the selector network [Line 17].",
+                "The actor is updated using policy gradient method with different learning rate [Line 20], after which, the target networks are updated [Line 22-24]."
+            ]
+        },
+        "4": {
+            "6.1": [
+                "To conduct the performance evaluation of the proposed TD3-INVASE for beamforming in a JCAS setup, we consider a dynamic scenario where the base station serves the communication among static users while sensing the vehicles nearest to the communicating users.",
+                "In our experiments, we demonstrate JCAS at the base station by learning beams for communicating users and beams for sensing vehicles nearest to the communicating users.",
+                "Therefore, we require the channel dataset (vectors) for training communication beams, and the locations of vehicles, users and base station (coordinates) to compute the AoA for training sensing beams.",
+                "The channel, vehicle and base station location datasets are sampled from the dynamic scenario, as shown in Figure 4 , at 100 ms and 1000 such sampled snapshots are available as a part of the MIMO channel dataset obtained from benchmarking channel generation tool DeepMIMO [28 ].",
+                "The dynamic scenario consists of an urban road network where there are communicating users and vehicles moving on the road in between the users and the base station.",
+                "There are three grids of communicating users and two base stations, out of which the selected user grid and the active base station for our experiment have been highlighted in red boxes in Figure 4 .",
+                "Using DeepMIMO scripts, we generate two channel datasets and for the selected user grid and active base station, where and indicates channel dataset without antenna rotation and with antenna rotation respectively.",
+                "Table 1 shows the channel data generation hyper-parameters.",
+                "The antenna orientation angles () represent the angle of rotation along x, y, and z axes.",
+                "In order to generate , we set the () angles to (0,0,0) for both the BS and UEs, while for generating , we set them to (0,30,0) for BS and a random value ranging between [0,30], [30,60], and [60,90] for , , and in case of UEs.",
+                "From the location dataset, we find the vehicle closest to the selected user grid at each sampled scenario by using , where is the index of the vehicle closest to the selected user distribution.",
+                "The channel datasets and for each sampled scenario are given as input to the beam codebook learning framework for JCAS to learn communication beams as described in Section 4 , while the locations of the vehicle index at each sampled scenario is given as sensing target input (dataset) to learn sensing beams."
+            ],
+            "7.2": [
+                "Now, we conduct testing of the trained model for different channel datasets obtained by re-orienting the BS antennas to different antenna rotations for the scenario depicted in Figure 4 .",
+                "Our trained has no knowledge about these datasets.",
+                "Table 4 depicts the average beamforming gain attained by the trained TD3 and TD3-INVASE models for different antenna tilts.",
+                "It can be observed that for the sensing beam, TD3-INVASE models gives more gain than TD3 over all the antenna tilts.",
+                "Here, the the gain for sensing beam is unaffected by the antenna tilt as the gain and direction of the sensing beam depends only on the AoA of the sensing beam reflected from the target and the spacing between the mMIMO antenna elements of the base station, which are constant (Refer to Sec.",
+                "The communication beam undergoes degradation in the gain value as the antenna tilt over each of the and axes are increased.",
+                "For smaller antenna tilts, i.e., (15,0,0), (30,0,0), (0,0,15), and (0,0,30), the TD3-INVASE model achieves significantly higher gains compared to the TD3 model.",
+                "However, for larger tilts, i.e, (60,0,0), (90,0,0), (0,0,60), and (0,0,90), the gain achieved by TD3-INVASE degrades and TD3 achieves higher gain compared to TD3-INVASE.",
+                "TD3-INVASE discovers causal relationships by choosing less and relevant actions for the task in hand.",
+                "However, the causal relationships is not stationary across environments such as in this case of increasing antenna tilts.",
+                "For higher degrees of antenna tilt, more action dimensions which are not being considered by the trained TD3-INVASE model have more relevance to achieve higher gain.",
+                "Therefore, the trained TD3 model, which considers all the actions for the gain computation, incorporates higher number of relevant actions required for the highly degraded antenna tilt environments.",
+                "This makes TD3 model perform better in higher antenna tilt environments.",
+                "Therefore, as our future work, we will explore the generalization of TD3-INVASE over all scenarios that our framework has not interacted with before."
+            ]
+        },
+        "5": {
+            "7.1": [
+                "We provide quant-itative comparison between TD3-INVASE, and baselines vanilla TD3 and DDPG policies for learning communication and sensing beams by training the DRL agents on the channel and sensing datasets.",
+                "The hyper-parameters used for training can be found in Table 2 .",
+                "In mMIMO systems, the number of antennas on the transmitter/receiver units are higher than 16 [31 ].",
+                "Therefore, we use antenna array of size for the mMIMO system in our experiments.",
+                "The first result shows the performance in terms of the average beamforming gain versus the number of episodes comparison, as depicted in Figure 5 , where each episode consists of 200 epochs.",
+                "Figure 5 clearly depicts that the agent learning with TD3-INVASE outperforms both the vanilla TD3 and DDPG baselines.",
+                "The higher beamforming gain for TD3-INVASE indicates that it is reaching the maximum reward in the minimum number of training epochs per episode, and it is reaching this maximum reward in fewer episodes than the baselines.",
+                "This indicates that TD3-INVASE is sample efficient and learns faster than TD3 and DDPG to reach maximum reward in each episode."
+            ]
+        },
+        "6": {
+            "7.1.1": [
+                "The set of results depicted in Figure 6 shows the performance (Average Beamforming Gain versus Number of Episodes) of TD3-INVASE and TD3 for both communication and sensing in 4 consecutive scenes (referred to as scene 0, 1, 2, and 3), where antennas on BS and UEs have no rotation.",
+                "In all the scenes and for both communication and sensing, the agent learning with TD3-INVASE outperforms vanilla TD3 baseline by achieving higher gain in fewer episodes.",
+                "The DRL agents associated with each of the communication and sensing beams selects the relevant actions by using the TD3-INVASE architecture, thus maximizing the reward per episode which translates to higher beamforming gain in fewer episodes indicating sample efficiency.",
+                "Therefore in all the scenes, the TD3-INVASE architecture is able to achieve high sample efficiency.",
+                "Figure 7 depicts the beam pattern for JCAS after the learning process is complete.",
+                "In each plot, the normalized gain is indicated by the concentric circles, while the values along the circumference of the outermost circle indicate the angle of the formed beam.",
+                "The blue beam is the communication beam, while the brown beam is the sensing beam.",
+                "It shows that the proposed TD3-INVASE model forms communication and sensing beams with higher gain and better directivity than the vanilla TD3 baseline.",
+                "The high beamforming gain achieved by the TD3-INVASE architecture gets reflected in the beam pattern plot as beams reaching higher normalized gain, for example, in Figure 7 (a) and (b) (plots for scene 1), TD3-INVASE achieves a normalized gain of more than 0.8 for the communication beam, while the vanilla TD3 achieves normalized gain less than 0.8.",
+                "Similarly, in the same figures, the sensing beam reaches 0.6 normalized gain using TD3-INVASE, which is higher than that for its vanilla TD3 implementation."
+            ]
+        },
+        "7": {
+            "7.1.1": [
+                "The set of results depicted in Figure 6 shows the performance (Average Beamforming Gain versus Number of Episodes) of TD3-INVASE and TD3 for both communication and sensing in 4 consecutive scenes (referred to as scene 0, 1, 2, and 3), where antennas on BS and UEs have no rotation.",
+                "In all the scenes and for both communication and sensing, the agent learning with TD3-INVASE outperforms vanilla TD3 baseline by achieving higher gain in fewer episodes.",
+                "The DRL agents associated with each of the communication and sensing beams selects the relevant actions by using the TD3-INVASE architecture, thus maximizing the reward per episode which translates to higher beamforming gain in fewer episodes indicating sample efficiency.",
+                "Therefore in all the scenes, the TD3-INVASE architecture is able to achieve high sample efficiency.",
+                "Figure 7 depicts the beam pattern for JCAS after the learning process is complete.",
+                "In each plot, the normalized gain is indicated by the concentric circles, while the values along the circumference of the outermost circle indicate the angle of the formed beam.",
+                "The blue beam is the communication beam, while the brown beam is the sensing beam.",
+                "It shows that the proposed TD3-INVASE model forms communication and sensing beams with higher gain and better directivity than the vanilla TD3 baseline.",
+                "The high beamforming gain achieved by the TD3-INVASE architecture gets reflected in the beam pattern plot as beams reaching higher normalized gain, for example, in Figure 7 (a) and (b) (plots for scene 1), TD3-INVASE achieves a normalized gain of more than 0.8 for the communication beam, while the vanilla TD3 achieves normalized gain less than 0.8.",
+                "Similarly, in the same figures, the sensing beam reaches 0.6 normalized gain using TD3-INVASE, which is higher than that for its vanilla TD3 implementation."
+            ]
+        },
+        "8": {
+            "7.1.2": [
+                "Here, we analyse the training results illustrated in Figure 8 .",
+                "It shows the performance of TD3-INVASE and TD3 for both communication and sensing in the same 4 consecutive scenes, but with the antennas on BS and UEs having rotation (refer to Table 2 ).",
+                "It can be observed that in all the scenes for both communication and sensing, the agent with TD3-INVASE achieves higher average gain in fewer episodes when compared to vanilla TD3.",
+                "This proves that even when there are different antenna configurations of the BS and UEs, the TD3-INVASE model selects the relevant actions and achieve better sample efficiency than TD3.",
+                "The trained beam pattern plots depicted in Fig 9 show that TD3-INVASE model forms communication and sensing beams with higher gain and directivity than the TD3 baseline even when the BS and UEs have different antenna rotation.",
+                "The higher beamforming gain leads to higher normalized gain in the beam pattern plots for both communication and sensing.",
+                "Table 3 shows the quantitative performance of TD3-INVASE in terms of TPR metric.",
+                "TD3-INVASE achieves high TPR of for communication beam learning in most of the experiments considered in our study.",
+                "The TPR for sensing beam has a moderate performance of on an average.",
+                "This indicates that the model is able to successfully select most of the relevant actions from among the primal actions.",
+                "Therefore, we can infer from the training results that the proposed TD3-INVASE model for JCAS can achieve higher sample efficiency for different antenna configurations and different user environments, while successfully selecting most of the relevant actions from the primal action space."
+            ]
+        },
+        "9": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "6.1": [
+                "To conduct the performance evaluation of the proposed TD3-INVASE for beamforming in a JCAS setup, we consider a dynamic scenario where the base station serves the communication among static users while sensing the vehicles nearest to the communicating users.",
+                "In our experiments, we demonstrate JCAS at the base station by learning beams for communicating users and beams for sensing vehicles nearest to the communicating users.",
+                "Therefore, we require the channel dataset (vectors) for training communication beams, and the locations of vehicles, users and base station (coordinates) to compute the AoA for training sensing beams.",
+                "The channel, vehicle and base station location datasets are sampled from the dynamic scenario, as shown in Figure 4 , at 100 ms and 1000 such sampled snapshots are available as a part of the MIMO channel dataset obtained from benchmarking channel generation tool DeepMIMO [28 ].",
+                "The dynamic scenario consists of an urban road network where there are communicating users and vehicles moving on the road in between the users and the base station.",
+                "There are three grids of communicating users and two base stations, out of which the selected user grid and the active base station for our experiment have been highlighted in red boxes in Figure 4 .",
+                "Using DeepMIMO scripts, we generate two channel datasets and for the selected user grid and active base station, where and indicates channel dataset without antenna rotation and with antenna rotation respectively.",
+                "Table 1 shows the channel data generation hyper-parameters.",
+                "The antenna orientation angles () represent the angle of rotation along x, y, and z axes.",
+                "In order to generate , we set the () angles to (0,0,0) for both the BS and UEs, while for generating , we set them to (0,30,0) for BS and a random value ranging between [0,30], [30,60], and [60,90] for , , and in case of UEs.",
+                "From the location dataset, we find the vehicle closest to the selected user grid at each sampled scenario by using , where is the index of the vehicle closest to the selected user distribution.",
+                "The channel datasets and for each sampled scenario are given as input to the beam codebook learning framework for JCAS to learn communication beams as described in Section 4 , while the locations of the vehicle index at each sampled scenario is given as sensing target input (dataset) to learn sensing beams."
+            ]
+        },
+        "2": {
+            "7.1": [
+                "We provide quant-itative comparison between TD3-INVASE, and baselines vanilla TD3 and DDPG policies for learning communication and sensing beams by training the DRL agents on the channel and sensing datasets.",
+                "The hyper-parameters used for training can be found in Table 2 .",
+                "In mMIMO systems, the number of antennas on the transmitter/receiver units are higher than 16 [31 ].",
+                "Therefore, we use antenna array of size for the mMIMO system in our experiments.",
+                "The first result shows the performance in terms of the average beamforming gain versus the number of episodes comparison, as depicted in Figure 5 , where each episode consists of 200 epochs.",
+                "Figure 5 clearly depicts that the agent learning with TD3-INVASE outperforms both the vanilla TD3 and DDPG baselines.",
+                "The higher beamforming gain for TD3-INVASE indicates that it is reaching the maximum reward in the minimum number of training epochs per episode, and it is reaching this maximum reward in fewer episodes than the baselines.",
+                "This indicates that TD3-INVASE is sample efficient and learns faster than TD3 and DDPG to reach maximum reward in each episode."
+            ],
+            "7.1.2": [
+                "Here, we analyse the training results illustrated in Figure 8 .",
+                "It shows the performance of TD3-INVASE and TD3 for both communication and sensing in the same 4 consecutive scenes, but with the antennas on BS and UEs having rotation (refer to Table 2 ).",
+                "It can be observed that in all the scenes for both communication and sensing, the agent with TD3-INVASE achieves higher average gain in fewer episodes when compared to vanilla TD3.",
+                "This proves that even when there are different antenna configurations of the BS and UEs, the TD3-INVASE model selects the relevant actions and achieve better sample efficiency than TD3.",
+                "The trained beam pattern plots depicted in Fig 9 show that TD3-INVASE model forms communication and sensing beams with higher gain and directivity than the TD3 baseline even when the BS and UEs have different antenna rotation.",
+                "The higher beamforming gain leads to higher normalized gain in the beam pattern plots for both communication and sensing.",
+                "Table 3 shows the quantitative performance of TD3-INVASE in terms of TPR metric.",
+                "TD3-INVASE achieves high TPR of for communication beam learning in most of the experiments considered in our study.",
+                "The TPR for sensing beam has a moderate performance of on an average.",
+                "This indicates that the model is able to successfully select most of the relevant actions from among the primal actions.",
+                "Therefore, we can infer from the training results that the proposed TD3-INVASE model for JCAS can achieve higher sample efficiency for different antenna configurations and different user environments, while successfully selecting most of the relevant actions from the primal action space."
+            ]
+        },
+        "3": {
+            "7.1.2": [
+                "Here, we analyse the training results illustrated in Figure 8 .",
+                "It shows the performance of TD3-INVASE and TD3 for both communication and sensing in the same 4 consecutive scenes, but with the antennas on BS and UEs having rotation (refer to Table 2 ).",
+                "It can be observed that in all the scenes for both communication and sensing, the agent with TD3-INVASE achieves higher average gain in fewer episodes when compared to vanilla TD3.",
+                "This proves that even when there are different antenna configurations of the BS and UEs, the TD3-INVASE model selects the relevant actions and achieve better sample efficiency than TD3.",
+                "The trained beam pattern plots depicted in Fig 9 show that TD3-INVASE model forms communication and sensing beams with higher gain and directivity than the TD3 baseline even when the BS and UEs have different antenna rotation.",
+                "The higher beamforming gain leads to higher normalized gain in the beam pattern plots for both communication and sensing.",
+                "Table 3 shows the quantitative performance of TD3-INVASE in terms of TPR metric.",
+                "TD3-INVASE achieves high TPR of for communication beam learning in most of the experiments considered in our study.",
+                "The TPR for sensing beam has a moderate performance of on an average.",
+                "This indicates that the model is able to successfully select most of the relevant actions from among the primal actions.",
+                "Therefore, we can infer from the training results that the proposed TD3-INVASE model for JCAS can achieve higher sample efficiency for different antenna configurations and different user environments, while successfully selecting most of the relevant actions from the primal action space."
+            ]
+        },
+        "4": {
+            "7.2": [
+                "Now, we conduct testing of the trained model for different channel datasets obtained by re-orienting the BS antennas to different antenna rotations for the scenario depicted in Figure 4 .",
+                "Our trained has no knowledge about these datasets.",
+                "Table 4 depicts the average beamforming gain attained by the trained TD3 and TD3-INVASE models for different antenna tilts.",
+                "It can be observed that for the sensing beam, TD3-INVASE models gives more gain than TD3 over all the antenna tilts.",
+                "Here, the the gain for sensing beam is unaffected by the antenna tilt as the gain and direction of the sensing beam depends only on the AoA of the sensing beam reflected from the target and the spacing between the mMIMO antenna elements of the base station, which are constant (Refer to Sec.",
+                "The communication beam undergoes degradation in the gain value as the antenna tilt over each of the and axes are increased.",
+                "For smaller antenna tilts, i.e., (15,0,0), (30,0,0), (0,0,15), and (0,0,30), the TD3-INVASE model achieves significantly higher gains compared to the TD3 model.",
+                "However, for larger tilts, i.e, (60,0,0), (90,0,0), (0,0,60), and (0,0,90), the gain achieved by TD3-INVASE degrades and TD3 achieves higher gain compared to TD3-INVASE.",
+                "TD3-INVASE discovers causal relationships by choosing less and relevant actions for the task in hand.",
+                "However, the causal relationships is not stationary across environments such as in this case of increasing antenna tilts.",
+                "For higher degrees of antenna tilt, more action dimensions which are not being considered by the trained TD3-INVASE model have more relevance to achieve higher gain.",
+                "Therefore, the trained TD3 model, which considers all the actions for the gain computation, incorporates higher number of relevant actions required for the highly degraded antenna tilt environments.",
+                "This makes TD3 model perform better in higher antenna tilt environments.",
+                "Therefore, as our future work, we will explore the generalization of TD3-INVASE over all scenarios that our framework has not interacted with before."
+            ]
+        }
+    },
+    "image_result": {
+        "5": {
+            "7.1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "6": {
+            "7.1.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3
+                ]
+            }
+        },
+        "7": {
+            "7.1.1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "8": {
+            "7.1.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "6.1": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "2": {
+            "7.1": {
+                "related_sentences_ids": [
+                    1
+                ]
+            },
+            "7.1.2": {
+                "related_sentences_ids": [
+                    1,
+                    4
+                ]
+            }
+        },
+        "3": {
+            "7.1.2": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "4": {
+            "7.2": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        }
+    }
+}

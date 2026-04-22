@@ -1,0 +1,867 @@
+{
+    "title": "Codec-SUPERB @ SLT 2024: A lightweight benchmark for neural audio codec models",
+    "abstract": "Neural audio codec models are becoming increasingly important as they serve as tokenizers for audio, enabling efficient transmission or facilitating speech language modeling.\nThe ideal neural audio codec should maintain content, paralinguistics, speaker characteristics, and audio information even at low bitrates.\nRecently, numerous advanced neural codec models have been proposed.\nHowever, codec models are often tested under varying experimental conditions.\nAs a result, we introduce the Codec-SUPERB challenge at SLT 2024 111https://codecsuperb.github.io/, designed to facilitate fair and lightweight comparisons among existing codec models and inspire advancements in the field.\nThis challenge brings together representative speech applications and objective metrics, and carefully selects license-free datasets, sampling them into small sets to reduce evaluation computation costs.\nThis paper presents the challenge’s rules, datasets, five participant systems, results, and findings.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Neural audio codecs were originally created to compress audio data into compact codes, for better transmission and storage [1  ###reference_b1###].\nRecently, these codec models have gained significant interests because they can bridge audio and language processing.\nResearchers are exploring their use as tokenizers, which convert continuous audio into discrete codes that can be used to develop audio language models (LMs) [2  ###reference_b2###, 3  ###reference_b3###, 4  ###reference_b4###, 5  ###reference_b5###, 6  ###reference_b6###].\nThe dual roles of neural audio codecs—reducing data transmission time and acting as tokenizers—emphasize their importance.\nIn recent years, there have been notable advancements in codec models [7  ###reference_b7###, 8  ###reference_b8###, 9  ###reference_b9###, 10  ###reference_b10###, 11  ###reference_b11###, 12  ###reference_b12###, 13  ###reference_b13###, 14  ###reference_b14###, 15  ###reference_b15###, 16  ###reference_b16###, 17  ###reference_b17###, 18  ###reference_b18###, 19  ###reference_b19###, 20  ###reference_b20###, 21  ###reference_b21###, 22  ###reference_b22###, 23  ###reference_b23###, 24  ###reference_b24###, 25  ###reference_b25###, 26  ###reference_b26###, 27  ###reference_b27###] 222https://github.com/ga642381/speech-trident, and [6  ###reference_b6###] conducts a brief overview about codec models and speech LMs.\nThe ideal neural audio codec should maintain content, paralinguistics, speaker characteristics, and audio information even at low bitrates.\nHowever, the optimal codec model for audio information preservation remains unclear, as various neural codec models are evaluated under their specific experimental conditions.\nChang et al. [28  ###reference_b28###] and Mousavi et al. [29  ###reference_b29###] compared various types of discrete audio tokenizers by training downstream generative and discriminative models based on the extracted discrete audio tokens.\nChang et al. concentrated on automatic speech recognition, text-to-speech, and singing voice conversion.\nIn contrast, Mousavi et al. explored a range of discriminative tasks, including speech recognition, keyword spotting, intent classification, speaker recognition and emotion recognition, along with generative tasks such as text to speech, speech separation and speech enhancement.\nThe evaluation pipeline of our challenge is training-free and designed to help codec developers quickly obtain preliminary results, serving as a reference for their further development.\nA previous training-free work [30  ###reference_b30###] provided a wide analysis of the resynthesized audio quality from different codec models.\nHowever, [30  ###reference_b30###] mentioned that their evaluation required significant computation time and computation resources.\nThis challenge improved the evaluation pipeline from [30  ###reference_b30###] by replacing all license-restricted datasets with license-free ones and reducing the size of the evaluation data.\nThis created a lightweight benchmark that makes evaluating different codec models more efficient and easier.\nThe challenge’s evaluation pipeline offers the advantages of being training-free, license-free, lightweight, and computationally efficient."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Challenge overview",
+            "text": "This challenge will comprehensively analyze the quality of audio resynthesized by various codec models from both application and signal perspectives [30  ###reference_b30###].\nVarious codec models will be used to resynthesize the audio, and the quality of the resynthesized audio will be evaluated using application-level metrics (as detailed in Section 2.1  ###reference_###) and signal-level metrics (as detailed in Section 2.2  ###reference_###).\nWe prepare an easy-to-follow script for participants, which includes open dataset download, environment installment, and evaluation."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Application",
+            "text": "The application angle evaluation will comprehensively compare each codec’s ability to preserve crucial audio information.\nThis includes content (measured by word error rate (WER) for automatic speech recognition (ASR)), speaker timbre (measured by equal error rate (EER) for automatic speaker verification (ASV)), emotion (measured by accuracy for speech emotion recognition), and general audio characteristics (measured by accuracy for audio event classification)."
+        },
+        {
+            "section_id": "2.1.1",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.1 Automatic speech recognition (ASR)",
+            "text": "For the ASR evaluation, we use the Whisper model [43  ###reference_b43###] to assess how well various codecs preserve context information within speech. The primary metric is word error rate. This evaluation is conducted on the LibriSpeech dataset [31  ###reference_b31###], specifically focusing on the test-clean and test-other subsets, with a total random sample of 500 samples from both subsets."
+        },
+        {
+            "section_id": "2.1.2",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.2 Automatic speaker verification (ASV)",
+            "text": "Speaker information represents a unique aspect of speech. To assess the degree of speaker information loss in the resynthesized speech generated by neural codecs, we employ automatic speaker verification. We use the cutting-edge speaker verification model, ECAPA-TDNN [44  ###reference_b44###] 333https://github.com/TaoRuijie/ECAPA-TDNN, as the pre-trained ASV model. The evaluation is performed on the Voxceleb test-O set [32  ###reference_b32###], using equal error rate (EER) as the metric. EER provides a balance between false acceptances and false rejections."
+        },
+        {
+            "section_id": "2.1.3",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.3 Emotion recognition (ER)",
+            "text": "In addition to speaker information, speech conveys emotional information. We employ speech emotion recognition to quantify the degree of emotional information loss due to speech resynthesis by codec models. For this evaluation, we utilize the emotion2vec model [45  ###reference_b45###] 444https://github.com/ddlBoJack/emotion2vec on the well-known license-free emotion dataset, RAVDESS [38  ###reference_b38###]."
+        },
+        {
+            "section_id": "2.1.4",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.4 Audio event classification (AEC)",
+            "text": "We adopt the AEC task to evaluate how effectively different codecs preserve audio event information. This involves using a pre-trained AEC model to classify audio events in the re-synthesized audio. Specifically, we utilize the pre-trained Contrastive Language-Audio Pretraining (CLAP) model [46  ###reference_b46###, 47  ###reference_b47###]555https://github.com/microsoft/CLAP for testing on the ESC-50 dataset [40  ###reference_b40###]."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Objective metrics",
+            "text": "The diverse set of signal-level metrics, including Perceptual Evaluation of Speech Quality (PESQ) [48  ###reference_b48###]666We use the implementation from [49  ###reference_b49###], Short-Time Objective Intelligibility (STOI) [50  ###reference_b50###]777https://github.com/mpariente/pystoi, Signal-to-distortion ratio (SDR), Mel Spectrogram Loss (MelLoss) [14  ###reference_b14###] 888https://github.com/descriptinc/descript-audio-codec/tree/main, enable us to conduct a complete evaluation of audio quality across various dimensions, encompassing spectral fidelity, temporal dynamics, perceptual clarity, and intelligibility."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "Dataset",
+            "text": "To facilitate the development of codec techniques and ensure fair comparisons among challenge submissions, we have curated two datasets: the open set and the hidden set. The hidden set will remain undisclosed to participants throughout the challenge. The open set functions as the development set, allowing participants to evaluate and develop their models."
+        },
+        {
+            "section_id": "2.3.1",
+            "parent_section_id": "2.3",
+            "section_name": "2.3.1 Open set",
+            "text": "Below, we present the open sets utilized in this challenge. To address licensing concerns, certain datasets from the previous paper [30  ###reference_b30###] were replaced or excluded. Details of the selected datasets can be found in Table 1  ###reference_###.\nAdditionally, we conducted random sampling of the data to reduce the size of the evaluation dataset, thereby accelerating the evaluation process and minimizing evaluation efforts.\nQUESST 2014 dataset [33  ###reference_b33###] comprises 23 hours of spoken documents in six under-resourced languages. The recordings are encoded at 8 KHz with 16-bit resolution, featuring diverse speech types and acoustic environments.\nFluent Speech Commands dataset [35  ###reference_b35###] includes 30,043 spoken utterances from 97 individuals, recorded as single-channel .wav files at a 16 kHz sampling rate. Each file contains a unique utterance designed for controlling smart-home devices or interacting with a virtual assistant, such as “turn off the light in the bedroom”. We utilize the test set for codec evaluation.\nLibriSpeech [31  ###reference_b31###] is a widely used corpus of English speech data, containing approximately 1000 hours of audio recordings. The recordings feature a reading style, comprising utterances read from audiobooks.\nThe test-clean and test-other sets are adopted for codec evaluation.\nAudio SNIPS [36  ###reference_b36###] employs a text-to-speech (TTS) system to synthesize utterances from the SNIPS dataset, incorporating various speakers and accents. This dataset is tailored for concurrent speech recognition and natural language understanding tasks. We employ the test and validation splits for codec evaluation.\n###figure_1### ###figure_2### ###figure_3### ###figure_4### VoxCeleb1 [32  ###reference_b32###] is an audio-visual dataset featuring short segments of human speech sourced from interview videos on YouTube. We use the test-O set for evaluation.\nLibri2Mix [39  ###reference_b39###] is a synthesized corpus that blends speech from two speakers with background noise sourced from the WHAM! dataset. The speech segments are extracted from LibriSpeech and organized into four subsets: train-360, train-100, dev, and test, totaling 300 hours of speech. We utilize the test set for codec evaluation.\nRAVDESS [38  ###reference_b38###] The Ryerson Audio-Visual Database of Emotional Speech and Song (RAVDESS) is a well-known emotional dataset, licensed under CC BY-NC-SA 4.0. It features performances by 24 professional actors (12 female, 12 male) with North American accents. The dataset includes speech expressing calm, happiness, sadness, anger, fear, surprise, and disgust.\nCREMA-D [37  ###reference_b37###] comprises 7,442 clips performed by 91 actors (48 male and 43 female), with each clip annotated for six distinct emotions. These professional actors, guided by experienced theatre directors, skillfully express designated emotions while delivering specific sentences\nVoxLingua107 Top 10 [34  ###reference_b34###] contains audio segments designed for spoken language identification, covering 107 distinct languages. The dataset consists of audio clips automatically extracted from YouTube videos, focusing on the top 10 most frequent languages.\nESC-50 [40  ###reference_b40###] comprises 2000 environmental sounds categorized into 50 classes. These clips are manually selected from public field recordings compiled by the Freesound.org project.\nFSD50K [41  ###reference_b41###] A is an open collection of human-labeled sound events, consisting of 51,197 Freesound clips categorized into 200 classes from the AudioSet Ontology. For codec evaluation, we utilize the test and validation sets.\nGunshot Triangulation [42  ###reference_b42###] captures audio recordings of seven distinct firearms—four pistols and three rifles—each fired at least three times. The shots were aimed sequentially at a target positioned 45 meters away from the shooter in an open field. The sound of these firings was captured using four separate iPod Touch devices."
+        },
+        {
+            "section_id": "2.3.2",
+            "parent_section_id": "2.3",
+            "section_name": "2.3.2 Hidden set",
+            "text": "We have created a hidden set comprising counterparts for all types of datasets in the open set. To construct these hidden datasets, we collaborated with LxT999https://www.lxt.ai/ to engage 60 human speakers, ensuring gender balance, to recite sentences and record the audio."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Submissions",
+            "text": "In total, this challenge received 5 submitted codec models with different setups, resulting in 13 distinct settings as illustrated in Table 2  ###reference_###.\nWe will assess their performance on both the open and hidden sets.\nAdditionally, the Encodec [7  ###reference_b7###] serves as a reference for comparison.\nWe have also included codecs developed by ESPnet-Codec101010https://github.com/espnet/espnet/tree/codec (under controlled settings) for further analysis using our evaluation pipeline."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Overview of submitted codec models",
+            "text": "FunCodec (A) [12  ###reference_b12###]: Unlike many codec models that concentrate on the time domain, FunCodec introduces a frequency-domain approach. The authors assert achieving comparable performance with fewer parameters and lower computational complexity. Additionally, they find that integrating semantic information into the codec tokens enhances speech quality at low bit rates.\nSemantiCodec (B) [22  ###reference_b22###]: SemantiCodec leverages a dual-encoder architecture: a non-trainable semantic encoder to capture the main semantic information from audio and a trainable acoustic encoder to capture detailed residual information. The semantic encoder uses a self-supervised AudioMAE [51  ###reference_b51###] to extract features, followed by k-means clustering to generate semantic codes. The input features, along with the quantized embeddings from the semantic encoder, are then fed into the trainable acoustic encoder to capture the remaining details and produce acoustic codes. Their experiments demonstrate that their semantic codes provide rich information for audio event classification and understanding, even at remarkably low bitrates (0.47 kbps).\nAPCodec (C) [23  ###reference_b23###]: APCodec delivers high-quality audio at a low bitrate with fast generation speed and low latency, specifically designed for 48 kHz audio. Unlike other recent codec models, APCodec encodes and decodes both amplitude and phase spectra. To make the model causal without losing performance, a non-causal teacher model is used to train the streamable APCodec through knowledge distillation.\nAFACodec (D): A Neural Speech Codec with Plug-and-Play Adaptive Feature Awareness.\nAFACodec’s training framework is based on the descript-audio-codec with several modifications. It includes an encoder that converts the time-domain waveform into latent features and an RVQ quantizer that quantizes these latent features into code vectors within a codebook. The codebook size is 1024, and the code vector dimension is 8. Additionally, a decoder reconstructs the waveform from the quantized features. Notably, a dual-stream adaptive feature-aware module has been introduced before and after quantization. This plug-and-play module focuses on identifying the most important positions and features from both temporal and channel dimensions, thereby enhancing coding efficiency and reducing redundancy.\nSpeechTokenizer (E) [13  ###reference_b13###]: SpeechTokenizer is a unified speech tokenizer tailored for speech-language models. It adopts an Encoder-Decoder architecture enhanced with RVQ. By incorporating semantic and acoustic tokens, SpeechTokenizer hierarchically separates different aspects of speech information across multiple RVQ layers. Specifically, the first RVQ layer is designed to regularize learning of the Hubert tokens [52  ###reference_b52###]. The authors argue that these techniques enhance the disentanglement of information across RVQ layers."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Results and analysis",
+            "text": "We present the challenge results in Table 3  ###reference_### (open set; visible to participants) and Table 4  ###reference_### (hidden set).\nFigure 1  ###reference_### also provided an overview (for the open set) of the trade-off between bitrate and application performance, with the well-known pioneer codec model Encodec [7  ###reference_b7###] serving as the baseline."
+        },
+        {
+            "section_id": "3.2.1",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.1 Open set",
+            "text": "By comparing the codec models in Table 3  ###reference_### and Figure 1  ###reference_###, we have the below observations:\nIn the mid-bitrate range ( kbps), AFACodec (D) consistently stands out as the best model for speech applications. It achieves the lowest Word Error Rate of 3.07% for ASR, the lowest Equal Error Rate of 1.49% for ASV, approximately 75% accuracy in emotion recognition—nearly matching the original audio’s 76.76% with less than a 1% relative performance drop, and the highest accuracy of 88% for AEC.\nAt kbps, APCodec (C) outperformed SpeechTokenizer (E) on almost all metrics, including ASR WER, despite SpeechTokenizer being designed specifically to encode the semantic content of speech.\nHowever, all participating models failed to beat the baseline model Encodec in the  kpbs range on audio event classification.\nIn the low-bitrate range ( 2 kbps), SemantiCodec delivered strong results. It is worth noting that SemantiCodec outperformed the baseline model and other models by a significant margin in audio event classification (Figure 1  ###reference_###(d)), demonstrating excellent audio information preservation as claimed in the authors’ paper [22  ###reference_b22###]."
+        },
+        {
+            "section_id": "3.2.2",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.2 Hidden set",
+            "text": "Hidden and open sets have similar trends. From Table 4  ###reference_###, we have the following observations:\nAFACodec (D) excels in the mid-bitrate range ( kbps). Notably, D1 at 2 kbps outperforms both E and C2 at 4 kbps in audio event classification and performs comparably in ASR and ER.\nEven at very low bitrates, SemantiCodec (B) performs very well in audio event classification, e.g. B6 achieves 70.37% with only 1.4 kbps."
+        },
+        {
+            "section_id": "3.2.3",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.3 Correlation analysis",
+            "text": "The correlation matrix for the open set as in Table 5  ###reference_### shows the Pearson correlation coefficients between applications (ASR-WER, ASV-EER, ER-ACC, AEC-ACC), and the metrics (PESQ, STOI, SDR, and Mel Loss). For audio datasets, we only calculate SDR and Mel Loss. Key observations about the speech application level metrics are:\nThe STOI demonstrates strong negative or positive correlations across the three tasks (ASR, ASV, ER), with correlation scores less than -0.8 for ASR-WER and ASV-EER and a correlation score of 0.92 for ER-ACC. This indicates that speech intelligibility strongly influences performance in these applications.\nPESQ serves as the second reliable metric, showing comparably balanced correlations with ASR-WER, ASV-EER, and ER-ACC. SDR also shows reasonable correlation scores with ASV-EER and ER-ACC.\nIn contrast, Mel Loss exhibits very weak correlations: e.g., 0.254 for ASV-EER and -0.262 for ER-ACC.\nAs shown in the fourth row of Table 5  ###reference_###, regarding the audio-related metrics, the Pearson correlation coefficients between AEC-ACC and SDR, and between AEC-ACC and Mel Loss, are only 0.233 and -0.497, respectively.\nThis indicates that the accuracy of audio event classification has a weak correlation with objective metrics such as SDR and Mel Loss. This may be attributed to certain codec models (e.g., SemantiCodec) employing generative models like diffusion models [53  ###reference_b53###] as decoders to reconstruct the audio signals, potentially causing time shifts between audio samples."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Take-away",
+            "text": "Finally, we want to summarize and conclude the results for submissions with the following takeaways:\n(1). This challenge highlighted that prevalent codec models like Encodec are not perfect, particularly when the bitrate decreases to very low levels, such as 2 kbps.\n(2). In the mid-bitrate range (kbps), AFACodec outperformed other neural codec models with strong results on speech applications.\n(3). SementiCodec showed that a specialized codec model can significantly reduce bitrate with a minimum information loss on audio applications.\nIt is a suitable codec model for downstream tasks that favor low-bitrate inputs (e.g., audio large language models).\n(4). STOI is a comparably reliable metric for speech downstream applications than the other three metrics. However, Mel Loss and SDR exhibit weak correlations with audio event classification accuracy."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Conclusions",
+            "text": "This paper reviews five models participating in this challenge, present our findings, and highlight insights into codec models.\nEncodec struggles at very low bitrates (e.g., 2 kbps).\nAFACodec performs best at mid-range bitrates (7-8 kbps), especially for speech.\nSementiCodec effectively reduces bitrate with minimal audio information loss.\nWe also provide a training-free and computationally efficient evaluation pipeline to help codec developers quickly obtain preliminary results and gain intuitions, which can serve as a reference for further development.\nIn the future, we plan to include multi-lingual datasets for evaluation."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T1\">\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.8.1.1\">Table 1</span>: </span>Dataset information. <span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.9.2\">app</span> implies the dataset is used in application-level evaluation. <span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.10.3\">obj</span> implies the dataset is used in objective metrics evaluation.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S2.T1.11\" style=\"width:253.2pt;height:143.2pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-96.2pt,54.4pt) scale(0.568319829859344,0.568319829859344) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S2.T1.11.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"S2.T1.11.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.11.1.1.1.1.1\" style=\"font-size:90%;\">Speech dataset</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"S2.T1.11.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.11.1.1.1.2.1\" style=\"font-size:90%;\">Features</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"S2.T1.11.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.11.1.1.1.3.1\" style=\"font-size:90%;\">app</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"S2.T1.11.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.11.1.1.1.4.1\" style=\"font-size:90%;\">obj</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.2.2.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.2.2.1.1\" style=\"font-size:90%;\">Librispeech </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.2.2.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib31\" title=\"\">31</a><span class=\"ltx_text\" id=\"S2.T1.11.1.2.2.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.2.2.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.2.2.2.1\" style=\"font-size:90%;\">diverse speaker, read audiobooks</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.2.2.3\"><span class=\"ltx_text\" id=\"S2.T1.11.1.2.2.3.1\" style=\"font-size:90%;\">✓</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.2.2.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.2.2.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.3.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.3.3.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.3.3.1.1\" style=\"font-size:90%;\">VoxCeleb1 </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.3.3.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib32\" title=\"\">32</a><span class=\"ltx_text\" id=\"S2.T1.11.1.3.3.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.3.3.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.3.3.2.1\" style=\"font-size:90%;\">diverse speaker, celebrities on YouTube</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.3.3.3\"><span class=\"ltx_text\" id=\"S2.T1.11.1.3.3.3.1\" style=\"font-size:90%;\">✓</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.3.3.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.3.3.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.4.4.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.4.4.1.1\" style=\"font-size:90%;\">QUESST </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.4.4.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib33\" title=\"\">33</a><span class=\"ltx_text\" id=\"S2.T1.11.1.4.4.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.4.4.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.4.4.2.1\" style=\"font-size:90%;\">multi-lingual, low resource language</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.4.4.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.4.4.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.4.4.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.5.5.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.5.5.1.1\" style=\"font-size:90%;\">VoxLingua107 Top 10 </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.5.5.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib34\" title=\"\">34</a><span class=\"ltx_text\" id=\"S2.T1.11.1.5.5.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.5.5.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.5.5.2.1\" style=\"font-size:90%;\">multi-lingual, YouTube content</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.5.5.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.5.5.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.5.5.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.6.6.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.6.6.1.1\" style=\"font-size:90%;\">Fluent Speech Commands </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.6.6.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib35\" title=\"\">35</a><span class=\"ltx_text\" id=\"S2.T1.11.1.6.6.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.6.6.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.6.6.2.1\" style=\"font-size:90%;\">spoken keyword commands</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.6.6.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.6.6.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.6.6.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.7.7.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.7.7.1.1\" style=\"font-size:90%;\">Audio SNIPS </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.7.7.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib36\" title=\"\">36</a><span class=\"ltx_text\" id=\"S2.T1.11.1.7.7.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.7.7.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.7.7.2.1\" style=\"font-size:90%;\">spoken commands, crowdsourced</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.7.7.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.7.7.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.7.7.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.8.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.8.8.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.8.8.1.1\" style=\"font-size:90%;\">CREMA-D </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.8.8.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib37\" title=\"\">37</a><span class=\"ltx_text\" id=\"S2.T1.11.1.8.8.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.8.8.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.8.8.2.1\" style=\"font-size:90%;\">affective speech</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.8.8.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.8.8.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.8.8.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.9.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.9.9.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.9.9.1.1\" style=\"font-size:90%;\">RAVDESS </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.9.9.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib38\" title=\"\">38</a><span class=\"ltx_text\" id=\"S2.T1.11.1.9.9.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.9.9.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.9.9.2.1\" style=\"font-size:90%;\">affective speech</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.9.9.3\"><span class=\"ltx_text\" id=\"S2.T1.11.1.9.9.3.1\" style=\"font-size:90%;\">✓</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.9.9.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.10.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.10.10.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.10.10.1.1\" style=\"font-size:90%;\">Libri2Mix </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.10.10.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib39\" title=\"\">39</a><span class=\"ltx_text\" id=\"S2.T1.11.1.10.10.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.10.10.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.10.10.2.1\" style=\"font-size:90%;\">multi-speaker scenarios</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.10.10.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.10.10.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.10.10.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.11.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.11.11.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.11.1.11.11.1.1\" style=\"font-size:90%;\">Audio dataset</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.11.11.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T1.11.1.11.11.2.1\" style=\"font-size:90%;\">Features</span></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S2.T1.11.1.11.11.3\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S2.T1.11.1.11.11.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.12.12\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.12.12.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.12.12.1.1\" style=\"font-size:90%;\">ESC-50 </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.12.12.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib40\" title=\"\">40</a><span class=\"ltx_text\" id=\"S2.T1.11.1.12.12.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.12.12.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.12.12.2.1\" style=\"font-size:90%;\">diverse audio source</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.12.12.3\"><span class=\"ltx_text\" id=\"S2.T1.11.1.12.12.3.1\" style=\"font-size:90%;\">✓</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S2.T1.11.1.12.12.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.12.12.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.13.13\">\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.13.13.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.13.13.1.1\" style=\"font-size:90%;\">FSD-50K </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.13.13.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib41\" title=\"\">41</a><span class=\"ltx_text\" id=\"S2.T1.11.1.13.13.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.13.13.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.13.13.2.1\" style=\"font-size:90%;\">diverse audio source</span></td>\n<td class=\"ltx_td\" id=\"S2.T1.11.1.13.13.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S2.T1.11.1.13.13.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.13.13.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.11.1.14.14\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S2.T1.11.1.14.14.1\">\n<span class=\"ltx_text\" id=\"S2.T1.11.1.14.14.1.1\" style=\"font-size:90%;\">Gunshot Triangulation </span><cite class=\"ltx_cite ltx_citemacro_cite\"><span class=\"ltx_text\" id=\"S2.T1.11.1.14.14.1.2.1\" style=\"font-size:90%;\">[</span><a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib42\" title=\"\">42</a><span class=\"ltx_text\" id=\"S2.T1.11.1.14.14.1.3.2\" style=\"font-size:90%;\">]</span></cite>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S2.T1.11.1.14.14.2\"><span class=\"ltx_text\" id=\"S2.T1.11.1.14.14.2.1\" style=\"font-size:90%;\">diverse audio source</span></td>\n<td class=\"ltx_td ltx_border_bb\" id=\"S2.T1.11.1.14.14.3\"></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S2.T1.11.1.14.14.4\"><span class=\"ltx_text\" id=\"S2.T1.11.1.14.14.4.1\" style=\"font-size:90%;\">✓</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1: Dataset information. app implies the dataset is used in application-level evaluation. obj implies the dataset is used in objective metrics evaluation."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T2\">\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T2.25.1.1\">Table 2</span>: </span>Codec information. “A” refers to the FunCodec <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib12\" title=\"\">12</a>]</cite>. “B” refers to the SemantiCodec <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib22\" title=\"\">22</a>]</cite>. “C” refers to the APCodec <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib23\" title=\"\">23</a>]</cite>. “D” refers to the AFACodec. “E” refers to the SpeechTokenizer <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14085v1#bib.bib13\" title=\"\">13</a>]</cite>.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S2.T2.26\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S2.T2.26.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S2.T2.26.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T2.26.1.1.1.1\" style=\"font-size:90%;\">Codec</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S2.T2.26.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T2.26.1.1.2.1\" style=\"font-size:90%;\">Bitrate</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S2.T2.26.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T2.26.1.1.3.1\" style=\"font-size:90%;\">Parameter Num</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S2.T2.26.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T2.26.1.1.4.1\" style=\"font-size:90%;\">Sampling Rate</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.2.2.1\"><span class=\"ltx_text\" id=\"S2.T2.26.2.2.1.1\" style=\"font-size:90%;\">A</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.2.2.2\"><span class=\"ltx_text\" id=\"S2.T2.26.2.2.2.1\" style=\"font-size:90%;\">8 kbps</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.2.2.3\"><span class=\"ltx_text\" id=\"S2.T2.26.2.2.3.1\" style=\"font-size:90%;\">57.83 M</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.2.2.4\"><span class=\"ltx_text\" id=\"S2.T2.26.2.2.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.3.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.3.3.1\"><span class=\"ltx_text\" id=\"S2.T2.26.3.3.1.1\" style=\"font-size:90%;\">B1</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.3.3.2\"><span class=\"ltx_text\" id=\"S2.T2.26.3.3.2.1\" style=\"font-size:90%;\">0.34 kbps</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.3.3.3\"><span class=\"ltx_text\" id=\"S2.T2.26.3.3.3.1\" style=\"font-size:90%;\">187.77 M</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.3.3.4\"><span class=\"ltx_text\" id=\"S2.T2.26.3.3.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.4.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.4.4.1\"><span class=\"ltx_text\" id=\"S2.T2.26.4.4.1.1\" style=\"font-size:90%;\">B2</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.4.4.2\"><span class=\"ltx_text\" id=\"S2.T2.26.4.4.2.1\" style=\"font-size:90%;\">0.35 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.4.4.3\"><span class=\"ltx_text\" id=\"S2.T2.26.4.4.3.1\" style=\"font-size:90%;\">187.77 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.4.4.4\"><span class=\"ltx_text\" id=\"S2.T2.26.4.4.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.5.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.5.5.1\"><span class=\"ltx_text\" id=\"S2.T2.26.5.5.1.1\" style=\"font-size:90%;\">B3</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.5.5.2\"><span class=\"ltx_text\" id=\"S2.T2.26.5.5.2.1\" style=\"font-size:90%;\">0.68 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.5.5.3\"><span class=\"ltx_text\" id=\"S2.T2.26.5.5.3.1\" style=\"font-size:90%;\">921.72 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.5.5.4\"><span class=\"ltx_text\" id=\"S2.T2.26.5.5.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.6.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.6.6.1\"><span class=\"ltx_text\" id=\"S2.T2.26.6.6.1.1\" style=\"font-size:90%;\">B4</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.6.6.2\"><span class=\"ltx_text\" id=\"S2.T2.26.6.6.2.1\" style=\"font-size:90%;\">0.70 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.6.6.3\"><span class=\"ltx_text\" id=\"S2.T2.26.6.6.3.1\" style=\"font-size:90%;\">921.72 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.6.6.4\"><span class=\"ltx_text\" id=\"S2.T2.26.6.6.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.7.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.7.7.1\"><span class=\"ltx_text\" id=\"S2.T2.26.7.7.1.1\" style=\"font-size:90%;\">B5</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.7.7.2\"><span class=\"ltx_text\" id=\"S2.T2.26.7.7.2.1\" style=\"font-size:90%;\">1.35 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.7.7.3\"><span class=\"ltx_text\" id=\"S2.T2.26.7.7.3.1\" style=\"font-size:90%;\">507.42 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.7.7.4\"><span class=\"ltx_text\" id=\"S2.T2.26.7.7.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.8.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.8.8.1\"><span class=\"ltx_text\" id=\"S2.T2.26.8.8.1.1\" style=\"font-size:90%;\">B6</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.8.8.2\"><span class=\"ltx_text\" id=\"S2.T2.26.8.8.2.1\" style=\"font-size:90%;\">1.40 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.8.8.3\"><span class=\"ltx_text\" id=\"S2.T2.26.8.8.3.1\" style=\"font-size:90%;\">507.42 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.8.8.4\"><span class=\"ltx_text\" id=\"S2.T2.26.8.8.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.9.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.9.9.1\"><span class=\"ltx_text\" id=\"S2.T2.26.9.9.1.1\" style=\"font-size:90%;\">C1</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.9.9.2\"><span class=\"ltx_text\" id=\"S2.T2.26.9.9.2.1\" style=\"font-size:90%;\">2 kbps</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.9.9.3\"><span class=\"ltx_text\" id=\"S2.T2.26.9.9.3.1\" style=\"font-size:90%;\">69 M</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.9.9.4\"><span class=\"ltx_text\" id=\"S2.T2.26.9.9.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.10.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.10.10.1\"><span class=\"ltx_text\" id=\"S2.T2.26.10.10.1.1\" style=\"font-size:90%;\">C2</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.10.10.2\"><span class=\"ltx_text\" id=\"S2.T2.26.10.10.2.1\" style=\"font-size:90%;\">4 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.10.10.3\"><span class=\"ltx_text\" id=\"S2.T2.26.10.10.3.1\" style=\"font-size:90%;\">69 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.10.10.4\"><span class=\"ltx_text\" id=\"S2.T2.26.10.10.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.11.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.11.11.1\"><span class=\"ltx_text\" id=\"S2.T2.26.11.11.1.1\" style=\"font-size:90%;\">D1</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T2.26.11.11.2\"><span class=\"ltx_text\" id=\"S2.T2.26.11.11.2.1\" style=\"font-size:90%;\">2 kbps</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.11.11.3\"><span class=\"ltx_text\" id=\"S2.T2.26.11.11.3.1\" style=\"font-size:90%;\">73.07 M</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T2.26.11.11.4\"><span class=\"ltx_text\" id=\"S2.T2.26.11.11.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.12.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.12.12.1\"><span class=\"ltx_text\" id=\"S2.T2.26.12.12.1.1\" style=\"font-size:90%;\">D2</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.12.12.2\"><span class=\"ltx_text\" id=\"S2.T2.26.12.12.2.1\" style=\"font-size:90%;\">7 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.12.12.3\"><span class=\"ltx_text\" id=\"S2.T2.26.12.12.3.1\" style=\"font-size:90%;\">73.07 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.12.12.4\"><span class=\"ltx_text\" id=\"S2.T2.26.12.12.4.1\" style=\"font-size:90%;\">44k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.13.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.13.13.1\"><span class=\"ltx_text\" id=\"S2.T2.26.13.13.1.1\" style=\"font-size:90%;\">D3</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T2.26.13.13.2\"><span class=\"ltx_text\" id=\"S2.T2.26.13.13.2.1\" style=\"font-size:90%;\">7.5 kbps</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.13.13.3\"><span class=\"ltx_text\" id=\"S2.T2.26.13.13.3.1\" style=\"font-size:90%;\">73.07 M</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T2.26.13.13.4\"><span class=\"ltx_text\" id=\"S2.T2.26.13.13.4.1\" style=\"font-size:90%;\">48k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T2.26.14.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_b ltx_border_t\" id=\"S2.T2.26.14.14.1\"><span class=\"ltx_text\" id=\"S2.T2.26.14.14.1.1\" style=\"font-size:90%;\">E</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_b ltx_border_t\" id=\"S2.T2.26.14.14.2\"><span class=\"ltx_text\" id=\"S2.T2.26.14.14.2.1\" style=\"font-size:90%;\">4 kbps</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S2.T2.26.14.14.3\"><span class=\"ltx_text\" id=\"S2.T2.26.14.14.3.1\" style=\"font-size:90%;\">103 M</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_b ltx_border_t\" id=\"S2.T2.26.14.14.4\"><span class=\"ltx_text\" id=\"S2.T2.26.14.14.4.1\" style=\"font-size:90%;\">16k</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Codec information. “A” refers to the FunCodec [12]. “B” refers to the SemantiCodec [22]. “C” refers to the APCodec [23]. “D” refers to the AFACodec. “E” refers to the SpeechTokenizer [13]."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.6.1.1\">Table 3</span>: </span>Comparison between codec models for the open set. “None” means that no codec has been applied.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S2.T3.4\" style=\"width:506.5pt;height:302.9pt;vertical-align:-1.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-3.5pt,2.1pt) scale(0.986447004608569,0.986447004608569) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S2.T3.4.4\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.5.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S2.T3.4.4.5.1.1\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.5.1.1.1\">Codec</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S2.T3.4.4.5.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.5.1.2.1\">Bitrate</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"4\" id=\"S2.T3.4.4.5.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.5.1.3.1\">Application</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"4\" id=\"S2.T3.4.4.5.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.5.1.4.1\">Speech Signal-Level Metrics</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"S2.T3.4.4.5.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.5.1.5.1\">Audio Signal-Level Metrics</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.6.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.6.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.1.1\">(kbps)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.2.1\">WER (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.3.1\">EER (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.4.1\">ACC (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.5.1\">ACC (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.6\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.6.1\">PESQ</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.7\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.7.1\">STOI</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.8\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.8.1\">SDR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.9.1\">Mel</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.10\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.10.1\">SDR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.6.2.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.6.2.11.1\">Mel</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.4\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"S2.T3.4.4.4.5\"></th>\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"S2.T3.4.4.4.6\"></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.1.1.1.1\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.1.1.1.1.1\"> (ASR)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.2.2.2.2\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.2.2.2.2.1\"> (ASV)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.3.3.3.3\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.3.3.3.3.1\"> (ER)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.4.4\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.4.4.1\"> (AEC)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.4.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.4.7.1\">Loss</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.4.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.4.8.1\">Loss</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.7.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.7.3.1\">None</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.7.3.2\">-</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.3\">2.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.4\">0.96</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.5\">76.76</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.6\">93.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.7\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.8\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.9\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.10\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.11\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.7.3.12\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.8.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.8.4.1\">A</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.8.4.2\">8</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.3\">3.13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.4\">1.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.5\">75.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.6\">83.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.7\">2.63</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.8\">0.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.9\">6.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.10\">1.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.11\">0.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.8.4.12\">2.18</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.9.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.9.5.1\">B1</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.9.5.2\">0.34</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.3\">35.79</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.4\">13.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.5\">61.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.6\">71.55</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.7\">1.33</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.8\">0.69</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.9\">-10.17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.10\">1.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.11\">-14.91</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.9.5.12\">1.59</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.10.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.10.6.1\">B2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.10.6.2\">0.35</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.3\">34.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.4\">13.39</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.5\">59.51</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.6\">70.45</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.7\">1.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.8\">0.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.9\">-10.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.10\">1.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.11\">-15.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.10.6.12\">1.59</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.11.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.11.7.1\">B3</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.11.7.2\">0.68</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.3\">9.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.4\">6.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.5\">68.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.6\">76.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.7\">1.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.8\">0.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.9\">-9.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.10\">0.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.11\">-14.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.11.7.12\">1.52</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.12.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.12.8.1\">B4</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.12.8.2\">0.70</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.3\">9.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.4\">6.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.5\">67.15</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.6\">75.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.7\">1.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.8\">0.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.9\">-9.17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.10\">0.92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.11\">-14.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.12.8.12\">1.53</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.13.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.13.9.1\">B5</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.13.9.2\">1.35</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.3\">5.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.4\">3.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.5\">71.39</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.6\">83.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.7\">1.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.8\">0.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.9\">-8.58</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.10\">0.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.11\">-14.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.13.9.12\">1.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.14.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.14.10.1\">B6</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.14.10.2\">1.40</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.3\">5.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.4\">3.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.5\">71.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.6\">83.15</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.7\">1.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.8\">0.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.9\">-8.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.10\">0.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.11\">-14.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.14.10.12\">1.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.15.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.15.11.1\">C1</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.15.11.2\">2</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.3\">4.74</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.4\">3.02</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.5\">74.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.6\">55.25</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.7\">1.94</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.8\">0.84</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.9\">0.69</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.10\">0.81</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.11\">-6.33</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.15.11.12\">1.76</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.16.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.16.12.1\">C2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.16.12.2\">4</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.3\">3.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.4\">1.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.5\">75.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.6\">70.65</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.7\">2.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.8\">0.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.9\">3.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.10\">0.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.11\">-2.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.16.12.12\">1.69</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.17.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.17.13.1\">D1</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T3.4.4.17.13.2\">2</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.3\">3.64</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.4\">2.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.17.13.5.1\">75.97</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.6\">71.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.7\">2.43</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.8\">0.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.9\">7.05</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.10\">0.72</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.11\">0.79</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T3.4.4.17.13.12\">1.58</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.18.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.18.14.1\">D2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.18.14.2\">7</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.3\">3.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.4\">1.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.5\">75.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.6\">86.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.7\">3.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.8\">0.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.9\">12.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.10\">0.58</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.11\">7.18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.18.14.12\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.18.14.12.1\">0.84</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.19.15\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.19.15.1\">D3</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T3.4.4.19.15.2\">7.5</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.3.1\">3.07</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.4.1\">1.49</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.5\">75.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.6.1\">88.00</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.7.1\">3.58</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.8.1\">0.96</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.9.1\">12.98</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.10.1\">0.56</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T3.4.4.19.15.11.1\">7.33</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T3.4.4.19.15.12\">0.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T3.4.4.20.16\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.1\">E</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.2\">4</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.3\">4.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.4\">2.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.5\">72.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.6\">66.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.7\">2.09</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.8\">0.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.9\">1.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.10\">0.79</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.11\">-1.61</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T3.4.4.20.16.12\">1.76</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3: Comparison between codec models for the open set. “None” means that no codec has been applied."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.6.1.1\">Table 4</span>: </span>Comparison between codec models for the hidden set. ”None” means that no codec has been applied.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S2.T4.4\" style=\"width:506.5pt;height:304.8pt;vertical-align:-1.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-1.8pt,1.1pt) scale(0.992893298304528,0.992893298304528) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S2.T4.4.4\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.5.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S2.T4.4.4.5.1.1\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.5.1.1.1\">Codec</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"S2.T4.4.4.5.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.5.1.2.1\">Bitrate</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"4\" id=\"S2.T4.4.4.5.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.5.1.3.1\">Application</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"4\" id=\"S2.T4.4.4.5.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.5.1.4.1\">Speech Signal-Level Metrics</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"S2.T4.4.4.5.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.5.1.5.1\">Audio Signal-Level Metrics</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.6.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.6.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.1.1\">(kbps)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.2.1\">WER (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.3.1\">EER (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.4.1\">ACC (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.5.1\">ACC (%)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.6\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.6.1\">PESQ</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.7\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.7.1\">STOI</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.8\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.8.1\">SDR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.9.1\">Mel</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.10\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.10.1\">SDR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.6.2.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.6.2.11.1\">Mel</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.4\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"S2.T4.4.4.4.5\"></th>\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"S2.T4.4.4.4.6\"></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.1.1.1.1\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.1.1.1.1.1\"> (ASR)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.2.2.2.2\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.2.2.2.2.1\"> (ASV)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.3.3.3.3\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.3.3.3.3.1\"> (ER)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.4.4\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.4.4.1\"> (AEC)</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.4.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.4.7.1\">Loss</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.4.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.4.8.1\">Loss</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.7.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.7.3.1\">None</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.7.3.2\">-</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.3\">5.28</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.4\">1.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.5\">59.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.6\">78.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.7\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.8\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.9\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.10\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.11\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.7.3.12\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.8.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.8.4.1\">A</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.8.4.2\">8</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.3\">5.49</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.4\">2.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.5\">46.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.6\">69.88</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.7\">3.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.8\">0.96</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.9\">8.05</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.10\">1.84</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.11\">-3.98</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.8.4.12\">2.48</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.9.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.9.5.1\">B1</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.9.5.2\">0.34</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.3\">34.95</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.4\">8.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.5\">47.47</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.6\">60.69</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.7\">1.49</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.8\">0.76</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.9\">-9.15</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.10\">1.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.11\">-14.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.9.5.12\">2.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.10.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.10.6.1\">B2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.10.6.2\">0.35</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.3\">32.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.4\">8.40</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.5\">49.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.6\">59.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.7\">1.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.8\">0.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.9\">-9.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.10\">1.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.11\">-14.29</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.10.6.12\">2.08</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.11.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.11.7.1\">B3</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.11.7.2\">0.68</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.3\">11.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.4\">5.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.5\">53.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.6\">65.94</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.7\">1.82</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.8\">0.82</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.9\">-8.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.10\">1.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.11\">-13.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.11.7.12\">1.94</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.12.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.12.8.1\">B4</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.12.8.2\">0.70</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.3\">10.34</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.4\">4.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.12.8.5.1\">58.59</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.6\">65.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.7\">1.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.8\">0.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.9\">-8.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.10\">1.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.11\">-13.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.12.8.12\">1.93</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.13.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.13.9.1\">B5</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.13.9.2\">1.35</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.3\">7.37</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.4\">3.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.5\">49.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.6\">69.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.7\">2.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.8\">0.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.9\">-7.67</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.10\">0.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.11\">-12.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.13.9.12\">1.88</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.14.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.14.10.1\">B6</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.14.10.2\">1.40</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.3\">7.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.4\">3.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.5\">54.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.6\">70.37</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.7\">2.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.8\">0.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.9\">-7.59</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.10\">0.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.11\">-12.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.14.10.12\">1.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.15.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.15.11.1\">C1</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.15.11.2\">2</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.3\">6.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.4\">3.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.5\">52.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.6\">51.17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.7\">2.41</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.8\">0.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.9\">2.27</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.10\">0.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.11\">-6.68</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.15.11.12\">1.10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.16.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.16.12.1\">C2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.16.12.2\">4</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.3\">6.02</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.16.12.4.1\">2.00</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.5\">49.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.6\">60.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.7\">2.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.8\">0.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.9\">4.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.10\">0.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.11\">-3.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.16.12.12\">0.98</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.17.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.17.13.1\">D1</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S2.T4.4.4.17.13.2\">2</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.3\">6.01</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.4\">3.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.5\">47.47</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.6\">73.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.7\">2.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.8\">0.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.9\">7.88</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.10\">0.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.11\">-0.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T4.4.4.17.13.12\">1.86</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.18.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.18.14.1\">D2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.18.14.2\">7</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.3\">5.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.4\">2.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.5\">52.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.6\">74.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.7\">3.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.18.14.8.1\">0.97</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.9\">13.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.18.14.10.1\">0.61</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.11\">6.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.18.14.12\">0.96</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.19.15\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.19.15.1\">D3</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S2.T4.4.4.19.15.2\">7.5</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.3.1\">5.39</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.4.1\">2.00</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.5\">50.51</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.6.1\">76.00</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.7.1\">3.88</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.8.1\">0.97</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.9.1\">13.66</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.10\">0.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.11.1\">7.04</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T4.4.4.19.15.12\"><span class=\"ltx_text ltx_font_bold\" id=\"S2.T4.4.4.19.15.12.1\">0.93</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T4.4.4.20.16\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.1\">E</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.2\">4</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.3\">6.04</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.4\">2.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.5\">50.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.6\">57.82</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.7\">2.68</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.8\">0.91</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.9\">3.66</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.10\">0.79</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.11\">-5.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S2.T4.4.4.20.16.12\">1.95</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 4: Comparison between codec models for the hidden set. ”None” means that no codec has been applied."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.2.1.1\">Table 5</span>: </span>Correlation Matrix between applications and objective metrics. Correlation scores close to -1 indicate a strong negative correlation, while correlation scores close to 1 indicate a strong positive correlation.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S3.T5.3\" style=\"width:202.6pt;height:80.6pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-11.8pt,4.7pt) scale(0.895492165271423,0.895492165271423) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S3.T5.3.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T5.3.1.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S3.T5.3.1.1.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T5.3.1.1.1.2\">PESQ</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T5.3.1.1.1.3\">STOI</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T5.3.1.1.1.4\">SDR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T5.3.1.1.1.5\">Mel Loss</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.3.1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T5.3.1.2.2.1\">ASR-WER</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T5.3.1.2.2.2\">-0.588</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T5.3.1.2.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.3.1.2.2.3.1\">-0.807</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T5.3.1.2.2.4\">0.272</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S3.T5.3.1.2.2.5\">-0.595</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.3.1.3.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.3.3.1\">ASV-EER</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.3.3.2\">-0.696</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.3.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.3.1.3.3.3.1\">-0.891</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.3.3.4\">-0.712</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.3.3.5\">0.254</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.3.1.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.4.4.1\">ER-ACC</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.4.4.2\">0.732</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.4.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T5.3.1.4.4.3.1\">0.920</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.4.4.4\">0.793</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T5.3.1.4.4.5\">-0.262</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T5.3.1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T5.3.1.5.5.1\">AEC-ACC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T5.3.1.5.5.2\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T5.3.1.5.5.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T5.3.1.5.5.4\">0.233</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T5.3.1.5.5.5\">-0.497</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 5: Correlation Matrix between applications and objective metrics. Correlation scores close to -1 indicate a strong negative correlation, while correlation scores close to 1 indicate a strong positive correlation."
+        }
+    },
+    "image_paths": {
+        "1(a)": {
+            "figure_path": "2409.14085v1_figure_1(a).png",
+            "caption": "(a) Automatic speech recognition\nFig. 1: The application-level evaluation for the open set. We incorporate Encodec [7] as the reference for comparison.",
+            "url": "http://arxiv.org/html/2409.14085v1/extracted/5858472/figures/Openset_ASR_WER_vs_Bitrate.png"
+        },
+        "1(b)": {
+            "figure_path": "2409.14085v1_figure_1(b).png",
+            "caption": "(b) Automatic speaker verification\nFig. 1: The application-level evaluation for the open set. We incorporate Encodec [7] as the reference for comparison.",
+            "url": "http://arxiv.org/html/2409.14085v1/extracted/5858472/figures/Openset_ASV_EER_vs_Bitrate.png"
+        },
+        "1(c)": {
+            "figure_path": "2409.14085v1_figure_1(c).png",
+            "caption": "(c) Emotion recognition\nFig. 1: The application-level evaluation for the open set. We incorporate Encodec [7] as the reference for comparison.",
+            "url": "http://arxiv.org/html/2409.14085v1/extracted/5858472/figures/Openset_ER_ACC_vs_Bitrate.png"
+        },
+        "1(d)": {
+            "figure_path": "2409.14085v1_figure_1(d).png",
+            "caption": "(d) Audio event classification\nFig. 1: The application-level evaluation for the open set. We incorporate Encodec [7] as the reference for comparison.",
+            "url": "http://arxiv.org/html/2409.14085v1/extracted/5858472/figures/Openset_AEC_ACC_vs_Bitrate.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Principles of digital audio,",
+                "author": "Ken C Pohlmann,",
+                "venue": "McGraw-Hill Professional, 2000.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "“Audiolm: a language modeling approach to audio generation,”",
+                "author": "Zalán Borsos, Raphaël Marinier, Damien Vincent, Eugene Kharitonov, Olivier Pietquin, Matt Sharifi, Dominik Roblek, Olivier Teboul, David Grangier, Marco Tagliasacchi, et al.,",
+                "venue": "IEEE/ACM transactions on audio, speech, and language processing, vol. 31, pp. 2523–2533, 2023.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "“Neural codec language models are zero-shot text to speech synthesizers,”",
+                "author": "Chengyi Wang, Sanyuan Chen, Yu Wu, Ziqiang Zhang, Long Zhou, Shujie Liu, Zhuo Chen, Yanqing Liu, Huaming Wang, Jinyu Li, et al.,",
+                "venue": "arXiv preprint arXiv:2301.02111, 2023.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "“Audiogen: Textually guided audio generation,”",
+                "author": "Felix Kreuk, Gabriel Synnaeve, Adam Polyak, Uriel Singer, Alexandre Défossez, Jade Copet, Devi Parikh, Yaniv Taigman, and Yossi Adi,",
+                "venue": "arXiv preprint arXiv:2209.15352, 2022.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "“Musiclm: Generating music from text,”",
+                "author": "Andrea Agostinelli, Timo I Denk, Zalán Borsos, Jesse Engel, Mauro Verzetti, Antoine Caillon, Qingqing Huang, Aren Jansen, Adam Roberts, Marco Tagliasacchi, et al.,",
+                "venue": "arXiv preprint arXiv:2301.11325, 2023.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "“Towards audio language modeling-an overview,”",
+                "author": "Haibin Wu, Xuanjun Chen, Yi-Cheng Lin, Kai-wei Chang, Ho-Lam Chung, Alexander H Liu, and Hung-yi Lee,",
+                "venue": "arXiv preprint arXiv:2402.13236, 2024.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "“High fidelity neural audio compression,”",
+                "author": "Alexandre Défossez, Jade Copet, Gabriel Synnaeve, and Yossi Adi,",
+                "venue": "arXiv preprint arXiv:2210.13438, 2022.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "“Soundstream: An end-to-end neural audio codec,”",
+                "author": "Neil Zeghidour, Alejandro Luebs, Ahmed Omran, Jan Skoglund, and Marco Tagliasacchi,",
+                "venue": "IEEE/ACM Transactions on Audio, Speech, and Language Processing, vol. 30, pp. 495–507, 2021.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "“Soundstorm: Efficient parallel audio generation,”",
+                "author": "Zalán Borsos, Matt Sharifi, Damien Vincent, Eugene Kharitonov, Neil Zeghidour, and Marco Tagliasacchi,",
+                "venue": "arXiv preprint arXiv:2305.09636, 2023.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "“Audiodec: An open-source streaming high-fidelity neural audio codec,”",
+                "author": "Yi-Chiao Wu, Israel D Gebru, Dejan Marković, and Alexander Richard,",
+                "venue": "in ICASSP 2023-2023 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2023, pp. 1–5.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "“Hifi-codec: Group-residual vector quantization for high fidelity audio codec,”",
+                "author": "Dongchao Yang, Songxiang Liu, Rongjie Huang, Jinchuan Tian, Chao Weng, and Yuexian Zou,",
+                "venue": "arXiv preprint arXiv:2305.02765, 2023.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "“Funcodec: A fundamental, reproducible and integrable open-source toolkit for neural speech codec,”",
+                "author": "Zhihao Du, Shiliang Zhang, Kai Hu, and Siqi Zheng,",
+                "venue": "arXiv preprint arXiv:2309.07405, 2023.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "“Speechtokenizer: Unified speech tokenizer for speech large language models,”",
+                "author": "Xin Zhang, Dong Zhang, Shimin Li, Yaqian Zhou, and Xipeng Qiu,",
+                "venue": "arXiv preprint arXiv:2308.16692, 2023.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "“High-fidelity audio compression with improved rvqgan,”",
+                "author": "Rithesh Kumar, Prem Seetharaman, Alejandro Luebs, Ishaan Kumar, and Kundan Kumar,",
+                "venue": "arXiv preprint arXiv:2306.06546, 2023.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "“Naturalspeech 3: Zero-shot speech synthesis with factorized codec and diffusion models,”",
+                "author": "Zeqian Ju, Yuancheng Wang, Kai Shen, Xu Tan, Detai Xin, Dongchao Yang, Yanqing Liu, Yichong Leng, Kaitao Song, Siliang Tang, et al.,",
+                "venue": "arXiv preprint arXiv:2403.03100, 2024.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "“Language-codec: Reducing the gaps between discrete codec representation and speech language models,”",
+                "author": "Shengpeng Ji, Minghui Fang, Ziyue Jiang, Rongjie Huang, Jialung Zuo, Shulei Wang, and Zhou Zhao,",
+                "venue": "arXiv preprint arXiv:2402.12208, 2024.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "“Scoredec: A phase-preserving high-fidelity audio codec with a generalized score-based diffusion post-filter,”",
+                "author": "Yi-Chiao Wu, Dejan Marković, Steven Krenn, Israel D Gebru, and Alexander Richard,",
+                "venue": "arXiv preprint arXiv:2401.12160, 2024.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "“Srcodec: Split-residual vector quantization for neural speech codec,”",
+                "author": "Youqiang Zheng, Weiping Tu, Li Xiao, and Xinmeng Xu,",
+                "venue": "in ICASSP 2024-2024 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2024, pp. 451–455.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "“Supercodec: A neural speech codec with selective back-projection network,”",
+                "author": "Youqiang Zheng, Weiping Tu, Li Xiao, and Xinmeng Xu,",
+                "venue": "in ICASSP 2024-2024 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2024, pp. 566–570.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "“Lightcodec: A high fidelity neural audio codec with low computation complexity,”",
+                "author": "Liang Xu, Jing Wang, Jianqian Zhang, and Xiang Xie,",
+                "venue": "in ICASSP 2024-2024 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2024, pp. 586–590.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "“Generative de-quantization for neural speech codec via latent diffusion,”",
+                "author": "Haici Yang, Inseon Jang, and Minje Kim,",
+                "venue": "in ICASSP 2024-2024 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2024, pp. 1251–1255.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "“Semanticodec: An ultra low bitrate semantic audio codec for general sound,”",
+                "author": "Haohe Liu, Xuenan Xu, Yi Yuan, Mengyue Wu, Wenwu Wang, and Mark D Plumbley,",
+                "venue": "arXiv preprint arXiv:2405.00233, 2024.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "“Apcodec: A neural audio codec with parallel amplitude and phase spectrum encoding and decoding,”",
+                "author": "Yang Ai, Xiao-Hang Jiang, Ye-Xin Lu, Hui-Peng Du, and Zhen-Hua Ling,",
+                "venue": "arXiv preprint arXiv:2402.10533, 2024.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "“Vocos: Closing the gap between time-domain and fourier-based neural vocoders for high-quality audio synthesis,”",
+                "author": "Hubert Siuzdak,",
+                "venue": "arXiv preprint arXiv:2306.00814, 2023.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "“Single-codec: Single-codebook speech codec towards high-performance speech generation,”",
+                "author": "Hanzhao Li, Liumeng Xue, Haohan Guo, Xinfa Zhu, Yuanjun Lv, Lei Xie, Yunlin Chen, Hao Yin, and Zhifei Li,",
+                "venue": "arXiv preprint arXiv:2406.07422, 2024.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "“Addressing index collapse of large-codebook speech tokenizer with dual-decoding product-quantized variational auto-encoder,”",
+                "author": "Haohan Guo, Fenglong Xie, Dongchao Yang, Hui Lu, Xixin Wu, and Helen Meng,",
+                "venue": "arXiv preprint arXiv:2406.02940, 2024.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "“Uniaudio 1.5: Large language model-driven audio codec is a few-shot audio task learner,”",
+                "author": "Dongchao Yang, Haohan Guo, Yuanyuan Wang, Rongjie Huang, Xiang Li, Xu Tan, Xixin Wu, and Helen Meng,",
+                "venue": "arXiv preprint arXiv:2406.10056, 2024.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "“The interspeech 2024 challenge on speech processing using discrete units,”",
+                "author": "Xuankai Chang, Jiatong Shi, Jinchuan Tian, Yuning Wu, Yuxun Tang, Yihan Wu, Shinji Watanabe, Yossi Adi, Xie Chen, and Qin Jin,",
+                "venue": "arXiv preprint arXiv:2406.07725, 2024.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "“Dasb–discrete audio and speech benchmark,”",
+                "author": "Pooneh Mousavi, Luca Della Libera, Jarod Duret, Artem Ploujnikov, Cem Subakan, and Mirco Ravanelli,",
+                "venue": "arXiv preprint arXiv:2406.14294, 2024.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "“Codec-superb: An in-depth analysis of sound codec models,”",
+                "author": "Haibin Wu, Ho-Lam Chung, Yi-Cheng Lin, Yuan-Kuei Wu, Xuanjun Chen, Yu-Chi Pai, Hsiu-Hsuan Wang, Kai-Wei Chang, Alexander H Liu, and Hung-yi Lee,",
+                "venue": "arXiv preprint arXiv:2402.13071, 2024.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "“Librispeech: An ASR corpus based on public domain audio books,”",
+                "author": "Vassil Panayotov, Guoguo Chen, Daniel Povey, and Sanjeev Khudanpur,",
+                "venue": "in ICASSP. 2015, pp. 5206–5210, IEEE.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "“Voxceleb: A large-scale speaker identification dataset,”",
+                "author": "Arsha Nagrani, Joon Son Chung, and Andrew Zisserman,",
+                "venue": "in INTERSPEECH. 2017, pp. 2616–2620, ISCA.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "“Quesst2014: Evaluating query-by-example speech search in a zero-resource setting with real-life queries,”",
+                "author": "Xavier Anguera, Luis-J Rodriguez-Fuentes, Andi Buzo, Florian Metze, Igor Szöke, and Mikel Penagarikano,",
+                "venue": "in 2015 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2015, pp. 5833–5837.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "“VoxLingua107: a dataset for spoken language recognition,”",
+                "author": "Jörgen Valk and Tanel Alumäe,",
+                "venue": "in Proc. IEEE SLT Workshop, 2021.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "“Speech model pre-training for end-to-end spoken language understanding,”",
+                "author": "Loren Lugosch, Mirco Ravanelli, Patrick Ignoto, Vikrant Singh Tomar, and Yoshua Bengio,",
+                "venue": "in Proc. of Interspeech, Gernot Kubin and Zdravko Kacic, Eds., 2019.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "“Semi-supervised spoken language understanding via self-supervised speech and language model pretraining,”",
+                "author": "Cheng-I Lai, Yung-Sung Chuang, Hung-Yi Lee, Shang-Wen Li, and James R. Glass,",
+                "venue": "in ICASSP. 2021, pp. 7468–7472, IEEE.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "“Crema-d: Crowd-sourced emotional multimodal actors dataset,”",
+                "author": "Houwei Cao, David G. Cooper, Michael K. Keutmann, Ruben C. Gur, Ani Nenkova, and Ragini Verma,",
+                "venue": "IEEE Transactions on Affective Computing, vol. 5, no. 4, pp. 377–390, 2014.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "“The ryerson audio-visual database of emotional speech and song (ravdess): A dynamic, multimodal set of facial and vocal expressions in north american english,”",
+                "author": "Steven R Livingstone and Frank A Russo,",
+                "venue": "PloS one, vol. 13, no. 5, pp. e0196391, 2018.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "“Librimix: An open-source dataset for generalizable speech separation,”",
+                "author": "Joris Cosentino, Manuel Pariente, Samuele Cornell, Antoine Deleforge, and Emmanuel Vincent,",
+                "venue": "arXiv preprint arXiv:2005.11262, 2020.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "“ESC: Dataset for Environmental Sound Classification,”",
+                "author": "Karol J. Piczak,",
+                "venue": "in Proceedings of the 23rd Annual ACM Conference on Multimedia. 2015, pp. 1015–1018, ACM Press.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "“FSD50K: an open dataset of human-labeled sound events,”",
+                "author": "Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font, and Xavier Serra,",
+                "venue": "IEEE/ACM Transactions on Audio, Speech, and Language Processing, vol. 30, pp. 829–852, 2022.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "“Gunshots recorded in an open field using ipod touch devices,”",
+                "author": "Seth Cooper and Steven Shaw,",
+                "venue": "Dryad, Dataset, 2020.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "“Robust speech recognition via large-scale weak supervision,”",
+                "author": "Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, and Ilya Sutskever,",
+                "venue": "PREPRINT, 2022.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "“Ecapa-tdnn: Emphasized channel attention, propagation and aggregation in tdnn based speaker verification,”",
+                "author": "Brecht Desplanques, Jenthe Thienpondt, and Kris Demuynck,",
+                "venue": "arXiv preprint arXiv:2005.07143, 2020.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "“emotion2vec: Self-supervised pre-training for speech emotion representation,”",
+                "author": "Ziyang Ma, Zhisheng Zheng, Jiaxin Ye, Jinchao Li, Zhifu Gao, Shiliang Zhang, and Xie Chen,",
+                "venue": "arXiv preprint arXiv:2312.15185, 2023.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "“Natural language supervision for general-purpose audio representations,” 2023.",
+                "author": "Benjamin Elizalde, Soham Deshmukh, and Huaming Wang,",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "“Clap learning audio concepts from natural language supervision,”",
+                "author": "Benjamin Elizalde, Soham Deshmukh, Mahmoud Al Ismail, and Huaming Wang,",
+                "venue": "in ICASSP 2023-2023 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP). IEEE, 2023, pp. 1–5.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "“Perceptual evaluation of speech quality (pesq)-a new method for speech quality assessment of telephone networks and codecs,”",
+                "author": "Antony W Rix, John G Beerends, Michael P Hollier, and Andries P Hekstra,",
+                "venue": "in 2001 IEEE international conference on acoustics, speech, and signal processing. Proceedings (Cat. No. 01CH37221). IEEE, 2001, vol. 2, pp. 749–752.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "“ludlows/python-pesq: supporting for multiprocessing features,” May 2022.",
+                "author": "Miao Wang, Christoph Boeddeker, Rafael G. Dantas, and ananda seelan,",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "“A short-time objective intelligibility measure for time-frequency weighted noisy speech,”",
+                "author": "Cees H Taal, Richard C Hendriks, Richard Heusdens, and Jesper Jensen,",
+                "venue": "in 2010 IEEE international conference on acoustics, speech and signal processing. IEEE, 2010, pp. 4214–4217.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "“Masked autoencoders that listen,”",
+                "author": "Po-Yao Huang, Hu Xu, Juncheng Li, Alexei Baevski, Michael Auli, Wojciech Galuba, Florian Metze, and Christoph Feichtenhofer,",
+                "venue": "Advances in Neural Information Processing Systems, vol. 35, pp. 28708–28720, 2022.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "“Hubert: Self-supervised speech representation learning by masked prediction of hidden units,”",
+                "author": "Wei-Ning Hsu et al.,",
+                "venue": "IEEE/ACM Transactions on Audio, Speech, and Language Processing, vol. 29, pp. 3451–3460, 2021.",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "“Denoising diffusion probabilistic models,”",
+                "author": "Jonathan Ho, Ajay Jain, and Pieter Abbeel,",
+                "venue": "Advances in neural information processing systems, vol. 33, pp. 6840–6851, 2020.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.14085v1",
+    "Chart": [
+        "1(a)",
+        "1(b)",
+        "1(c)",
+        "1(d)"
+    ],
+    "extract_figure_info": {
+        "1(a)": {
+            "3.2": [
+                "We present the challenge results in Table 3 (open set; visible to participants) and Table 4 (hidden set).",
+                "Figure 1 also provided an overview (for the open set) of the trade-off between bitrate and application performance, with the well-known pioneer codec model Encodec [7 ] serving as the baseline."
+            ],
+            "3.2.1": [
+                "By comparing the codec models in Table 3 and Figure 1 , we have the below observations: In the mid-bitrate range ( kbps), AFACodec (D) consistently stands out as the best model for speech applications.",
+                "It achieves the lowest Word Error Rate of 3.07% for ASR, the lowest Equal Error Rate of 1.49% for ASV, approximately 75% accuracy in emotion recognition—nearly matching the original audio’s 76.76% with less than a 1% relative performance drop, and the highest accuracy of 88% for AEC.",
+                "At kbps, APCodec (C) outperformed SpeechTokenizer (E) on almost all metrics, including ASR WER, despite SpeechTokenizer being designed specifically to encode the semantic content of speech.",
+                "However, all participating models failed to beat the baseline model Encodec in the kpbs range on audio event classification.",
+                "In the low-bitrate range ( 2 kbps), SemantiCodec delivered strong results.",
+                "It is worth noting that SemantiCodec outperformed the baseline model and other models by a significant margin in audio event classification (Figure 1 (d)), demonstrating excellent audio information preservation as claimed in the authors’ paper [22 ]."
+            ]
+        },
+        "1(b)": {
+            "3.2": [
+                "We present the challenge results in Table 3 (open set; visible to participants) and Table 4 (hidden set).",
+                "Figure 1 also provided an overview (for the open set) of the trade-off between bitrate and application performance, with the well-known pioneer codec model Encodec [7 ] serving as the baseline."
+            ],
+            "3.2.1": [
+                "By comparing the codec models in Table 3 and Figure 1 , we have the below observations: In the mid-bitrate range ( kbps), AFACodec (D) consistently stands out as the best model for speech applications.",
+                "It achieves the lowest Word Error Rate of 3.07% for ASR, the lowest Equal Error Rate of 1.49% for ASV, approximately 75% accuracy in emotion recognition—nearly matching the original audio’s 76.76% with less than a 1% relative performance drop, and the highest accuracy of 88% for AEC.",
+                "At kbps, APCodec (C) outperformed SpeechTokenizer (E) on almost all metrics, including ASR WER, despite SpeechTokenizer being designed specifically to encode the semantic content of speech.",
+                "However, all participating models failed to beat the baseline model Encodec in the kpbs range on audio event classification.",
+                "In the low-bitrate range ( 2 kbps), SemantiCodec delivered strong results.",
+                "It is worth noting that SemantiCodec outperformed the baseline model and other models by a significant margin in audio event classification (Figure 1 (d)), demonstrating excellent audio information preservation as claimed in the authors’ paper [22 ]."
+            ]
+        },
+        "1(c)": {
+            "3.2": [
+                "We present the challenge results in Table 3 (open set; visible to participants) and Table 4 (hidden set).",
+                "Figure 1 also provided an overview (for the open set) of the trade-off between bitrate and application performance, with the well-known pioneer codec model Encodec [7 ] serving as the baseline."
+            ],
+            "3.2.1": [
+                "By comparing the codec models in Table 3 and Figure 1 , we have the below observations: In the mid-bitrate range ( kbps), AFACodec (D) consistently stands out as the best model for speech applications.",
+                "It achieves the lowest Word Error Rate of 3.07% for ASR, the lowest Equal Error Rate of 1.49% for ASV, approximately 75% accuracy in emotion recognition—nearly matching the original audio’s 76.76% with less than a 1% relative performance drop, and the highest accuracy of 88% for AEC.",
+                "At kbps, APCodec (C) outperformed SpeechTokenizer (E) on almost all metrics, including ASR WER, despite SpeechTokenizer being designed specifically to encode the semantic content of speech.",
+                "However, all participating models failed to beat the baseline model Encodec in the kpbs range on audio event classification.",
+                "In the low-bitrate range ( 2 kbps), SemantiCodec delivered strong results.",
+                "It is worth noting that SemantiCodec outperformed the baseline model and other models by a significant margin in audio event classification (Figure 1 (d)), demonstrating excellent audio information preservation as claimed in the authors’ paper [22 ]."
+            ]
+        },
+        "1(d)": {
+            "3.2": [
+                "We present the challenge results in Table 3 (open set; visible to participants) and Table 4 (hidden set).",
+                "Figure 1 also provided an overview (for the open set) of the trade-off between bitrate and application performance, with the well-known pioneer codec model Encodec [7 ] serving as the baseline."
+            ],
+            "3.2.1": [
+                "By comparing the codec models in Table 3 and Figure 1 , we have the below observations: In the mid-bitrate range ( kbps), AFACodec (D) consistently stands out as the best model for speech applications.",
+                "It achieves the lowest Word Error Rate of 3.07% for ASR, the lowest Equal Error Rate of 1.49% for ASV, approximately 75% accuracy in emotion recognition—nearly matching the original audio’s 76.76% with less than a 1% relative performance drop, and the highest accuracy of 88% for AEC.",
+                "At kbps, APCodec (C) outperformed SpeechTokenizer (E) on almost all metrics, including ASR WER, despite SpeechTokenizer being designed specifically to encode the semantic content of speech.",
+                "However, all participating models failed to beat the baseline model Encodec in the kpbs range on audio event classification.",
+                "In the low-bitrate range ( 2 kbps), SemantiCodec delivered strong results.",
+                "It is worth noting that SemantiCodec outperformed the baseline model and other models by a significant margin in audio event classification (Figure 1 (d)), demonstrating excellent audio information preservation as claimed in the authors’ paper [22 ]."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "2.3.1": [
+                "Below, we present the open sets utilized in this challenge.",
+                "To address licensing concerns, certain datasets from the previous paper [30 ] were replaced or excluded.",
+                "Details of the selected datasets can be found in Table 1 .",
+                "Additionally, we conducted random sampling of the data to reduce the size of the evaluation dataset, thereby accelerating the evaluation process and minimizing evaluation efforts.",
+                "QUESST 2014 dataset [33 ] comprises 23 hours of spoken documents in six under-resourced languages.",
+                "The recordings are encoded at 8 KHz with 16-bit resolution, featuring diverse speech types and acoustic environments.",
+                "Fluent Speech Commands dataset [35 ] includes 30,043 spoken utterances from 97 individuals, recorded as single-channel .wav files at a 16 kHz sampling rate.",
+                "Each file contains a unique utterance designed for controlling smart-home devices or interacting with a virtual assistant, such as “turn off the light in the bedroom”.",
+                "We utilize the test set for codec evaluation.",
+                "LibriSpeech [31 ] is a widely used corpus of English speech data, containing approximately 1000 hours of audio recordings.",
+                "The recordings feature a reading style, comprising utterances read from audiobooks.",
+                "The test-clean and test-other sets are adopted for codec evaluation.",
+                "Audio SNIPS [36 ] employs a text-to-speech (TTS) system to synthesize utterances from the SNIPS dataset, incorporating various speakers and accents.",
+                "This dataset is tailored for concurrent speech recognition and natural language understanding tasks.",
+                "We employ the test and validation splits for codec evaluation.",
+                "VoxCeleb1 [32 ] is an audio-visual dataset featuring short segments of human speech sourced from interview videos on YouTube.",
+                "We use the test-O set for evaluation.",
+                "Libri2Mix [39 ] is a synthesized corpus that blends speech from two speakers with background noise sourced from the WHAM!",
+                "dataset.",
+                "The speech segments are extracted from LibriSpeech and organized into four subsets: train-360, train-100, dev, and test, totaling 300 hours of speech.",
+                "We utilize the test set for codec evaluation.",
+                "RAVDESS [38 ] The Ryerson Audio-Visual Database of Emotional Speech and Song (RAVDESS) is a well-known emotional dataset, licensed under CC BY-NC-SA 4.0.",
+                "It features performances by 24 professional actors (12 female, 12 male) with North American accents.",
+                "The dataset includes speech expressing calm, happiness, sadness, anger, fear, surprise, and disgust.",
+                "CREMA-D [37 ] comprises 7,442 clips performed by 91 actors (48 male and 43 female), with each clip annotated for six distinct emotions.",
+                "These professional actors, guided by experienced theatre directors, skillfully express designated emotions while delivering specific sentences VoxLingua107 Top 10 [34 ] contains audio segments designed for spoken language identification, covering 107 distinct languages.",
+                "The dataset consists of audio clips automatically extracted from YouTube videos, focusing on the top 10 most frequent languages.",
+                "ESC-50 [40 ] comprises 2000 environmental sounds categorized into 50 classes.",
+                "These clips are manually selected from public field recordings compiled by the Freesound.org project.",
+                "FSD50K [41 ] A is an open collection of human-labeled sound events, consisting of 51,197 Freesound clips categorized into 200 classes from the AudioSet Ontology.",
+                "For codec evaluation, we utilize the test and validation sets.",
+                "Gunshot Triangulation [42 ] captures audio recordings of seven distinct firearms—four pistols and three rifles—each fired at least three times.",
+                "The shots were aimed sequentially at a target positioned 45 meters away from the shooter in an open field.",
+                "The sound of these firings was captured using four separate iPod Touch devices."
+            ]
+        },
+        "2": {
+            "3": [
+                "In total, this challenge received 5 submitted codec models with different setups, resulting in 13 distinct settings as illustrated in Table 2 .",
+                "We will assess their performance on both the open and hidden sets.",
+                "Additionally, the Encodec [7 ] serves as a reference for comparison.",
+                "We have also included codecs developed by ESPnet-Codec101010https://github.com/espnet/espnet/tree/codec (under controlled settings) for further analysis using our evaluation pipeline."
+            ]
+        },
+        "3": {
+            "3.2": [
+                "We present the challenge results in Table 3 (open set; visible to participants) and Table 4 (hidden set).",
+                "Figure 1 also provided an overview (for the open set) of the trade-off between bitrate and application performance, with the well-known pioneer codec model Encodec [7 ] serving as the baseline."
+            ],
+            "3.2.1": [
+                "By comparing the codec models in Table 3 and Figure 1 , we have the below observations: In the mid-bitrate range ( kbps), AFACodec (D) consistently stands out as the best model for speech applications.",
+                "It achieves the lowest Word Error Rate of 3.07% for ASR, the lowest Equal Error Rate of 1.49% for ASV, approximately 75% accuracy in emotion recognition—nearly matching the original audio’s 76.76% with less than a 1% relative performance drop, and the highest accuracy of 88% for AEC.",
+                "At kbps, APCodec (C) outperformed SpeechTokenizer (E) on almost all metrics, including ASR WER, despite SpeechTokenizer being designed specifically to encode the semantic content of speech.",
+                "However, all participating models failed to beat the baseline model Encodec in the kpbs range on audio event classification.",
+                "In the low-bitrate range ( 2 kbps), SemantiCodec delivered strong results.",
+                "It is worth noting that SemantiCodec outperformed the baseline model and other models by a significant margin in audio event classification (Figure 1 (d)), demonstrating excellent audio information preservation as claimed in the authors’ paper [22 ]."
+            ]
+        },
+        "4": {
+            "3.2": [
+                "We present the challenge results in Table 3 (open set; visible to participants) and Table 4 (hidden set).",
+                "Figure 1 also provided an overview (for the open set) of the trade-off between bitrate and application performance, with the well-known pioneer codec model Encodec [7 ] serving as the baseline."
+            ],
+            "3.2.2": [
+                "Hidden and open sets have similar trends.",
+                "From Table 4 , we have the following observations: AFACodec (D) excels in the mid-bitrate range ( kbps).",
+                "Notably, D1 at 2 kbps outperforms both E and C2 at 4 kbps in audio event classification and performs comparably in ASR and ER.",
+                "Even at very low bitrates, SemantiCodec (B) performs very well in audio event classification, e.g.",
+                "B6 achieves 70.37% with only 1.4 kbps."
+            ]
+        },
+        "5": {
+            "3.2.3": [
+                "The correlation matrix for the open set as in Table 5 shows the Pearson correlation coefficients between applications (ASR-WER, ASV-EER, ER-ACC, AEC-ACC), and the metrics (PESQ, STOI, SDR, and Mel Loss).",
+                "For audio datasets, we only calculate SDR and Mel Loss.",
+                "Key observations about the speech application level metrics are: The STOI demonstrates strong negative or positive correlations across the three tasks (ASR, ASV, ER), with correlation scores less than -0.8 for ASR-WER and ASV-EER and a correlation score of 0.92 for ER-ACC.",
+                "This indicates that speech intelligibility strongly influences performance in these applications.",
+                "PESQ serves as the second reliable metric, showing comparably balanced correlations with ASR-WER, ASV-EER, and ER-ACC.",
+                "SDR also shows reasonable correlation scores with ASV-EER and ER-ACC.",
+                "In contrast, Mel Loss exhibits very weak correlations: e.g., 0.254 for ASV-EER and -0.262 for ER-ACC.",
+                "As shown in the fourth row of Table 5 , regarding the audio-related metrics, the Pearson correlation coefficients between AEC-ACC and SDR, and between AEC-ACC and Mel Loss, are only 0.233 and -0.497, respectively.",
+                "This indicates that the accuracy of audio event classification has a weak correlation with objective metrics such as SDR and Mel Loss.",
+                "This may be attributed to certain codec models (e.g., SemantiCodec) employing generative models like diffusion models [53 ] as decoders to reconstruct the audio signals, potentially causing time shifts between audio samples."
+            ]
+        }
+    },
+    "image_result": {
+        "1(a)": {
+            "3.2": {
+                "related_sentences_ids": [
+                    1
+                ]
+            },
+            "3.2.1": {}
+        },
+        "1(b)": {
+            "3.2": {
+                "related_sentences_ids": [
+                    1
+                ]
+            },
+            "3.2.1": {
+                "related_sentences_ids": [
+                    1
+                ]
+            }
+        },
+        "1(c)": {
+            "3.2": {
+                "related_sentences_ids": [
+                    1
+                ]
+            },
+            "3.2.1": {
+                "related_sentences_ids": [
+                    1
+                ]
+            }
+        },
+        "1(d)": {
+            "3.2": {
+                "related_sentences_ids": [
+                    1
+                ]
+            },
+            "3.2.1": {
+                "related_sentences_ids": [
+                    4,
+                    5
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "2.3.1": {
+                "related_sentences_ids": [
+                    2,
+                    4,
+                    7,
+                    9,
+                    12,
+                    14,
+                    16,
+                    19,
+                    23,
+                    26,
+                    29,
+                    32
+                ]
+            }
+        },
+        "2": {
+            "3": {
+                "related_sentences_ids": [
+                    0
+                ]
+            }
+        },
+        "3": {
+            "3.2": {
+                "related_sentences_ids": [
+                    0
+                ]
+            },
+            "3.2.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "4": {
+            "3.2": {
+                "related_sentences_ids": [
+                    0
+                ]
+            },
+            "3.2.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "5": {
+            "3.2.3": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        }
+    }
+}

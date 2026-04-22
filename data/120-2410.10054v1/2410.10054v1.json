@@ -1,0 +1,900 @@
+{
+    "title": "AlphaLoRA: Assigning LoRA Experts Based on Layer Training Quality",
+    "abstract": "Parameter-efficient fine-tuning methods, such as Low-Rank Adaptation (LoRA), are known to enhance training efficiency in Large Language Models (LLMs). Due to the limited parameters of LoRA, recent studies seek to combine LoRA with Mixture-of-Experts (MoE) to boost performance across various tasks. However, inspired by the observed redundancy in traditional MoE structures, previous studies identify similar redundancy among LoRA experts within the MoE architecture, highlighting the necessity for non-uniform allocation of LoRA experts across different layers. In this paper, we leverage Heavy-Tailed Self-Regularization (HT-SR) Theory to design a fine-grained allocation strategy. Our analysis reveals that the number of experts per layer correlates with layer training quality, which exhibits significant variability across layers. Based on this, we introduce AlphaLoRA, a theoretically principled and training-free method for allocating LoRA experts to further mitigate redundancy. Experiments on three models across ten language processing and reasoning benchmarks demonstrate that AlphaLoRA achieves comparable or superior performance over all baselines. Our code is available at https://github.com/morelife2017/alphalora.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "LLMs have shown impressive performance on various NLP tasks (Brown et al., 2020  ###reference_b2###; Chowdhery et al., 2022  ###reference_b4###; Touvron et al., 2023b  ###reference_b41###; Jiang et al., 2023  ###reference_b19###; Jian et al., 2024  ###reference_b18###; Zhang et al., 2024  ###reference_b49###). However, due to the increasing size of modern LLMs, significant computational resources are required for full fine-tuning. To address this issue, researchers are increasingly focusing on PEFT methods to reduce training costs, such as Adapter-tuning Houlsby et al. (2019  ###reference_b15###) and LoRA Hu et al. (2022  ###reference_b16###). Despite their training efficiency, the performance of PEFT methods in fine-tuning LLMs is still limited due to the small number of parameters (Xu et al., 2023  ###reference_b45###).\nTo address the limitation, recent studies seek to combine LoRA and MoE by adding multiple LoRA modules (Liu et al., 2023  ###reference_b22###; Gao et al., 2024  ###reference_b11###; Luo et al., 2024  ###reference_b27###). The MoE structure in LLMs typically consists of multiple feed-forward \"sub-networks\", or \"experts\", that are trained to handle different types of inputs or tasks (Shazeer et al., 2017a  ###reference_b36###). MoE structures are designed to dynamically activate only a subset of experts for each input, significantly scaling up the number of parameters, while incurring an affordable computational overhead.\nExisting LoRA-MoE methods integrate multiple LoRA modules into each sublayer of the transformer block and employ different strategies to assign experts to different tokens or tasks (Li et al., 2024  ###reference_b21###; Huang et al., 2023  ###reference_b17###; Zhang et al., 2023  ###reference_b50###; Yang et al., 2024  ###reference_b46###; Dou et al., 2024  ###reference_b9###; Luo et al., 2024  ###reference_b27###; Feng et al., 2024  ###reference_b10###; Liu et al., 2023  ###reference_b22###). For example, at the task level, Huang et al. (2023  ###reference_b17###) and Zhang et al. (2023  ###reference_b50###) explore various composition strategies to combine multiple LoRA experts trained individually on different tasks. At the token level, both experts and input tokens interact with a routing network, resulting in the activation of experts based on the characteristics of the input tokens (Gao et al., 2024  ###reference_b11###; Dou et al., 2023  ###reference_b8###). These methods demonstrate superior performance in single-task and multi-task learning compared to standard LoRA, with the number of experts per layer uniformly distributed, such as three per layer, as shown in Table 1  ###reference_###.\nHowever, recent studies (Chen et al., 2023  ###reference_b3###; Zoph et al., 2022  ###reference_b52###) in MoE show that employing a large number of experts may be redundant due to representational collapse or learned routing policy overfitting.\nSimilarly, Gao et al. (2024  ###reference_b11###) investigate redundancy in parameter-efficient MoE. Unlike existing LoRA-MoE methods that uniformly allocate experts across all layers, they manually design four architectures with varying group-wise expert allocations. Specifically, they divide the 32 layers of the LLaMA-2 model Touvron et al. (2023b  ###reference_b41###) into 4 groups, with the first 8 layers constituting the first group, and so forth. They allocate a varying number of experts to each group (layers within the same group have the same number of experts). While their allocation strategy provides insights into overall architecture design, suggesting that higher layers need more LoRA experts, research on achieving more effective integration remains in its early stages.\nTo create a theoretically sound allocation strategy aimed at minimizing expert redundancy, our research draws inspiration from the Heavy-Tailed Self-Regularization (HT-SR) Theory (Martin and Mahoney, 2019  ###reference_b28###, 2020  ###reference_b29###, 2021  ###reference_b30###; Martin et al., 2021  ###reference_b31###).\nThe HT-SR theory examines the properties of heavy-tailed (HT) structures observed in the Empirical Spectral Density (ESD) of weight matrices. The application of HT-SR to model selection and layer-wise adaptive training (Zhou et al., 2024  ###reference_b51###; Yang et al., 2023  ###reference_b47###) showcases the theory’s effectiveness in assessing both model and layer quality.\nIn this paper, we propose a fine-grained strategy for allocating layer-wise expert numbers, namely, AlphaLoRA. According to Zhou et al. (2024  ###reference_b51###), layers with more pronounced HT properties are generally well-trained. Following Zhou et al. (2024  ###reference_b51###), we measure the HT characteristics by fitting a power law (PL) distribution to the ESD and use the exponent as the metric to measure HT properties. We then use the Hill estimator (Hill, 1975  ###reference_b12###; Zhou et al., 2024  ###reference_b51###) to calculate PL_Alpha_Hill. The core idea behind AlphaLoRA is to adaptively allocate LoRA experts based on layer training quality, which is indicated by PL_Alpha_Hill values, thus reducing redundancy in a more theoretically-principled manner. The contributions of our work are summarized as follows:\nWe are the first to interpret the correlation between layer-wise training quality and LoRA expert number through the lens of HT-SR theory. Empirical results on three widely-used language models suggest that well-trained layers need fewer LoRA experts.\nWe propose a fine-grained allocation strategy, AlphaLoRA, for allocating layer-wise expert numbers. Inspired by HT-SR theory, this method is theoretically grounded and training-free. AlphaLoRA generally outperforms MoLA-, the current state-of-the-art non-uniform expert allocation method, across three models and ten NLP datasets. Notably, AlphaLoRA with 80 experts surpasses MoLA-(2468) with 160 experts, achieving comparable performance with 50% fewer parameters.\nWe compare several layer-wise weight matrix metrics from HT-SR theory for evaluating layer training quality and allocating expert numbers. The relative performance of these metrics reveals that the PL_Alpha_Hill metric outperforms others, corroborating the findings of Zhou et al. (2024  ###reference_b51###) that the PL_Alpha_Hill metric is better for assessing layer training quality. This further demonstrates the correlation between layer expert number and layer training quality.\n\n###figure_1###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Preliminary",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "LoRA-MoE Architecture",
+            "text": "The LoRA-MoE architecture creates multiple LoRA experts for each layer in a pre-trained LLM. The “LoRA expert” used in this work refers to the vanilla LoRA block Hu et al. (2022  ###reference_b16###). For a pre-trained weight matrix  (), LoRA creates two low-rank trainable matrices  and , where , , and . Thus, the dimension of  equals the dimension of  for the input . During training,  is frozen while  and  receive gradient updates. The output  is expressed as follows:\nEach LoRA-MoE layer contains  LoRA experts, which is denoted as . The forward process of the layer is expressed as:\nwhere  and  represent the -th expert and the router in the LoRA-MoE layer, respectively.\nThe  is the trainable parameter matrix of the route network used to allocate input  to different experts. The router enables experts to develop varied capabilities and efficiently handle various types of tasks and inputs."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "ESD Shape Metric",
+            "text": "ESD represents the distribution of eigenvalues of a matrix, often used to understand properties of large random matrices that arise in various applications such as neural networks (Martin and Mahoney, 2021  ###reference_b30###). Let  be a symmetric matrix with eigenvalues . The empirical spectral density (ESD) of  is defined as the probability measure:\nwhere  is the Dirac delta function. The ESD represents the distribution of the eigenvalues of .\nDrawing from Random Matrix Theory (Tao, 2023  ###reference_b39###; Bai and Silverstein, 2010  ###reference_b1###; Couillet and Liao, 2022  ###reference_b6###), HT-SR theory relies on the empirical observation that well-trained models usually display strong correlations, leading to HT structures in the ESD of each layer (Martin et al., 2021  ###reference_b31###; Yang et al., 2023  ###reference_b47###; Zhou et al., 2024  ###reference_b51###). Derived from HT-SR theory, shape metrics are analytical methods used to characterize the HT properties of ESDs in neural networks, which correlate with the shapes emerging in their ESDs. In this work, we mainly study three shape metrics: PL_Alpha_Hill, Alpha_Hat, and Stable_Rank.\nInspired by previous work on estimating model quality (Zhou et al., 2024  ###reference_b51###; Yang et al., 2023  ###reference_b47###), we apply PL_Alpha_Hill, which is proved to be the most effective, as the main metric to evaluate layer quality. The definition of PL_Alpha_Hill is explained in §3.1  ###reference_###. Other definitions can be found in the Appendix A  ###reference_###."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": "In this section, we introduce AlphaLoRA, an expert allocation strategy based on the PL_Alpha_Hill metric. Given a transformer-based model, we first compute the PL_Alpha_Hill metric value for each layer. §3.1  ###reference_### elaborates on the calculation of layer-wise PL_Alpha_Hill metric. §3.2  ###reference_### gives the process of mapping the layer-wise PL_Alpha_Hill value to expert number. The overview of our method is illustrated in Figure 1  ###reference_###."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Analyzing Layer Training Quality",
+            "text": "###figure_2### \n###figure_3### AlphaLoRA measures the layer training quality based on the HT characteristic of the layer ESDs, which is quantified by the HT metric PL_Alpha_Hill. For the -th weight matrix in each layer from a transformer-based model, we first calculate the eigenvalues of its correlation matrix  and ESD . We then fit a power law (PL) distribution  to the HT part of the ESD, taking values within an interval , which is defined as:\nWe refer to its exponent  as PL_Alpha, where a lower value means more Heavy-tailed.\nWe then use the Hill estimator (Hill, 1975  ###reference_b12###) to calculate PL_Alpha_Hill as the following:\nwhere  is a parameter for controlling the lower eigenvalue threshold  for PL estimation. We apply the Fix-finger method Yang et al. (2023  ###reference_b47###) to select the , which keeps  at the peak of the ESD. We calculate PL_Alpha_Hill for each weight matrix within a layer separately and compute the average to represent the layer value. Figure 2  ###reference_### shows the PL_Alpha_Hill values for three popular language models. The metric values show non-uniform distributions across layers, indicating varying training quality between layers.\nApplications of HT-SR theory Zhou et al. (2024  ###reference_b51###) indicate assigning larger learning rates to under-trained layers helps these layers capture more correlations (or features) from the data Wang et al. (2024  ###reference_b43###). This implies that under-trained layers, which have captured fewer features, may need more LoRA experts to acquire additional features during fine-tuning."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Allocating Expert Based on Layer Quality",
+            "text": "Given a Transformer model with  layers, we use  to denote the number of experts in layer . We first calculate the PL_Alpha_Hill metric value for each layer using the algorithm in §3.1  ###reference_### to obtain a sequence of metric values .\nThe number of experts assigned to each layer is determined using a mapping function . This function converts a sequence of metric values  into the corresponding expert numbers , represented as:\nwhere  denotes rounding to the nearest integer, and  is an exponent parameter that controls the standard deviation of the sequence . The values in  are normalized by dividing by their sum, ensuring that the total allocation across all layers is proportional to their relative importance. We introduce a target sum parameter  such that . Multiplying by  scales this proportional allocation to the desired number of experts, and finally, rounding to the nearest integer ensures discrete expert numbers for each layer.\nAfter rounding, if the total number of experts across all layers doesn’t equal the target number , we iteratively increment or decrement the integer value as follows:\nwhere we identify a particular index in  that has the minimum (or maximum) difference between the scaled value and the present integer value, indicating the specific integer that needs to be incremented (or decremented) when the current sum is below (or above) the target sum.\nAfter getting the number of expert  for each layer, we allocate  experts for layer  in a transformer-based model with  layers, resulting in  experts in total. Given a pre-trained weight matrix  from module  in layer , we create  pairs of low-rank matrices . Each matrix  is initialized from a random Gaussian distribution, while  is set to zero, where , , and  Hu et al. (2022  ###reference_b16###).\nA router  with a trainable weight matrix  assigns experts for input . Following MoLA (Gao et al., 2024  ###reference_b11###), we use the top- strategy for computation and apply a load balancing loss at each layer Zoph et al. (2022  ###reference_b52###). This process is mathematically represented as follows:\nThe output  is obtained by adding the transformation of  via the pre-trained weight matrix  to the aggregated low-rank transformations from the top  experts, where each expert’s contribution is modulated by its corresponding assignment probability ."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiment",
+            "text": "We design two experimental settings to examine the performance of AlphaLoRA, including direct fine-tuning and instruction-tuningzero-shot evaluation. §4.1  ###reference_### compares the expert allocation between AlphaLoRA and variants of MoLA Gao et al. (2024  ###reference_b11###). §4.2  ###reference_### presents the results for two experimental settings. Implementation details can be found in Appendix C  ###reference_###."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Analysis of Expert Allocation",
+            "text": "In Figure 3  ###reference_###, we present the allocation of experts across all layers of three LLMs: LLaMA-7B (Touvron et al., 2023a  ###reference_b40###), LLaMA-2-7B (Touvron et al., 2023b  ###reference_b41###), and Mistral-7B-v0.1 (Jiang et al., 2023  ###reference_b19###). Our allocation indicates that the middle layers are generally better trained than the higher and lower layers, suggesting that they should be assigned fewer LoRA experts. In contrast, the higher layers are less well-trained and require more experts. Our analysis reveals that the overall allocation of the three models forms a loosely \"M\" shape, a pattern not previously explored by Gao et al. (2024  ###reference_b11###). Additionally, we note that Mistral-7B-v0.1 requires more experts in the lower layers compared to the LLaMA models, highlighting the need for a model-specific allocation strategy."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Main Result",
+            "text": "The first experimental setup adheres to the evaluation protocol detailed in MoLA Gao et al. (2024  ###reference_b11###). We perform direct instruction fine-tuning (Wei et al., 2021  ###reference_b44###; Sanh et al., 2022  ###reference_b35###) for various allocation strategies on six NLP datasets, assessing performance on their respective test sets. \n 1 AlphaLoRA enhances efficiency in LoRA-MoE experts. In comparison to MoLA- (8888), which utilizes 256 experts, AlphaLoRA shows superior performance on LLaMA and Mistral models and achieves similar results on LLaMA-2, while using only 160 experts (62.5% of the parameters compared to MoLA- (8888)). For instance, AlphaLoRA surpasses MoLA- (8888) by 2.17% on the RTE dataset for the Mistral model. The results indicate that a uniform allocation strategy leads to redundancy across various models. AlphaLoRA ensures efficient allocation, enabling the experts to capture more knowledge.\n 2 AlphaLoRA outperforms other baseline allocation methods. Given an equal total number of experts, AlphaLoRA, based on layer training quality, consistently outperforms MoLA- (5555) across three models, with performance improvements of 1.64%, 0.83%, and 1.51%, respectively. Furthermore, AlphaLoRA surpasses MoLA- (2468) by 0.65%, 0.38%, and 0.84%, respectively. This highlights the superiority of our adaptive layer-wise allocation strategy.\n 3 Correlation between number of experts and layer training quality. As shown in Figure 3  ###reference_###, the overall allocation of AlphaLoRA is more similar to MoLA- (2468) compared to the difference with MoLA- (5555), resulting in a relatively smaller performance improvement. This underscores the correlation between the number of layer experts and training quality, suggesting that well-trained layers require fewer LoRA experts.\nIn the second setting, we perform instruction-tuning on the MetaMathQA dataset Yu et al. (2024  ###reference_b48###) and evaluate on four zero-shot benchmarks: GSM8K Cobbe et al. (2021  ###reference_b5###), SVAMP Patel et al. (2021  ###reference_b33###), AddSub Hosseini et al. (2014  ###reference_b14###), and MultiArith Roy et al. (2015  ###reference_b34###). This setting evaluates the transfer learning capabilities of different allocation strategies. As shown in Table 3  ###reference_###, AlphaLoRA outperforms both the state-of-the-art allocation strategy MoLA- (2468) and the uniform allocation MoLA- (5555). For example, AlphaLoRA exceeds MoLA- (2468) by an average of 1.58% across the four benchmarks. The results corroborate our earlier findings from direct fine-tuning experiments, demonstrating that a fine-grained allocation strategy like AlphaLoRA enables models to capture more knowledge and reduce redundancy among experts, thereby enhancing overall performance."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Layer Quality Metrics for Expert Allocation",
+            "text": "In this study, we evaluate several shape metrics in HT-SR theory for measuring layer training quality. The definition of other metrics can be found in Appendix A  ###reference_###. Experiments are conducted on LLaMA-2 Touvron et al. (2023b  ###reference_b41###) under the same parameter setting for each task. Figure 4  ###reference_### shows that PL_Alpha_Hill outperforms other shape metrics on both direct fine-tuning and zero-shot setting, aligning with the findings of Zhou et al. (2024  ###reference_b51###) that the PL_Alpha_Hill metric is better for assessing layer training quality. This further demonstrates that layer expert number correlates with layer training quality. The detailed results are shown in Table 6  ###reference_###,  7  ###reference_### and 8  ###reference_###, Appendix D.1  ###reference_###.\n\n###figure_4###"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Consistent Superiority with Varying Number of Experts",
+            "text": "In this study, we compare AlphaLoRA with MoLA- across three configurations on Mistral-7B model, each with a different total number of experts , specifically 80, 160, and 224 experts. We report the average score of 4 benchmarks, detailed results could be found in Table 5  ###reference_###, Appendix  D.2  ###reference_###. In addition to MoLA-(2468), we introduce two variants that follow the MoLA- pattern, featuring a gradually increasing number of experts from lower layers to higher layers. For instance, MoLA-(46810) allocates 4 experts to each layer for the first 8 layers, 6 experts to each layer for 9-16 layers, 8 experts to each layer for 17-24 layers, and 10 experts to each layer for the last 8 layers, which is denoted as (46810). Figure 5  ###reference_### shows AlphaLoRA outperforms MoLA- across three configurations. Notably, AlphaLoRA with 80 experts surpasses MoLA-(2468) with 160 experts, achieving comparable performance with 50% fewer parameters.\n\n###figure_5###"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Related work",
+            "text": ""
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Parameter-Efficient Tuning",
+            "text": "As language models continue to expand in size, parameter-efficient tuning of LLMs has attracted significant interest due to its cost-effective approach for fine-tuning. Researchers introduce several PEFT approaches, such as LoRA (Hu et al., 2022  ###reference_b16###) and adapters (Houlsby et al., 2019  ###reference_b15###), aimed at enhancing the efficiency of fine-tuning large models. Among these, PEFT techniques based on low-rank adapters, called LoRA, have gained significant popularity and widespread adoption. These methods introduce two trainable low-rank matrices within each fully connected layer, resulting in substantial savings in training resources while maintaining performance. Building on these ideas, our approach integrates the MoE technique with LoRA adapters, employing layer-wise expert allocation to further enhance performance."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "LoRA-MoE Architecture",
+            "text": "Recent research explores the integration of MoE (Shazeer et al., 2017b  ###reference_b37###) and PEFT methods to boost performance in both single-task and multi-task scenarios (Li et al., 2024  ###reference_b21###; Huang et al., 2023  ###reference_b17###; Zhang et al., 2023  ###reference_b50###; Yang et al., 2024  ###reference_b46###; Dou et al., 2024  ###reference_b9###; Feng et al., 2024  ###reference_b10###; Liu et al., 2023  ###reference_b22###; Luo et al., 2024  ###reference_b27###). For instance, Liu et al. (2023  ###reference_b22###) employs LoRA and MoE for multi-task scenarios, particularly in healthcare. However, their methods necessitate the data type as input, limiting the model’s applicability to other tasks. Similarly, Dou et al. (2023  ###reference_b8###) propose LoRAMoE, a novel adapter architecture that integrates MoE and LoRA within the feed-forward layer of each Transformer block, addressing the issue of knowledge forgetting in LLMs during traditional supervised fine-tuning. Nonetheless, these approaches uniformly initialize the number of LoRA experts for each layer, resulting in redundancy among LoRA experts. Gao et al. (2024  ###reference_b11###) investigate redundancy in parameter-efficient MoE, initializing the number of experts with varying group-wise allocation and suggesting that higher layers require more LoRA experts. However, their allocation strategies are based on intuitive trial-and-error, lacking in-depth interpretability. Taking a step further, we introduce a fine-grained layer-wise expert allocation strategy by leveraging HT-SR theory to analyze layer training quality, improving the expert allocation in a theoretically principled manner."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Heavy-Tailed Self-Regularization Theory.",
+            "text": "Martin and Mahoney (2019  ###reference_b28###, 2020  ###reference_b29###, 2021  ###reference_b30###); Martin et al. (2021  ###reference_b31###) explore the HT properties observed in the ESD of weight matrices in neural networks. These HT structures provide insights into the underlying behavior and quality of models. Recent studies further demonstrate the utility of HT-SR Theory in various aspects of deep learning (Yang et al., 2023  ###reference_b47###; Zhou et al., 2024  ###reference_b51###; Lu et al., 2024  ###reference_b25###; Liu et al., 2024  ###reference_b23###; Kothapalli et al., 2024  ###reference_b20###). Yang et al. (2023  ###reference_b47###) apply HT-SR principles to model selection, illustrating how the heavy-tailed characteristics can be leveraged to assess pre-trained NLP models without requiring training or testing data. Similarly, Zhou et al. (2024  ###reference_b51###) extend this application to layer-wise adaptive training, showing that HT-SR can effectively guide the training process by assessing the quality of individual layers within a network. On the theory side, HT-SR theory has been substantially studied from various perspectives, including feature learning (Wang et al., 2024  ###reference_b43###; Kothapalli et al., 2024  ###reference_b20###) and overparameterization (Hodgkinson et al., 2023  ###reference_b13###), which contribute to understanding the emergence of HT structures in the ESDs. Building on these insights, we utilize HT-SR theory to design an improved expert allocation method."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we apply analytical methods from HT-SR theory to develop a fine-grained allocation strategy for determining the number of experts per layer in the LoRA-MoE architecture. Extensive empirical results show that AlphaLoRA offers a simple yet effective approach to layer-wise expert allocation. Analysis of three widely used transformer-based language models reveals that well-trained layers require fewer LoRA experts. Our theoretically grounded method provides a scalable solution for various models, further reducing redundancy within the LoRA-MoE architecture. In future work, we aim to integrate AlphaLoRA with other PEFT methods and explore its application across different model architectures and domains."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Limitations",
+            "text": "AlphaLoRA demonstrates both effectiveness and scalability as a model-specific method for determining the number of LoRA experts. However, there are some potential limitations to consider. First, the performance of AlphaLoRA could be varied for different tasks, which could increase the uncertainty in the performance of this method. Additionally, the optimal total number of experts is determined by the experimental results. Overall, we will continue to work on this problem to address these limitations and develop more effective and robust allocation methods for different tasks."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Definition of other shape metrics from HT-SR theory",
+            "text": "(Stable_Rank) The Stable_Rank metric provides a norm-adjusted assessment of the scale of the empirical spectral density (ESD). Prior research Martin et al. (2021  ###reference_b31###) has shown that Stable_Rank correlates with the PL_Alpha metric. For a given weight matrix , it is calculated as follows:\nwhere  denotes the Frobenius norm and  denotes the spectral norm.\n(Alpha_Hat) The Alpha_Hat metric, introduced in Martin et al. (2021  ###reference_b31###), has been demonstrated to be effective at predicting model generalization. It represents a modified form of the Power Law (PL) exponent  (PL_Alpha), scaled by the logarithm of the largest eigenvalue  of the weight matrix’s spectral norm (log_spectral_norm):"
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Dataset",
+            "text": "AlphaLoRA is studied on ten standard datasets from three categories:\nTable 4  ###reference_### presents the statistics of four Arithmetic Reasoning benchmarks: (1)AddSub Hosseini et al. (2014  ###reference_b14###), (2) MultiArith Roy et al. (2015  ###reference_b34###), (3) SVAMP (Patel et al., 2021  ###reference_b33###), (4) GSM8K (Cobbe et al., 2021  ###reference_b5###).\nDataset\n# of Samples\nAvg. Words\n\n\n\nAddSub\n395\n31.5\n\nMultiArith\n600\n31.8\n\nSVAMP\n1000\n31.8\n\nGSM8K\n1319\n46.9\n\n###figure_6###"
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Implementation",
+            "text": "The direct fine-tuning setting aligns with Gao et al. (2024  ###reference_b11###), we do a grid search on the number of training epochs, including 10, 15, and 20 epochs for downstream task fine-tuning. The cutoff length is set to 256 and the batch size is 128. For the second instruction-tuningzero-shot tasks evaluation, we conduct instruction-tuning on the MetaMathQA dataset Yu et al. (2024  ###reference_b48###) for 1 epoch with cutoff length set to 512. We conduct a small hyperparameter sweep within the range of , where  regulates the standard deviation of experts allocation, as depicted in Figure 6  ###reference_###. For all experiments, we use AdamW (Loshchilov and Hutter, 2017  ###reference_b24###) as the optimizer with a learning rate of 3e-4. The rank of each LoRA expert is 8 and we adopt Top-2 for the router. LoRA alpha is set to 16 and LoRA dropout is 0.05, following the default LoRA settings Hu et al. (2022  ###reference_b16###). We apply LoRA experts to four weight matrices in the self-attention module (, , , ) and three weight matrices in the MLP module (, , ). All experiments are conducted with three RTX A6000-48G GPUs."
+        },
+        {
+            "section_id": "Appendix 4",
+            "parent_section_id": null,
+            "section_name": "Appendix D Complementary Results",
+            "text": "In this section, we provide detailed results in Section 4.3  ###reference_### and Section 4.4  ###reference_###.\nTable 6  ###reference_### and 7  ###reference_### present the results of several shape metrics in HT-SR theory when directly fine-tuned on GLUE and QA tasks. Table 8  ###reference_### shows the results of zero-shot setting on math tasks. We report the average score for both settings in Figure 4  ###reference_###.\nIn Table 5  ###reference_###, we show the results of AlphaLoRA and MoLA- across three configurations with varying total number of experts , specifically 80, 160, and 224 experts."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S1.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S1.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S1.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S1.T1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.1.1.1.1.1\">Granularity</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S1.T1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.1.1.1.2.1\">Method</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S1.T1.1.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S1.T1.1.2.1.1\" rowspan=\"6\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.1.2.1.1.1\">Uniform</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S1.T1.1.2.1.2\">MixLoRA<cite class=\"ltx_cite ltx_citemacro_cite\">Li et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib21\" title=\"\">2024</a>)</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.1.3.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S1.T1.1.3.2.1\">MoRAL <cite class=\"ltx_cite ltx_citemacro_cite\">Yang et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib46\" title=\"\">2024</a>)</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.1.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S1.T1.1.4.3.1\">LoRAMoE <cite class=\"ltx_cite ltx_citemacro_cite\">Dou et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib9\" title=\"\">2024</a>)</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.1.5.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S1.T1.1.5.4.1\">MoELoRA <cite class=\"ltx_cite ltx_citemacro_cite\">Luo et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib27\" title=\"\">2024</a>)</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.1.6.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S1.T1.1.6.5.1\">MoA <cite class=\"ltx_cite ltx_citemacro_cite\">Feng et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib10\" title=\"\">2024</a>)</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.1.7.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S1.T1.1.7.6.1\">MOELoRA <cite class=\"ltx_cite ltx_citemacro_cite\">Liu et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib22\" title=\"\">2023</a>)</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.1.8.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S1.T1.1.8.7.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.1.8.7.1.1\">Group-wise</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S1.T1.1.8.7.2\">MoLA <cite class=\"ltx_cite ltx_citemacro_cite\">Gao et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib11\" title=\"\">2024</a>)</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.1.9.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r ltx_border_t\" id=\"S1.T1.1.9.8.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.1.9.8.1.1\">Layer-wise</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_t\" id=\"S1.T1.1.9.8.2\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S1.T1.1.9.8.2.1\">AlphaLoRA</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Comparison of allocation strategy between different LoRA-MoE methods.</figcaption>\n</figure>",
+            "capture": "Table 1: Comparison of allocation strategy between different LoRA-MoE methods."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.9\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.9.10.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T2.9.10.1.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">Models</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T2.9.10.1.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">Strategy</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.9.10.1.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">MRPC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.9.10.1.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">COLA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T2.9.10.1.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">RTE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.9.10.1.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">S.QA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.9.10.1.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">C.QA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T2.9.10.1.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">O.QA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.9.10.1.9\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">Average</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.2\" rowspan=\"4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.2.1\">LLaMA</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.1\">MoLA- (8888)</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.1.1.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">82.55</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.1.1.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.37</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.47</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.1.1.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">90.82</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.1.1.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">76.82</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">76.60</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.1.1.9\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">82.61</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.2.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.2.2.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.2.2.1.1\">MoLA- (5555)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.2.2.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">82.43</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.2.2.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.2.2.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">83.03</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.2.2.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">90.28</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.2.2.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">75.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.2.2.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">76.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.2.2.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">81.84</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.3.3.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.3.1.1\">MoLA- (2468)</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.3.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">83.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.3.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.64</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.3.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.3.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">90.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.3.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">75.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.3.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.3.7.1\">78.60</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.3.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">82.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.11.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.9.11.2.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T2.9.11.2.1.1\">AlphaLoRA</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.11.2.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.11.2.2.1\">85.19</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.11.2.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.11.2.3.1\">85.42</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.9.11.2.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.11.2.4.1\">85.19</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.11.2.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.11.2.5.1\">90.37</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.11.2.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.11.2.6.1\">76.49</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.9.11.2.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">78.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.11.2.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.11.2.8.1\">83.48</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.2\" rowspan=\"4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.4.4.2.1\">LLaMA-2</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.4.4.1.1\">MoLA- (8888)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">85.81</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.45</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">91.91</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">77.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.4.4.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">82.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.9\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">85.26</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.1.1\">MoLA- (5555)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.17</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">86.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.83</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">92.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">77.55</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">80.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.14</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.6.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.6.6.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.6.6.1.1\">MoLA- (2468)</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.6.6.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">83.48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.6.6.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.6.6.3.1\">86.87</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.6.6.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">86.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.6.6.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">92.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.6.6.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.6.6.6.1\">78.95</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.6.6.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">79.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.6.6.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">84.59</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.12.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.9.12.3.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T2.9.12.3.1.1\">AlphaLoRA</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.12.3.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.12.3.2.1\">84.23</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.12.3.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">86.67</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.9.12.3.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.12.3.4.1\">87.36</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.12.3.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.12.3.5.1\">92.71</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.12.3.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">78.05</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.9.12.3.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.12.3.7.1\">80.80</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.12.3.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.12.3.8.1\">84.97</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.7.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T2.7.7.2\" rowspan=\"4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.7.7.2.1\">Mistral</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.7.7.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.7.7.1.1\">MoLA- (8888)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.7.7.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">86.43</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.7.7.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">87.24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.7.7.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">89.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.7.7.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">94.91</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.7.7.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">82.96</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.7.7.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.7.7.9\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.8.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.8.8.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.8.1.1\">MoLA- (5555)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.8.8.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">85.73</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.8.8.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">87.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.8.8.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.44</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.8.8.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">94.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.8.8.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">81.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.8.8.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.8.8.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">87.65</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.9.9.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.9.1.1\">MoLA- (2468)</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.9.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">86.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.9.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">87.44</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.9.9.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.9.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.9.5.1\">95.14</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.9.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">83.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.9.9.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.9.9.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">88.32</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.13.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r\" id=\"S4.T2.9.13.4.1\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T2.9.13.4.1.1\">AlphaLoRA</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.9.13.4.2\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.13.4.2.1\">87.13</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.9.13.4.3\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.13.4.3.1\">87.91</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T2.9.13.4.4\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.13.4.4.1\">91.70</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.9.13.4.5\" style=\"padding-left:3.5pt;padding-right:3.5pt;\">95.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.9.13.4.6\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.13.4.6.1\">84.00</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T2.9.13.4.7\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.13.4.7.1\">89.20</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.9.13.4.8\" style=\"padding-left:3.5pt;padding-right:3.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.13.4.8.1\">89.16</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Accuracy comparison with different methods on direct fine-tuning (S.QA, C.QA, O.QA denote ScienceQA, CommonsenseQA, and OpenbookQA respectively). The total number of experts for MoLA- (8888) is 256, while the other variants are 160. <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T2.15.1\">AlphaLoRA</span> outperforms other variants or baselines and even achieves competitive or superior performance with MoLA- (8888), with nearly 40% fewer parameters.</figcaption>\n</figure>",
+            "capture": "Table 2: Accuracy comparison with different methods on direct fine-tuning (S.QA, C.QA, O.QA denote ScienceQA, CommonsenseQA, and OpenbookQA respectively). The total number of experts for MoLA- (8888) is 256, while the other variants are 160. AlphaLoRA outperforms other variants or baselines and even achieves competitive or superior performance with MoLA- (8888), with nearly 40% fewer parameters."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.6\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.6.7.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T3.6.7.1.1\">Models</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T3.6.7.1.2\">Strategy</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.6.7.1.3\">GSM8K</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.6.7.1.4\">SVAMP</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.6.7.1.5\">AddSub</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S4.T3.6.7.1.6\">MultiArith</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.6.7.1.7\">Average</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.2\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.2.1\">LLaMA</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.1.1\">MoLA- (5555)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.3\">44.04</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.4\">52.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.5\">38.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.1\">88.16</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.7\">55.77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.2.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.2.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.2.2.1.1\">MoLA- (2468)</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.2\">43.59</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.3\">52.80</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.4\">40.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.2.2.5\">84.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.2.2.6\">55.31</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.6.8.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.6.8.1.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T3.6.8.1.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.8.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.8.1.2.1\">45.03</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.8.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.8.1.3.1\">53.60</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.8.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.8.1.4.1\">42.27</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.6.8.1.5\">86.66</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.8.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.8.1.6.1\">56.89</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.3.3.2\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.3.2.1\">LLaMA-2</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.3.3.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.3.1.1\">MoLA- (5555)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.3\">49.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.3.3.4.1\">57.10</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.5\">47.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.3.3.6\">87.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.7\">60.17</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.4.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.4.4.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.4.4.1.1\">MoLA- (2468)</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.2\">50.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.3\">56.40</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.4.4.4.1\">48.86</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.4.4.5\">87.66</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.4.4.6\">60.76</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.6.9.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.6.9.2.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T3.6.9.2.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.9.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.9.2.2.1\">50.41</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.9.2.3\">57.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.9.2.4\">48.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.6.9.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.9.2.5.1\">91.33</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.9.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.9.2.6.1\">61.84</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.5.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T3.5.5.2\" rowspan=\"3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.5.5.2.1\">Mistral</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.5.5.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.5.5.1.1\">MoLA- (5555)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.5.5.3\">69.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.5.5.4\">73.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.5.5.5\">56.45</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.5.5.6\">96.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.5.5.7\">73.86</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.6.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.6.6.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.6.1.1\">MoLA- (2468)</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.6.2\">67.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.6.3\">76.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.6.4\">59.24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.6.6.5\">97.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.6.6.6\">74.99</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.6.10.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T3.6.10.3.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T3.6.10.3.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.6.10.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.10.3.2.1\">68.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.6.10.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.10.3.3.1\">77.20</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.6.10.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.10.3.4.1\">59.49</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T3.6.10.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.10.3.5.1\">97.33</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.6.10.3.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.6.10.3.6.1\">75.58</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Accuracy comparison with different methods with same total experts number on zero-shot tasks evaluation. Each method is trained on the MetaMathQA dataset <cite class=\"ltx_cite ltx_citemacro_cite\">Yu et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2410.10054v1#bib.bib48\" title=\"\">2024</a>)</cite> and evaluated on four mathematical datasets.</figcaption>\n</figure>",
+            "capture": "Table 3: Accuracy comparison with different methods with same total experts number on zero-shot tasks evaluation. Each method is trained on the MetaMathQA dataset Yu et al. (2024) and evaluated on four mathematical datasets."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T4\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A2.T4.1\" style=\"width:197.6pt;height:90pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(0.0pt,0.0pt) scale(1,1) ;\">\n<p class=\"ltx_p\" id=\"A2.T4.1.1\"><span class=\"ltx_text\" id=\"A2.T4.1.1.1\">\n<span class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A2.T4.1.1.1.1\">\n<span class=\"ltx_thead\">\n<span class=\"ltx_tr\" id=\"A2.T4.1.1.1.1.1.1\">\n<span class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"A2.T4.1.1.1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T4.1.1.1.1.1.1.1.1\">Dataset</span></span>\n<span class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T4.1.1.1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T4.1.1.1.1.1.1.2.1\"># of Samples</span></span>\n<span class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T4.1.1.1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T4.1.1.1.1.1.1.3.1\">Avg. Words</span></span></span>\n</span>\n<span class=\"ltx_tbody\">\n<span class=\"ltx_tr\" id=\"A2.T4.1.1.1.1.2.1\">\n<span class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T4.1.1.1.1.2.1.1\">AddSub</span>\n<span class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T4.1.1.1.1.2.1.2\">395</span>\n<span class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T4.1.1.1.1.2.1.3\">31.5</span></span>\n<span class=\"ltx_tr\" id=\"A2.T4.1.1.1.1.3.2\">\n<span class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T4.1.1.1.1.3.2.1\">MultiArith</span>\n<span class=\"ltx_td ltx_align_center\" id=\"A2.T4.1.1.1.1.3.2.2\">600</span>\n<span class=\"ltx_td ltx_align_center\" id=\"A2.T4.1.1.1.1.3.2.3\">31.8</span></span>\n<span class=\"ltx_tr\" id=\"A2.T4.1.1.1.1.4.3\">\n<span class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T4.1.1.1.1.4.3.1\">SVAMP</span>\n<span class=\"ltx_td ltx_align_center\" id=\"A2.T4.1.1.1.1.4.3.2\">1000</span>\n<span class=\"ltx_td ltx_align_center\" id=\"A2.T4.1.1.1.1.4.3.3\">31.8</span></span>\n<span class=\"ltx_tr\" id=\"A2.T4.1.1.1.1.5.4\">\n<span class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"A2.T4.1.1.1.1.5.4.1\">GSM8K</span>\n<span class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T4.1.1.1.1.5.4.2\">1319</span>\n<span class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T4.1.1.1.1.5.4.3\">46.9</span></span>\n</span>\n</span></span></p>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Statistics of Arithmetic Reasoning datasets.</figcaption>\n</figure>",
+            "capture": "Table 4: Statistics of Arithmetic Reasoning datasets."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T5\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A2.T5.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A2.T5.3.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"A2.T5.3.4.1.1\">Expert Amount</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"A2.T5.3.4.1.2\">Strategy</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T5.3.4.1.3\">GSM8K</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T5.3.4.1.4\">SVAMP</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T5.3.4.1.5\">AddSub</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T5.3.4.1.6\">MultiArith</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A2.T5.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A2.T5.1.1.2\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.1.1.2.1\">80</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A2.T5.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.1.1.1.1\">MoLA-(1234)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.1.1.3\">68.23</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.1.1.4\">73.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.1.1.5\">56.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.1.1.6\">95.33</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.5.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"A2.T5.3.5.1.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T5.3.5.1.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.5.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.5.1.2.1\">69.44</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.5.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.5.1.3.1\">75.60</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.5.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.5.1.4.1\">57.72</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.5.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.5.1.5.1\">97.66</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A2.T5.2.2.2\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.2.2.2.1\">160</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A2.T5.2.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.2.2.1.1\">MoLA- (2468)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.2.2.3\">67.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.2.2.4\">76.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.2.2.5\">59.24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.2.2.6\">97.00</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.6.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r\" id=\"A2.T5.3.6.2.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T5.3.6.2.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.6.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.6.2.2.1\">68.30</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.6.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.6.2.3.1\">77.20</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.6.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.6.2.4.1\">59.49</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T5.3.6.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.6.2.5.1\">97.33</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r ltx_border_t\" id=\"A2.T5.3.3.2\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.3.2.1\">224</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"A2.T5.3.3.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.3.1.1\">MoLA-(46810)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.3.3.3\">68.61</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.3.3.4\">73.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.3.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.3.5.1\">58.98</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T5.3.3.6\">96.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.7.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"A2.T5.3.7.3.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T5.3.7.3.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T5.3.7.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.7.3.2.1\">69.06</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T5.3.7.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.7.3.3.1\">75.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T5.3.7.3.4\">58.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T5.3.7.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.7.3.5.1\">97.50</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Comparison between <span class=\"ltx_text ltx_font_typewriter\" id=\"A2.T5.9.1\">AlphaLoRA</span> and MoLA- across three configurations with varying total number of experts , specifically 80, 160, and 224 experts. </figcaption>\n</figure>",
+            "capture": "Table 5: Comparison between AlphaLoRA and MoLA- across three configurations with varying total number of experts , specifically 80, 160, and 224 experts. "
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T6\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A2.T6.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A2.T6.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"A2.T6.1.2.1.1\">Strategy</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T6.1.2.1.2\">MRPC</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T6.1.2.1.3\">COLA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T6.1.2.1.4\">RTE</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A2.T6.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.1.1\">MoLA-</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.2\">83.48</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.1.3.1\">86.87</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.1.1.4\">86.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.1.3.1.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T6.1.3.1.1.1\">Stable_Rank</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.3.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.3.1.2.1\">84.34</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.3.1.3\">84.56</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.3.1.4\">86.64</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.1.4.2.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T6.1.4.2.1.1\">Alpha_Hat</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.4.2.2\">84.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.4.2.3\">86.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.1.4.2.4\">84.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.1.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"A2.T6.1.5.3.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T6.1.5.3.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.5.3.2\">84.23</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.5.3.3\">86.67</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.1.5.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.1.5.3.4.1\">87.36</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>Comparison of shape metrics on GLUE tasks.</figcaption>\n</figure>",
+            "capture": "Table 6: Comparison of shape metrics on GLUE tasks."
+        },
+        "7": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T7\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A2.T7.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A2.T7.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"A2.T7.1.2.1.1\">Strategy</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T7.1.2.1.2\">S.QA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T7.1.2.1.3\">C.QA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T7.1.2.1.4\">O.QA</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A2.T7.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T7.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T7.1.1.1.1\">MoLA-</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T7.1.1.2\">92.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T7.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T7.1.1.3.1\">78.95</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T7.1.1.4\">79.60</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T7.1.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T7.1.3.1.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T7.1.3.1.1.1\">Stable_Rank</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T7.1.3.1.2\">92.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T7.1.3.1.3\">77.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T7.1.3.1.4\">77.80</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T7.1.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T7.1.4.2.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T7.1.4.2.1.1\">Alpha_Hat</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T7.1.4.2.2\">91.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T7.1.4.2.3\">78.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T7.1.4.2.4\">79.80</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T7.1.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"A2.T7.1.5.3.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A2.T7.1.5.3.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T7.1.5.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T7.1.5.3.2.1\">92.71</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T7.1.5.3.3\">78.37</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T7.1.5.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T7.1.5.3.4.1\">80.80</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 7: </span>Comparison of shape metrics on QA tasks (S.QA, C.QA, O.QA denote ScienceQA, CommonsenseQA, and OpenbookQA respectively).</figcaption>\n</figure>",
+            "capture": "Table 7: Comparison of shape metrics on QA tasks (S.QA, C.QA, O.QA denote ScienceQA, CommonsenseQA, and OpenbookQA respectively)."
+        },
+        "8": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T8\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A3.T8.1\" style=\"width:433.6pt;height:138pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(75.4pt,-24.0pt) scale(1.53320168609606,1.53320168609606) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A3.T8.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A3.T8.1.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"A3.T8.1.1.2.1.1\">Shape Metrics</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T8.1.1.2.1.2\">GSM8K</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T8.1.1.2.1.3\">SVAMP</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T8.1.1.2.1.4\">AddSub</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T8.1.1.2.1.5\">MultiArith</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A3.T8.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A3.T8.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A3.T8.1.1.1.1.1\">MoLA-</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T8.1.1.1.2\">50.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T8.1.1.1.3\">56.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T8.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A3.T8.1.1.1.4.1\">48.86</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A3.T8.1.1.1.5\">87.66</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.1.1.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A3.T8.1.1.3.1.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A3.T8.1.1.3.1.1.1\">Stable_Rank</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.3.1.2\">48.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.3.1.3\">55.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.3.1.4\">48.61</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.3.1.5\">88.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.1.1.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A3.T8.1.1.4.2.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A3.T8.1.1.4.2.1.1\">Alpha_Hat</span></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.4.2.2\">49.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.4.2.3\">56.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.4.2.4\">46.08</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A3.T8.1.1.4.2.5\">88.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T8.1.1.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"A3.T8.1.1.5.3.1\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"A3.T8.1.1.5.3.1.1\">AlphaLoRA</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T8.1.1.5.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A3.T8.1.1.5.3.2.1\">50.41</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T8.1.1.5.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A3.T8.1.1.5.3.3.1\">57.00</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T8.1.1.5.3.4\">48.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A3.T8.1.1.5.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A3.T8.1.1.5.3.5.1\">91.33</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 8: </span>Comparison of shape metrics on arithmetic tasks.</figcaption>\n</figure>",
+            "capture": "Table 8: Comparison of shape metrics on arithmetic tasks."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.10054v1_figure_1.png",
+            "caption": "Figure 1: The overview of AlphaLoRA. For a transformer-based model with m𝑚mitalic_m layers, AlphaLoRA involves two steps: (Step 1) Conducting ESD analysis on each layer and applying PL fitting to obtain the layer-wise PL_Alpha_Hill value. (Step 2) Converting the layer-wise PL_Alpha_Hill value into the number of experts using a mapping function, followed by initializing the experts for each layer. For instance, Weights 1 represents all the weight matrices (such as attention weight matrix and projection weight matrix) in layer 1.",
+            "url": "http://arxiv.org/html/2410.10054v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2410.10054v1_figure_2.png",
+            "caption": "Figure 2: Illustration of the PL_Alpha_Hill values for each layer across three different models.",
+            "url": "http://arxiv.org/html/2410.10054v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2410.10054v1_figure_3.png",
+            "caption": "Figure 3: Comparing layer expert number assigned by AlphaLoRA and MoLA. MoLA(2468) allocates 2 experts to each layer for the first 8 layers, 4 experts to each layer for 9-16 layers, 6 experts to each layer for 17-24 layers, and 8 experts to each layer for the last 8 layers, which is denoted as 2468. MoLA(5555) assigns a uniform 5 experts to each layer. The total number of experts is set at 160.",
+            "url": "http://arxiv.org/html/2410.10054v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2410.10054v1_figure_4.png",
+            "caption": "Figure 4: Comparison with different shape metric from HT-SR theory on both direct fine-tuning and zero-shot setting.",
+            "url": "http://arxiv.org/html/2410.10054v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2410.10054v1_figure_5.png",
+            "caption": "Figure 5: Comparison between AlphaLoRA and MoLA-▽▽\\triangledown▽ across three configurations with varying total number of experts T𝑇Titalic_T, specifically 80, 160, and 224 experts.",
+            "url": "http://arxiv.org/html/2410.10054v1/x5.png"
+        },
+        "6": {
+            "figure_path": "2410.10054v1_figure_6.png",
+            "caption": "Figure 6: The expert allocations for Mistral-7b under different parameter β𝛽\\betaitalic_β.",
+            "url": "http://arxiv.org/html/2410.10054v1/x6.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Spectral analysis of large dimensional random matrices.",
+                "author": "Zhidong Bai and Jack W Silverstein. 2010.",
+                "venue": "Springer.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Language models are few-shot learners.",
+                "author": "Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal, and et al. 2020.",
+                "venue": "In Neural Information Processing Systems.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Sparse moe as the new dropout: Scaling dense and self-slimmable transformers.",
+                "author": "Tianlong Chen, Zhenyu Zhang, Ajay Jaiswal, Shiwei Liu, and Zhangyang Wang. 2023.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Palm: Scaling language modeling with pathways.",
+                "author": "Aakanksha Chowdhery, Sharan Narang, Jacob Devlin, Maarten Bosma, Gaurav Mishra, Adam Roberts, and et al. 2022.",
+                "venue": "Journal of Machine Learning Research.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Training verifiers to solve math word problems.",
+                "author": "Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, et al. 2021.",
+                "venue": "arXiv preprint arXiv:2110.14168.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Random matrix methods for machine learning.",
+                "author": "Romain Couillet and Zhenyu Liao. 2022.",
+                "venue": "Cambridge University Press.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Automatically constructing a corpus of sentential paraphrases.",
+                "author": "Willian Dolan and Chris Brockett. 2005.",
+                "venue": "IJCNLP.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "The art of balancing: Revolutionizing mixture of experts for maintaining world knowledge in language model alignment.",
+                "author": "Shihan Dou, Enyu Zhou, Yan Liu, Songyang Gao, Jun Zhao, Wei Shen, Yuhao Zhou, Zhiheng Xi, Xiao Wang, Xiaoran Fan, et al. 2023.",
+                "venue": "arXiv preprint arXiv:2312.09979.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "LoRAMoE: Alleviating world knowledge forgetting in large language models via MoE-style plugin.",
+                "author": "Shihan Dou, Enyu Zhou, Yan Liu, Songyang Gao, et al. 2024.",
+                "venue": "In Association for Computational Linguistics.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Mixture-of-LoRAs: An efficient multitask tuning method for large language models.",
+                "author": "Wenfeng Feng, Chuzhan Hao, Yuewei Zhang, Yu Han, and Hao Wang. 2024.",
+                "venue": "In Joint International Conference on Computational Linguistics, Language Resources and Evaluation.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Higher layers need more lora experts.",
+                "author": "Chongyang Gao, Kezhen Chen, Jinmeng Rao, Baochen Sun, Ruibo Liu, Daiyi Peng, Yawen Zhang, Xiaoyuan Guo, Jie Yang, and VS Subrahmanian. 2024.",
+                "venue": "arXiv preprint arXiv:2402.08562.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "A simple general approach to inference about the tail of a distribution.",
+                "author": "Bruce M Hill. 1975.",
+                "venue": "The annals of statistics.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "The interpolating information criterion for overparameterized models.",
+                "author": "Liam Hodgkinson, Chris van der Heide, Robert Salomone, Fred Roosta, and Michael W Mahoney. 2023.",
+                "venue": "arXiv preprint arXiv:2307.07785.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Learning to solve arithmetic word problems with verb categorization.",
+                "author": "Mohammad Javad Hosseini, Hannaneh Hajishirzi, Oren Etzioni, and Nate Kushman. 2014.",
+                "venue": "In Empirical Methods in Natural Language Processing.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Parameter-efficient transfer learning for nlp.",
+                "author": "Neil Houlsby, Andrei Giurgiu, Stanislaw Jastrzebski, Bruna Morrone, Quentin De Laroussilhe, Andrea Gesmundo, Mona Attariyan, and Sylvain Gelly. 2019.",
+                "venue": "In International Conference on Machine Learning.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Lora: Low-rank adaptation of large language models.",
+                "author": "Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. 2022.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Lorahub: Efficient cross-task generalization via dynamic lora composition.",
+                "author": "Chengsong Huang, Qian Liu, Bill Yuchen Lin, Tianyu Pang, Chao Du, and Min Lin. 2023.",
+                "venue": "arXiv preprint arXiv:2307.13269.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Expedited training of visual conditioned language generation via redundancy reduction.",
+                "author": "Yiren Jian, Tingkai Liu, Yunzhe Tao, Chunhui Zhang, Soroush Vosoughi, and Hongxia Yang. 2024.",
+                "venue": "In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers, Oral Presentation).",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Mistral 7b.",
+                "author": "Albert Q. Jiang, Alexandre Sablayrolles, Arthur Mensch, Chris Bamford, Devendra Singh Chaplot, and et al. 2023.",
+                "venue": "arXiv preprint arXiv:2310.06825.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Crafting heavy-tails in weight matrix spectrum without gradient noise.",
+                "author": "Vignesh Kothapalli, Tianyu Pang, Shenyang Deng, Zongmin Liu, and Yaoqing Yang. 2024.",
+                "venue": "arXiv preprint arXiv:2406.04657.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Mixlora: Enhancing large language models fine-tuning with lora based mixture of experts.",
+                "author": "Dengchun Li, Yingzi Ma, Naizheng Wang, Zhiyuan Cheng, Lei Duan, Jie Zuo, Cal Yang, and Mingjie Tang. 2024.",
+                "venue": "arXiv preprint arXiv:2404.15159.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Moelora: An moe-based parameter efficient fine-tuning method for multi-task medical applications.",
+                "author": "Qidong Liu, Xian Wu, Xiangyu Zhao, Yuanshao Zhu, Derong Xu, Feng Tian, and Yefeng Zheng. 2023.",
+                "venue": "arXiv preprint arXiv:2310.18339.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Model balancing helps low-data training and fine-tuning.",
+                "author": "Zihang Liu, Yuanzhe Hu, Tianyu Pang, Yefan Zhou, Pu Ren, and Yaoqing Yang. 2024.",
+                "venue": "In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Decoupled weight decay regularization.",
+                "author": "Ilya Loshchilov and Frank Hutter. 2017.",
+                "venue": "arXiv preprint arXiv:1711.05101.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Alphapruning: Using heavy-tailed self regularization theory for improved layer-wise pruning of large language models.",
+                "author": "Haiquan Lu, Yefan Zhou, Shiwei Liu, Zhangyang Wang, Michael W. Mahoney, and Yaoqing Yang. 2024.",
+                "venue": "In Advances in Neural Information Processing Systems.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Learn to explain: Multimodal reasoning via thought chains for science question answering.",
+                "author": "Pan Lu, Swaroop Mishra, Tony Xia, Liang Qiu, Kai-wei Chang, Song-Chun Zhu, Oyvind Tafjord, Peter Clark, and Ashwin Kalyan. 2022.",
+                "venue": "In Neural Information Processing Systems.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Moelora: Contrastive learning guided mixture of experts on parameter-efficient fine-tuning for large language models.",
+                "author": "Tongxu Luo, Jiahe Lei, Fangyu Lei, Weihao Liu, Shizhu He, Jun Zhao, and Kang Liu. 2024.",
+                "venue": "arXiv preprint arXiv:2402.12851.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Traditional and heavy-tailed self regularization in neural network models.",
+                "author": "Charles H Martin and Michael W Mahoney. 2019.",
+                "venue": "In International Conference on Machine Learning.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Heavy-tailed universality predicts trends in test accuracies for very large pre-trained deep neural networks.",
+                "author": "Charles H Martin and Michael W Mahoney. 2020.",
+                "venue": "In Proceedings of the 2020 SIAM International Conference on Data Mining.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Implicit self-regularization in deep neural networks: Evidence from random matrix theory and implications for learning.",
+                "author": "Charles H Martin and Michael W Mahoney. 2021.",
+                "venue": "Journal of Machine Learning Research.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Predicting trends in the quality of state-of-the-art neural networks without access to training or testing data.",
+                "author": "Charles H Martin, Tongsu Peng, and Michael W Mahoney. 2021.",
+                "venue": "Nature Communications.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Can a suit of armor conduct electricity? a new dataset for open book question answering.",
+                "author": "Todor Mihaylov, Peter Clark, Tushar Khot, and Ashish Sabharwal. 2018.",
+                "venue": "In Empirical Methods in Natural Language Processing.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Are nlp models really able to solve simple math word problems?",
+                "author": "Arkil Patel, Satwik Bhattamishra, and Navin Goyal. 2021.",
+                "venue": "In Association for Computational Linguistics.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Reasoning about quantities in natural language.",
+                "author": "Subhro Roy, Tim Vieira, and Dan Roth. 2015.",
+                "venue": "In Transactions of the Association for Computational Linguistics.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Multitask prompted training enables zero-shot task generalization.",
+                "author": "Victor Sanh, Albert Webson, Colin Raffel, Stephen H Bach, Lintang Sutawika, Zaid Alyafeai, Antoine Chaffin, Arnaud Stiegler, Teven Le Scao, Arun Raja, et al. 2022.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Outrageously large neural networks: The sparsely-gated mixture-of-experts layer.",
+                "author": "Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. 2017a.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Outrageously large neural networks: The sparsely-gated mixture-of-experts layer.",
+                "author": "Noam Shazeer, *Azalia Mirhoseini, *Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. 2017b.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Commonsenseqa: A question answering challenge targeting commonsense knowledge.",
+                "author": "Alon Talmor, Jonathan Herzig, Nicholas Lourie, and Jonathan Berant. 2019.",
+                "venue": "In North American Chapter of the Association for Computational Linguistics.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Topics in random matrix theory.",
+                "author": "Terence Tao. 2023.",
+                "venue": "American Mathematical Society.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Llama: Open and efficient foundation language models.",
+                "author": "Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, and et al. 2023a.",
+                "venue": "arXiv preprint arXiv:2302.13971.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Llama 2: Open foundation and fine-tuned chat models.",
+                "author": "Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, and et al. 2023b.",
+                "venue": "arXiv preprint arXiv:2307.09288.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Glue: A multi-task benchmark and analysis platform for natural language understanding.",
+                "author": "Alex Wang, Amanpreet Singh, Julian Michael, Felix Hill, Omer Levy, and Samuel Bowman. 2019.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Spectral evolution and invariance in linear-width neural networks.",
+                "author": "Zhichao Wang, Andrew Engel, Anand D Sarwate, Ioana Dumitriu, and Tony Chiang. 2024.",
+                "venue": "In Advances in Neural Information Processing Systems.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Finetuned language models are zero-shot learners.",
+                "author": "Jason Wei, Maarten Bosma, Vincent Zhao, Kelvin Guu, Adams Wei Yu, Brian Lester, Nan Du, Andrew M Dai, and Quoc V Le. 2021.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Parameter-efficient fine-tuning methods for pretrained language models: A critical review and assessment.",
+                "author": "Lingling Xu, Haoran Xie, Si-Zhao Joe Qin, Xiaohui Tao, and Fu Lee Wang. 2023.",
+                "venue": "arXiv preprint arXiv:2312.12148.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Moral: Moe augmented lora for llms’ lifelong learning.",
+                "author": "Shu Yang, Muhammad Asif Ali, Cheng-Long Wang, Lijie Hu, and Di Wang. 2024.",
+                "venue": "arXiv preprint arXiv:2402.11260.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Test accuracy vs. generalization gap: Model selection in nlp without accessing training or testing data.",
+                "author": "Yaoqing Yang, Ryan Theisen, Liam Hodgkinson, Joseph E Gonzalez, Kannan Ramchandran, Charles H Martin, and Michael W Mahoney. 2023.",
+                "venue": "In Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Metamath: Bootstrap your own mathematical questions for large language models.",
+                "author": "Longhui Yu, Weisen Jiang, Han Shi, Jincheng Yu, Zhengying Liu, Yu Zhang, and James T et al. Kwok. 2024.",
+                "venue": "In International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Working memory identifies reasoning limits in language models.",
+                "author": "Chunhui Zhang, Yiren Jian, Zhongyu Ouyang, and Soroush Vosoughi. 2024.",
+                "venue": "In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Composing parameter-efficient modules with arithmetic operation.",
+                "author": "Jinghan Zhang, Junteng Liu, Junxian He, et al. 2023.",
+                "venue": "In Advances in Neural Information Processing Systems.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Temperature balancing, layer-wise weight analysis, and neural network training.",
+                "author": "Yefan Zhou, Tianyu Pang, Keqin Liu, Michael W Mahoney, Yaoqing Yang, et al. 2024.",
+                "venue": "Advances in Neural Information Processing Systems.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "St-moe: Designing stable and transferable sparse expert models.",
+                "author": "Barret Zoph, Irwan Bello, Sameer Kumar, Nan Du, Yanping Huang, Jeff Dean, Noam Shazeer, and William Fedus. 2022.",
+                "venue": "arXiv preprint arXiv:2202.08906.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.10054v1",
+    "Chart": [
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "3": [
+                "In this section, we introduce AlphaLoRA, an expert allocation strategy based on the PL_Alpha_Hill metric.",
+                "Given a transformer-based model, we first compute the PL_Alpha_Hill metric value for each layer.",
+                "§3.1 elaborates on the calculation of layer-wise PL_Alpha_Hill metric.",
+                "§3.2 gives the process of mapping the layer-wise PL_Alpha_Hill value to expert number.",
+                "The overview of our method is illustrated in Figure 1 ."
+            ]
+        },
+        "2": {
+            "3.1": [
+                "AlphaLoRA measures the layer training quality based on the HT characteristic of the layer ESDs, which is quantified by the HT metric PL_Alpha_Hill.",
+                "For the -th weight matrix in each layer from a transformer-based model, we first calculate the eigenvalues of its correlation matrix and ESD .",
+                "We then fit a power law (PL) distribution to the HT part of the ESD, taking values within an interval , which is defined as: We refer to its exponent as PL_Alpha, where a lower value means more Heavy-tailed.",
+                "We then use the Hill estimator (Hill, 1975 ) to calculate PL_Alpha_Hill as the following: where is a parameter for controlling the lower eigenvalue threshold for PL estimation.",
+                "We apply the Fix-finger method Yang et al.",
+                "(2023 ) to select the , which keeps at the peak of the ESD.",
+                "We calculate PL_Alpha_Hill for each weight matrix within a layer separately and compute the average to represent the layer value.",
+                "Figure 2 shows the PL_Alpha_Hill values for three popular language models.",
+                "The metric values show non-uniform distributions across layers, indicating varying training quality between layers.",
+                "Applications of HT-SR theory Zhou et al.",
+                "(2024 ) indicate assigning larger learning rates to under-trained layers helps these layers capture more correlations (or features) from the data Wang et al.",
+                "(2024 ).",
+                "This implies that under-trained layers, which have captured fewer features, may need more LoRA experts to acquire additional features during fine-tuning."
+            ]
+        },
+        "3": {
+            "4.1": [
+                "In Figure 3 , we present the allocation of experts across all layers of three LLMs: LLaMA-7B (Touvron et al., 2023a ), LLaMA-2-7B (Touvron et al., 2023b ), and Mistral-7B-v0.1 (Jiang et al., 2023 ).",
+                "Our allocation indicates that the middle layers are generally better trained than the higher and lower layers, suggesting that they should be assigned fewer LoRA experts.",
+                "In contrast, the higher layers are less well-trained and require more experts.",
+                "Our analysis reveals that the overall allocation of the three models forms a loosely \"M\" shape, a pattern not previously explored by Gao et al.",
+                "(2024 ).",
+                "Additionally, we note that Mistral-7B-v0.1 requires more experts in the lower layers compared to the LLaMA models, highlighting the need for a model-specific allocation strategy."
+            ],
+            "4.2": [
+                "The first experimental setup adheres to the evaluation protocol detailed in MoLA Gao et al.",
+                "(2024 ).",
+                "We perform direct instruction fine-tuning (Wei et al., 2021 ; Sanh et al., 2022 ) for various allocation strategies on six NLP datasets, assessing performance on their respective test sets.",
+                "1 AlphaLoRA enhances efficiency in LoRA-MoE experts.",
+                "In comparison to MoLA- (8888), which utilizes 256 experts, AlphaLoRA shows superior performance on LLaMA and Mistral models and achieves similar results on LLaMA-2, while using only 160 experts (62.5% of the parameters compared to MoLA- (8888)).",
+                "For instance, AlphaLoRA surpasses MoLA- (8888) by 2.17% on the RTE dataset for the Mistral model.",
+                "The results indicate that a uniform allocation strategy leads to redundancy across various models.",
+                "AlphaLoRA ensures efficient allocation, enabling the experts to capture more knowledge.",
+                "2 AlphaLoRA outperforms other baseline allocation methods.",
+                "Given an equal total number of experts, AlphaLoRA, based on layer training quality, consistently outperforms MoLA- (5555) across three models, with performance improvements of 1.64%, 0.83%, and 1.51%, respectively.",
+                "Furthermore, AlphaLoRA surpasses MoLA- (2468) by 0.65%, 0.38%, and 0.84%, respectively.",
+                "This highlights the superiority of our adaptive layer-wise allocation strategy.",
+                "3 Correlation between number of experts and layer training quality.",
+                "As shown in Figure 3 , the overall allocation of AlphaLoRA is more similar to MoLA- (2468) compared to the difference with MoLA- (5555), resulting in a relatively smaller performance improvement.",
+                "This underscores the correlation between the number of layer experts and training quality, suggesting that well-trained layers require fewer LoRA experts.",
+                "In the second setting, we perform instruction-tuning on the MetaMathQA dataset Yu et al.",
+                "(2024 ) and evaluate on four zero-shot benchmarks: GSM8K Cobbe et al.",
+                "(2021 ), SVAMP Patel et al.",
+                "(2021 ), AddSub Hosseini et al.",
+                "(2014 ), and MultiArith Roy et al.",
+                "(2015 ).",
+                "This setting evaluates the transfer learning capabilities of different allocation strategies.",
+                "As shown in Table 3 , AlphaLoRA outperforms both the state-of-the-art allocation strategy MoLA- (2468) and the uniform allocation MoLA- (5555).",
+                "For example, AlphaLoRA exceeds MoLA- (2468) by an average of 1.58% across the four benchmarks.",
+                "The results corroborate our earlier findings from direct fine-tuning experiments, demonstrating that a fine-grained allocation strategy like AlphaLoRA enables models to capture more knowledge and reduce redundancy among experts, thereby enhancing overall performance."
+            ]
+        },
+        "4": {
+            "4.3": [
+                "In this study, we evaluate several shape metrics in HT-SR theory for measuring layer training quality.",
+                "The definition of other metrics can be found in Appendix A .",
+                "Experiments are conducted on LLaMA-2 Touvron et al.",
+                "(2023b ) under the same parameter setting for each task.",
+                "Figure 4 shows that PL_Alpha_Hill outperforms other shape metrics on both direct fine-tuning and zero-shot setting, aligning with the findings of Zhou et al.",
+                "(2024 ) that the PL_Alpha_Hill metric is better for assessing layer training quality.",
+                "This further demonstrates that layer expert number correlates with layer training quality.",
+                "The detailed results are shown in Table 6 , 7 and 8 , Appendix D.1 ."
+            ]
+        },
+        "5": {
+            "4.4": [
+                "In this study, we compare AlphaLoRA with MoLA- across three configurations on Mistral-7B model, each with a different total number of experts , specifically 80, 160, and 224 experts.",
+                "We report the average score of 4 benchmarks, detailed results could be found in Table 5 , Appendix D.2 .",
+                "In addition to MoLA-(2468), we introduce two variants that follow the MoLA- pattern, featuring a gradually increasing number of experts from lower layers to higher layers.",
+                "For instance, MoLA-(46810) allocates 4 experts to each layer for the first 8 layers, 6 experts to each layer for 9-16 layers, 8 experts to each layer for 17-24 layers, and 10 experts to each layer for the last 8 layers, which is denoted as (46810).",
+                "Figure 5 shows AlphaLoRA outperforms MoLA- across three configurations.",
+                "Notably, AlphaLoRA with 80 experts surpasses MoLA-(2468) with 160 experts, achieving comparable performance with 50% fewer parameters."
+            ]
+        },
+        "6": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "1": [
+                "LLMs have shown impressive performance on various NLP tasks (Brown et al., 2020 ; Chowdhery et al., 2022 ; Touvron et al., 2023b ; Jiang et al., 2023 ; Jian et al., 2024 ; Zhang et al., 2024 ).",
+                "However, due to the increasing size of modern LLMs, significant computational resources are required for full fine-tuning.",
+                "To address this issue, researchers are increasingly focusing on PEFT methods to reduce training costs, such as Adapter-tuning Houlsby et al.",
+                "(2019 ) and LoRA Hu et al.",
+                "(2022 ).",
+                "Despite their training efficiency, the performance of PEFT methods in fine-tuning LLMs is still limited due to the small number of parameters (Xu et al., 2023 ).",
+                "To address the limitation, recent studies seek to combine LoRA and MoE by adding multiple LoRA modules (Liu et al., 2023 ; Gao et al., 2024 ; Luo et al., 2024 ).",
+                "The MoE structure in LLMs typically consists of multiple feed-forward \"sub-networks\", or \"experts\", that are trained to handle different types of inputs or tasks (Shazeer et al., 2017a ).",
+                "MoE structures are designed to dynamically activate only a subset of experts for each input, significantly scaling up the number of parameters, while incurring an affordable computational overhead.",
+                "Existing LoRA-MoE methods integrate multiple LoRA modules into each sublayer of the transformer block and employ different strategies to assign experts to different tokens or tasks (Li et al., 2024 ; Huang et al., 2023 ; Zhang et al., 2023 ; Yang et al., 2024 ; Dou et al., 2024 ; Luo et al., 2024 ; Feng et al., 2024 ; Liu et al., 2023 ).",
+                "For example, at the task level, Huang et al.",
+                "(2023 ) and Zhang et al.",
+                "(2023 ) explore various composition strategies to combine multiple LoRA experts trained individually on different tasks.",
+                "At the token level, both experts and input tokens interact with a routing network, resulting in the activation of experts based on the characteristics of the input tokens (Gao et al., 2024 ; Dou et al., 2023 ).",
+                "These methods demonstrate superior performance in single-task and multi-task learning compared to standard LoRA, with the number of experts per layer uniformly distributed, such as three per layer, as shown in Table 1 .",
+                "However, recent studies (Chen et al., 2023 ; Zoph et al., 2022 ) in MoE show that employing a large number of experts may be redundant due to representational collapse or learned routing policy overfitting.",
+                "Similarly, Gao et al.",
+                "(2024 ) investigate redundancy in parameter-efficient MoE.",
+                "Unlike existing LoRA-MoE methods that uniformly allocate experts across all layers, they manually design four architectures with varying group-wise expert allocations.",
+                "Specifically, they divide the 32 layers of the LLaMA-2 model Touvron et al.",
+                "(2023b ) into 4 groups, with the first 8 layers constituting the first group, and so forth.",
+                "They allocate a varying number of experts to each group (layers within the same group have the same number of experts).",
+                "While their allocation strategy provides insights into overall architecture design, suggesting that higher layers need more LoRA experts, research on achieving more effective integration remains in its early stages.",
+                "To create a theoretically sound allocation strategy aimed at minimizing expert redundancy, our research draws inspiration from the Heavy-Tailed Self-Regularization (HT-SR) Theory (Martin and Mahoney, 2019 , 2020 , 2021 ; Martin et al., 2021 ).",
+                "The HT-SR theory examines the properties of heavy-tailed (HT) structures observed in the Empirical Spectral Density (ESD) of weight matrices.",
+                "The application of HT-SR to model selection and layer-wise adaptive training (Zhou et al., 2024 ; Yang et al., 2023 ) showcases the theory’s effectiveness in assessing both model and layer quality.",
+                "In this paper, we propose a fine-grained strategy for allocating layer-wise expert numbers, namely, AlphaLoRA.",
+                "According to Zhou et al.",
+                "(2024 ), layers with more pronounced HT properties are generally well-trained.",
+                "Following Zhou et al.",
+                "(2024 ), we measure the HT characteristics by fitting a power law (PL) distribution to the ESD and use the exponent as the metric to measure HT properties.",
+                "We then use the Hill estimator (Hill, 1975 ; Zhou et al., 2024 ) to calculate PL_Alpha_Hill.",
+                "The core idea behind AlphaLoRA is to adaptively allocate LoRA experts based on layer training quality, which is indicated by PL_Alpha_Hill values, thus reducing redundancy in a more theoretically-principled manner.",
+                "The contributions of our work are summarized as follows: We are the first to interpret the correlation between layer-wise training quality and LoRA expert number through the lens of HT-SR theory.",
+                "Empirical results on three widely-used language models suggest that well-trained layers need fewer LoRA experts.",
+                "We propose a fine-grained allocation strategy, AlphaLoRA, for allocating layer-wise expert numbers.",
+                "Inspired by HT-SR theory, this method is theoretically grounded and training-free.",
+                "AlphaLoRA generally outperforms MoLA-, the current state-of-the-art non-uniform expert allocation method, across three models and ten NLP datasets.",
+                "Notably, AlphaLoRA with 80 experts surpasses MoLA-(2468) with 160 experts, achieving comparable performance with 50% fewer parameters.",
+                "We compare several layer-wise weight matrix metrics from HT-SR theory for evaluating layer training quality and allocating expert numbers.",
+                "The relative performance of these metrics reveals that the PL_Alpha_Hill metric outperforms others, corroborating the findings of Zhou et al.",
+                "(2024 ) that the PL_Alpha_Hill metric is better for assessing layer training quality.",
+                "This further demonstrates the correlation between layer expert number and layer training quality."
+            ]
+        },
+        "2": {},
+        "3": {
+            "4.2": [
+                "The first experimental setup adheres to the evaluation protocol detailed in MoLA Gao et al.",
+                "(2024 ).",
+                "We perform direct instruction fine-tuning (Wei et al., 2021 ; Sanh et al., 2022 ) for various allocation strategies on six NLP datasets, assessing performance on their respective test sets.",
+                "1 AlphaLoRA enhances efficiency in LoRA-MoE experts.",
+                "In comparison to MoLA- (8888), which utilizes 256 experts, AlphaLoRA shows superior performance on LLaMA and Mistral models and achieves similar results on LLaMA-2, while using only 160 experts (62.5% of the parameters compared to MoLA- (8888)).",
+                "For instance, AlphaLoRA surpasses MoLA- (8888) by 2.17% on the RTE dataset for the Mistral model.",
+                "The results indicate that a uniform allocation strategy leads to redundancy across various models.",
+                "AlphaLoRA ensures efficient allocation, enabling the experts to capture more knowledge.",
+                "2 AlphaLoRA outperforms other baseline allocation methods.",
+                "Given an equal total number of experts, AlphaLoRA, based on layer training quality, consistently outperforms MoLA- (5555) across three models, with performance improvements of 1.64%, 0.83%, and 1.51%, respectively.",
+                "Furthermore, AlphaLoRA surpasses MoLA- (2468) by 0.65%, 0.38%, and 0.84%, respectively.",
+                "This highlights the superiority of our adaptive layer-wise allocation strategy.",
+                "3 Correlation between number of experts and layer training quality.",
+                "As shown in Figure 3 , the overall allocation of AlphaLoRA is more similar to MoLA- (2468) compared to the difference with MoLA- (5555), resulting in a relatively smaller performance improvement.",
+                "This underscores the correlation between the number of layer experts and training quality, suggesting that well-trained layers require fewer LoRA experts.",
+                "In the second setting, we perform instruction-tuning on the MetaMathQA dataset Yu et al.",
+                "(2024 ) and evaluate on four zero-shot benchmarks: GSM8K Cobbe et al.",
+                "(2021 ), SVAMP Patel et al.",
+                "(2021 ), AddSub Hosseini et al.",
+                "(2014 ), and MultiArith Roy et al.",
+                "(2015 ).",
+                "This setting evaluates the transfer learning capabilities of different allocation strategies.",
+                "As shown in Table 3 , AlphaLoRA outperforms both the state-of-the-art allocation strategy MoLA- (2468) and the uniform allocation MoLA- (5555).",
+                "For example, AlphaLoRA exceeds MoLA- (2468) by an average of 1.58% across the four benchmarks.",
+                "The results corroborate our earlier findings from direct fine-tuning experiments, demonstrating that a fine-grained allocation strategy like AlphaLoRA enables models to capture more knowledge and reduce redundancy among experts, thereby enhancing overall performance."
+            ]
+        },
+        "4": {},
+        "5": {
+            "4.4": [
+                "In this study, we compare AlphaLoRA with MoLA- across three configurations on Mistral-7B model, each with a different total number of experts , specifically 80, 160, and 224 experts.",
+                "We report the average score of 4 benchmarks, detailed results could be found in Table 5 , Appendix D.2 .",
+                "In addition to MoLA-(2468), we introduce two variants that follow the MoLA- pattern, featuring a gradually increasing number of experts from lower layers to higher layers.",
+                "For instance, MoLA-(46810) allocates 4 experts to each layer for the first 8 layers, 6 experts to each layer for 9-16 layers, 8 experts to each layer for 17-24 layers, and 10 experts to each layer for the last 8 layers, which is denoted as (46810).",
+                "Figure 5 shows AlphaLoRA outperforms MoLA- across three configurations.",
+                "Notably, AlphaLoRA with 80 experts surpasses MoLA-(2468) with 160 experts, achieving comparable performance with 50% fewer parameters."
+            ]
+        },
+        "6": {
+            "4.3": [
+                "In this study, we evaluate several shape metrics in HT-SR theory for measuring layer training quality.",
+                "The definition of other metrics can be found in Appendix A .",
+                "Experiments are conducted on LLaMA-2 Touvron et al.",
+                "(2023b ) under the same parameter setting for each task.",
+                "Figure 4 shows that PL_Alpha_Hill outperforms other shape metrics on both direct fine-tuning and zero-shot setting, aligning with the findings of Zhou et al.",
+                "(2024 ) that the PL_Alpha_Hill metric is better for assessing layer training quality.",
+                "This further demonstrates that layer expert number correlates with layer training quality.",
+                "The detailed results are shown in Table 6 , 7 and 8 , Appendix D.1 ."
+            ]
+        },
+        "7": {},
+        "8": {}
+    },
+    "image_result": {
+        "2": {
+            "3.1": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "3": {
+            "4.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            },
+            "4.2": {
+                "related_sentences_ids": [
+                    13,
+                    14
+                ]
+            }
+        },
+        "4": {
+            "4.3": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "5": {
+            "4.4": {
+                "related_sentences_ids": [
+                    0,
+                    4,
+                    5
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "1": {}
+        },
+        "3": {
+            "4.2": {
+                "related_sentences_ids": [
+                    22,
+                    23,
+                    24
+                ]
+            }
+        },
+        "5": {
+            "4.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    5
+                ]
+            }
+        },
+        "6": {
+            "4.3": {
+                "related_sentences_ids": [
+                    6
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,1227 @@
+{
+    "title": "Context-Aware Image Descriptions for Web Accessibility",
+    "abstract": "Blind and low vision (BLV) internet users access images on the web via text descriptions. New vision-to-language models such as GPT-V, Gemini, and LLaVa can now provide detailed image descriptions on-demand.\nWhile prior research and guidelines state that BLV audiences’ information preferences depend on the context of the image, existing tools for accessing vision-to-language models provide only context-free image descriptions by generating descriptions for the image alone without considering the surrounding webpage context.\nTo explore how to integrate image context into image descriptions, we designed a Chrome Extension that automatically extracts webpage context to inform GPT-4V-generated image descriptions.\nWe gained feedback from 12 BLV participants in a user study comparing typical context-free image descriptions to context-aware image descriptions. We then further evaluated our context-informed image descriptions with a technical evaluation.\nOur user evaluation demonstrates that BLV participants frequently prefer context-aware descriptions to context-free descriptions.\nBLV participants also rate context-aware descriptions significantly higher in quality, imaginability, relevance, and plausibility.\nAll participants shared that they wanted to use context-aware descriptions in the future and highlighted the potential for use in online shopping, social media, news, and personal interest blogs.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Images are a primary way that people share information online. For example, people post selfies on social media, product photos on shopping sites, and scenic landscapes on travel websites. Blind and low vision (BLV) web users often use text descriptions to understand the content of images (Consortium, 2018  ###reference_b16###), but images online often lack high-quality text alternatives such that the vast majority of images remain inaccessible (Gleason et al., 2019a  ###reference_b27###, b  ###reference_b29###, c  ###reference_b30###; Morris et al., 2016  ###reference_b52###; Loiacono et al., 2009  ###reference_b46###; Goodwin et al., 2011  ###reference_b33###).\nRecent vision-to-language models such as GPT-V (gpt, [n. d.]  ###reference_b5###), Gemini (gem, [n. d.]  ###reference_b4###), and LLaVa (Liu et al., 2023  ###reference_b45###) can now convert images to detailed text descriptions on-demand, and new applications including an NVDA OpenAI plugin (Clause, 2024  ###reference_b14###) and Be My AI (bem, [n. d.]  ###reference_b2###) provide access to such descriptions.\nExisting applications generate descriptions for the image alone, ignoring the surrounding context of the webpage where the image appears.\nIn contrast, humans change what they describe in an image based on the image context (Kreiss et al., 2022  ###reference_b39###).\nFor example, a human description of the same room may be different for an AirBnB listing (e.g., number of seats, amenities, views) compared to a sofa listing (e.g., details of the sofa style).\nExisting image description applications miss an opportunity to tailor their descriptions to specific webpage contexts.\nPrior work and image description guidelines have established that the context of the image, including where it appears, and its purpose, should inform the image description (Stangl et al., 2020  ###reference_b60###, 2021  ###reference_b61###; Center, 2016  ###reference_b12###; W3C, 2024  ###reference_b64###; WebAIM, 2021  ###reference_b65###).\nFor example, Stangl et al. identified that the image source and information goal inform the information wants of BLV audience members (Stangl et al., 2021  ###reference_b61###) and guidelines for image descriptions state that “context is key” (Center, 2016  ###reference_b12###; WebAIM, 2021  ###reference_b65###; W3C, 2024  ###reference_b64###) for deciding the content and terminology for image descriptions.\nComputer Vision researchers have explored using the surrounding context of an image to change the style of descriptions (Gan et al., 2017  ###reference_b25###; Mathews et al., 2016  ###reference_b49###; Shuster et al., 2019  ###reference_b57###) and improve the specificity of descriptions (Everingham et al., 2006  ###reference_b20###; Biten et al., 2019  ###reference_b10###; Srivatsan et al., 2023  ###reference_b59###) (e.g., replacing named entities (Biten et al., 2019  ###reference_b10###), tailoring alt text to Twitter post text (Srivatsan et al., 2023  ###reference_b59###)).\nThese prior approaches improve the description accuracy and specificity (e.g., by replacing “woman” with “Mira”), but all prior approaches were created for an earlier class of vision-to-language models and thus were limited to simple context input (e.g., a short post text, a sentiment) and generated short descriptions.\nPrior work has not yet explored using rich webpage context to inform image descriptions or explored the impact of adding context for long descriptions provided.\nSuch prior work has also not yet collected feedback from BLV audience members on automatically generated context-informed descriptions.\nMotivated by a rich history of accessibility research (Stangl et al., 2020  ###reference_b60###, 2021  ###reference_b61###; Kreiss et al., 2022  ###reference_b39###) and guidance (Center, 2016  ###reference_b12###; WebAIM, 2021  ###reference_b65###; W3C, 2024  ###reference_b64###) on the importance of context in descriptions, we build on such knowledge to explore how to automatically tailor image descriptions to their webpage context.\nIn this work, we present a system to automatically provide on-demand context-aware image descriptions for BLV users browsing the web.\nWe prototype our system as a Chrome Extension that describes images on-demand as the user browses the web.\nIn particular, when a user selects an image to describe, the extension sends an image with the webpage to our pipeline.\nOur pipeline first extracts relevant webpage context, including the webpage text, title, and URL, along with the image and its alt text. Our pipeline scores all webpage text according to its relevance to the image (e.g., based on position and content similarity), then provides visually relevant details from the extracted context to GPT-V to produce a context-aware image description.\nThe user receives context-aware short and long descriptions in our Google Chrome Extension such that they can flexibly access additional detail.\nWe evaluated our system accuracy with a pipeline evaluation to assess risks of hallucinations and subjectivity for context-aware descriptions and conducted a user study with 12 BLV participants who frequently used AI description tools comparing context-aware and context-free descriptions.\nAll participants wanted to use our system in the future and reported enthusiasm for context-aware descriptions. Participants rated context-aware descriptions significantly higher than context-free descriptions across all metrics we measured (quality, imaginability, relevance, and plausibility).\nParticipants reported the context-aware descriptions to be focused on more relevant details than context-free descriptions (especially for online shopping images) and appreciated the inclusion of concrete terminology from the surrounding text (especially for news images).\nParticipants highlighted that the system provided relevant visual details tailored to the webpage audience and thus would be useful in areas of expertise (e.g., car details on a car blog).\nWhile prior work established a need for context-aware descriptions (Stangl et al., 2020  ###reference_b60###, 2021  ###reference_b61###; Kreiss et al., 2022  ###reference_b39###), participants in our study also highlighted risks of new potential automated descriptions (e.g., specific details may produce unwarranted trust, privacy concerns).\nIn summary, we contribute:\nAn approach for automatically generating rich context-aware image descriptions meeting an existing demand.\nA technical evaluation assessing the risks of context-aware descriptions.\nA user study with 12 BLV participants comparing context-aware to context-free image descriptions."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Related Work",
+            "text": "As we aim to create context-informed image descriptions for images encountered on the web, our work relates to prior work in describing images on the web and considering context in image descriptions."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Describing Images on the Web",
+            "text": "Images are a primary medium for online communication across social media, blogs, tutorials, and more.\nBLV web users often access such images by reading text descriptions of the image content with screen readers or Braille displays. The Web Content Accessibility Guidelines (WCAG) thus request that creators “provide text alternatives for any non-text content” (Consortium, 2018  ###reference_b16###) — and text descriptions have been the standard since 1995 (Berners-Lee and Connolly, 1995  ###reference_b7###). Still, creators and platforms often fail to provide image descriptions such that most images online lack high-quality alternative text (Gleason et al., 2019a  ###reference_b27###, b  ###reference_b29###, c  ###reference_b30###; Morris et al., 2016  ###reference_b52###; Loiacono et al., 2009  ###reference_b46###; Goodwin et al., 2011  ###reference_b33###).\nTo make images accessible, prior research proposed human-powered (Bigham et al., 2006  ###reference_b9###; Gleason et al., 2020b  ###reference_b31###; Morash et al., 2015  ###reference_b50###; Von Ahn et al., 2006  ###reference_b63###; Bigham et al., 2010  ###reference_b8###; Salisbury et al., 2017  ###reference_b56###), automated (Bigham et al., 2006  ###reference_b9###; Gleason et al., 2020b  ###reference_b31###; Wu et al., 2017  ###reference_b66###; bem, [n. d.]  ###reference_b2###; goo, [n. d.]  ###reference_b3###; Guinness et al., 2018  ###reference_b35###; Huh et al., 2022  ###reference_b37###), and hybrid approaches (Bigham et al., 2006  ###reference_b9###; Gleason et al., 2020b  ###reference_b31###; Mack et al., 2021  ###reference_b47###; Singh et al., 2024  ###reference_b58###) to craft descriptions for images.\nExisting approaches for automated and hybrid authored descriptions recognize the potential for inaccuracies of automated methods and mitigate this risk with human authoring.\nFor example, WebInSight (Bigham et al., 2006  ###reference_b9###) and TwitterA11y (Gleason et al., 2020b  ###reference_b31###) generated descriptions but fell back to human-produced captions when automation failed, while Mack et al. (Mack et al., 2021  ###reference_b47###) and Singh et al. (Singh et al., 2024  ###reference_b58###) explored human-AI co-created alt text.\nThe recent progress of vision-to-language models has sparked a new era of image accessibility tools that can produce detailed and high-quality descriptions on-demand. BLV users can use tools like OpenAI’s GPT-V (gpt, [n. d.]  ###reference_b5###) and Google’s Gemini (gem, [n. d.]  ###reference_b4###) directly to upload images and receive descriptions, or use screen reader plugins (e.g., an NVDA plugin (Clause, 2024  ###reference_b14###)) to get in-place descriptions while browsing the web.\nWhile such tools now produce more accurate and detailed descriptions, they lack the context afforded to human image description authors (e.g., where and why the image appears in a website), and thus miss the opportunity to deliver context-relevant details. We explore how to integrate context into such descriptions.\nAs image descriptions are static, prior research has also explored alternative formats to enable gaining more information on demand by accessing a location in the image (Morris et al., 2018  ###reference_b51###; Lee et al., 2022  ###reference_b41###; Nair et al., 2023  ###reference_b53###), gaining information through progressive detail or information type (Huh et al., 2023  ###reference_b38###; Morris et al., 2018  ###reference_b51###), selecting a description modality (Gleason et al., 2020a  ###reference_b28###; Morris et al., 2018  ###reference_b51###), or by asking questions about the image (Stangl et al., 2018  ###reference_b62###; bem, [n. d.]  ###reference_b2###; Morris et al., 2018  ###reference_b51###). These interactive techniques let BLV audiences get information on demand but require extra effort to access additional information. We investigate how context can improve the information that BLV audiences initially receive."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. Why Context Matters for Descriptions",
+            "text": "An image description should share what the BLV reader needs to know to understand the page content.\nAccessibility guidelines offer high-level guidance on how to write high-quality image descriptions (for the Blind, 2023  ###reference_b23###, 2024b  ###reference_b24###; WebAIM, 2021  ###reference_b65###; for the Blind, 2024a  ###reference_b22###; Lewis, 2023b  ###reference_b43###, a  ###reference_b42###; W3C, 2024  ###reference_b64###; Center, 2016  ###reference_b12###) by encouraging writers to be succinct (Center, 2016  ###reference_b12###; W3C, 2024  ###reference_b64###; WebAIM, 2021  ###reference_b65###) and to consider the context of the image (Center, 2016  ###reference_b12###; W3C, 2024  ###reference_b64###; WebAIM, 2021  ###reference_b65###) as the optimal content, tone, and terminology for an image description depend on the use of the image. For example, a photo of a woman crossing a street may be described as “Mari smiles while crossing a crosswalk in New York.” on Mari’s social media, or “A woman wears a short-sleeve chiffon knee-length sundress with a pastel pink and blue floral pattern.” on a dress shopping website.\nAs image description requirements vary based on context, prior research and guidelines explored information wants across different types of image contexts (e.g., for social media posts (Bennett et al., 2018  ###reference_b6###; Stangl et al., 2020  ###reference_b60###), memes (Gleason et al., 2019b  ###reference_b29###), red carpet looks (Lewis, 2023b  ###reference_b43###), journalism (Stangl et al., 2020  ###reference_b60###; Lewis, 2023a  ###reference_b42###), and generating images (Huh et al., 2023  ###reference_b38###)).\nPrior studies specifically considered the role of context in BLV audience members information wants (Stangl et al., 2020  ###reference_b60###, 2021  ###reference_b61###) and preferences (Kreiss et al., 2022  ###reference_b39###) for image descriptions. Stangl et al. identified that information wants change for images encountered across different sources (e.g., wanted appearance details for dating profile images) (Stangl et al., 2020  ###reference_b60###), and even for the same image encountered in different contexts (e.g., wanted attributes of a bazaar for news but details of shirts in the bazaar for e-commerce) (Stangl et al., 2021  ###reference_b61###).\nKreiss et al. further found that BLV audience members consider context relevance in their image description quality ratings (Kreiss et al., 2022  ###reference_b39###).\nThese studies confirmed that image context is crucial to determine what information to include in image descriptions, but vision-to-language model tools do not yet consider the context of the image when providing image descriptions.\nOur work seeks to explore the potential of context-aware image descriptions by contributing a technical approach for creating them and conducting interviews with blind and low-vision users who compare automatically generated context-aware descriptions to context-free descriptions."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "2.3. Augmenting Descriptions with Context",
+            "text": "Prior work also considered adding external text context beyond the image to inform the linguistic style (Shuster et al., 2019  ###reference_b57###; Gan et al., 2017  ###reference_b25###; Mathews et al., 2016  ###reference_b49###; Chunseong Park et al., 2017  ###reference_b13###) and content (Everingham et al., 2006  ###reference_b20###; Biten et al., 2019  ###reference_b10###; Srivatsan et al., 2023  ###reference_b59###) of automated descriptions.\nFor example, to guide linguistic style, Computer Vision researchers have explored providing captions based on positive or negative sentiment (Mathews et al., 2016  ###reference_b49###), personality type (Shuster et al., 2019  ###reference_b57###), style (Gan et al., 2017  ###reference_b25###) (e.g., humorous, romantic), and personal history (Chunseong Park et al., 2017  ###reference_b13###).\nPrior work has also investigated informing the content of descriptions by gaining information from the surrounding context (Everingham et al., 2006  ###reference_b20###; Biten et al., 2019  ###reference_b10###; Srivatsan et al., 2023  ###reference_b59###).\nEveringham et al. identified visual characters in movie frames based on movie scripts (Everingham et al., 2006  ###reference_b20###) and Biten et al. used named entities from news articles to identify out-of-vocabulary entities for news image captions (Biten et al., 2019  ###reference_b10###) (e.g., replace “woman” with “Mira”, or “farm” with “Cherryville Lane”), but such work were not aimed at accessibility and thus did not motivate or evaluate how context-rich descriptions may impact blind users. Further, such work investigates changing the named entities in the description rather than the description focus itself.\nOur work is most related to Srivatsan et al.’s work that creates alternative text for Twitter images considering the associated Tweet text (Srivatsan et al., 2023  ###reference_b59###). While such prior work supports images with short plain text context (e.g., 240 character Tweet text (Srivatsan et al., 2023  ###reference_b59###), sentiment labels (Mathews et al., 2016  ###reference_b49###)), we support web images with long complex context (the entire webpage). Thus, we explore how to prioritize relevant context details, ignore irrelevant context details, and consider a variety of types of context (e.g., alt text, webpage title, surrounding text) when crafting descriptions.\nAll prior work also used earlier vision to language models that produced short single sentence descriptions (e.g., BLIP-2 (Li et al., 2023  ###reference_b44###)), such that our work is the first to investigate rich adaption of multi-sentence descriptions to context (e.g., adding rich details, introducing and defining terminology). We also uniquely seek feedback from BLV audience members who are frequent users of AI description tools to learn about the trade-offs of automatic context-tailored descriptions."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Designing Context-Aware Image Descriptions",
+            "text": "To design a system to provide context-informed image descriptions for images encountered on webpages, we first examined what type of context appeared around images on webpages to determine what type of context a system may consider and then we reviewed image description guidelines and prior literature to inform our technical pipeline.\nWe synthesize these activities as system design goals.\n###figure_1### Four frames containing image contexts (screenshot of webpage and alt text of image in view) across news, travel, social media, and shopping categories from left to right. For the news article in the leftmost frame with an image of a car submerged in a pool, the alt text is missing. The frame to its right is a travel blog containing an image with pink cherry trees on either side of a road with alt text “A close-up of a pink cherry tree” written below the frame. The next frame is a screenshot of a post on X platform. It is an image of Stephen Curry in a gray suit. It contains the alt text “Image” below the frame. The last and rightmost frame is a screen grab of an e-commerce website selling sofas. It has the alt text “Beige Brown Italian Leather Sofa Set 3 Pcs Contemporary ESF 405” below the frame."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. How Webpage Context Informs Descriptions",
+            "text": "Prior work identified that the context of the image at a high level (e.g., source, purpose) might inform image descriptions (Stangl et al., 2020  ###reference_b60###, 2021  ###reference_b61###; Kreiss et al., 2022  ###reference_b39###) and that for social media posts, the post text can inform image captions (Gan et al., 2017  ###reference_b25###; Srivatsan et al., 2023  ###reference_b59###). However, the context on the web is complex (Figure 2  ###reference_###), and users may not want to manually enter information goals for each image.\nAs high-level guidelines suggest that context is important for deciding what to describe (Center, 2016  ###reference_b12###; WebAIM, 2021  ###reference_b65###; W3C, 2024  ###reference_b64###), we aim to surface how low-level interpretations of context may impact image descriptions required for adding context to descriptions to inform system design.\nTo broadly understand what type of context on the web we may extract to inform context-aware image descriptions, we examined webpages across a variety of contexts (examples in Figure 2  ###reference_###). We noted types of webpage context and potential impacts on descriptions (Table 1  ###reference_###).\nWebpage context can guide description focus as the focus of the description depends on the purpose the image serves on the webpage (Kreiss et al., 2022  ###reference_b39###). For example, in the shopping example, the webpage title and adjacent text suggest the focus of the page is the 3 piece furniture set, and thus the furniture should be described in detail instead of the windows (Figure 2, Shopping).\nWebpage context may also guide description tone and terminology as the tone and terms in the image description should be appropriate for the audience viewing the description (Center, 2016  ###reference_b12###), the surrounding website text provides tone and terminology that may be used in the image description. For example, identifying Stephen Curry in the image may be useful for social media followers of Stephen Curry (Figure 2, Social Media).\nTerms in the article may help resolve potentially ambiguous elements in the image to improve description accuracy. For example, if the image displays a partially submerged vehicle the caption may help clarify that the vehicle is a Ford Explorer rather than a Honda CRV (Figure 2  ###reference_###, News). Finally, the image on the page alone and relative to other media and content may guide level of detail and presence of the description. For example, the purpose of a main image on an e-commerce page may be informative (Consortium, 2018  ###reference_b16###) and thus should receive detailed descriptions while small thumbnail images may be primarily for navigation and thus do not receive a detailed description (Consortium, 2018  ###reference_b16###) (e.g., Figure 2, Shopping). Purely decorative images based on the surrounding context may also not receive a description (Consortium, 2018  ###reference_b16###)."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. Design Goals of Context-Aware Descriptions",
+            "text": "In crafting descriptions for BLV audience members we aimed to add context to descriptions while preserving existing image description guidelines. Based on prior literature and guidelines, we surface 5 key design goals:\nD1. Descriptions should be objective (Center, 2016  ###reference_b12###).\nD2. Descriptions should be as concise as possible (W3C, 2024  ###reference_b64###; Center, 2016  ###reference_b12###).\nD3. Prioritize information in descriptions to fit the context (e.g., main topic, purpose) (W3C, 2024  ###reference_b64###; Stangl et al., 2021  ###reference_b61###).\nD4. Language in descriptions should fit the context (e.g., names, places, objects) (W3C, 2024  ###reference_b64###; Center, 2016  ###reference_b12###).\nD5. The level of description provided should be informed by the context (e.g., decorative, informative) (Consortium, 2018  ###reference_b16###).\nIn our system, we address D1-D4 but leave D5 as an interesting avenue for future work. We select D1-D4 as we intend to provide descriptions on-demand rather than for all images to save API costs. As users query for descriptions, we will assume that they would like enough detail to understand what is in the image. When context-aware descriptions become platform-supported, we may extend this work to D5 to run our pipeline on less important decorative images. For D1, we aim to provide objectivity and reduce hallucinations in our technical pipeline (e.g., by focusing descriptions on details with visual evidence). For D2, we aim to provide concise descriptions that are succinct rather than unnecessarily wordy (e.g., repetitive or redundant). We provide concise descriptions at two levels of detail (short and long) to reflect that users have different preferences for description lengths (MacLeod et al., 2017  ###reference_b48###).\nFor D3 and D4, we prioritize discussing visual details that are important to the context using language appropriate for the target audience."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Prototype System",
+            "text": "###figure_2### The figure shows a diagram of system pipeline. From left to right, the diagram shows 6 groupings or columns, all connected by arrows pointing to the right. The first group includes Selected Image and Webpage. From Selected Image, there are two arrows pointing right to Alt and Image which are in the second group. From Webpage, there are three arrows pointing right to Title, URL, and Text (also in the second group). In the third column, there is an arrow pointing from URL to Purpose, and from Text there is an arrow pointing to the right to “Text to Image Distance (pixels), Text to Image Location (L, R, T,B), and Text to Image Similarity (CLIPScore). The Image also points to the right to Long Context-free Image Description and Initial Context-aware Image Description in the fourth group. Image, Alt, Title and Initial Context-aware Image Description all point to the right to Visually Concrete Text in the fifth column. The Long Context-free description points to the right to Short Context-free Image Description. The Visually Concrete Text and The Image point to the right to Long Context-Aware Image Description in the right in the sixth group. The Long Context-Aware Image Description points downwards to the Short Context-Aware Image Description.\nTo gain feedback from blind and low vision users on automated context-aware descriptions, we built a prototype system to address guidelines D1-D4. Our prototype provides both context-free (existing) and context-informed (new) image descriptions at multiple levels of detail (Figure LABEL:fig:system-diagram). To provide users access to descriptions, we created a Google Chrome Extension111https://github.com/UT-CS-HCI/context-aware-image-descriptions\nthat enables users to select an image as they browse the web to get context-aware descriptions for that image (Figure 4  ###reference_###).\n###figure_3### An image of our chrome extension window on the left and the original webpage window with image on right. The extension window shows the user-selected image with short and long context-aware descriptions followed by short and long context-free descriptions. Users can optionally view the longer descriptions by clicking on the button below the shorter descriptions. The image selected is of Obama and his family."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Image Description Interface",
+            "text": "We created a Chrome Extension that users can install and activate for a webpage by clicking a button.\nOur system opens a new extension window to provide descriptions.\nWhile prior systems replaced alternative text directly in-place rather than in a separate window (Bigham et al., 2006  ###reference_b9###; Gleason et al., 2020b  ###reference_b31###), our system preserves existing alternative text (Figure 2  ###reference_###) and enables flexible access to context-aware descriptions.\nUsers can click an image to receive descriptions for that image in the extension window (Figure 4  ###reference_###). The extension window provides both short and long context-aware and context-free descriptions to mimic existing “alt text” and image descriptions (or “long desc”) respectively. We provide the short description for both context-aware and context-free descriptions first, and users can optionally expand the longer descriptions on-demand.\nWe include both context-aware and context-free descriptions to enable users to potentially recognize errors through transparency (Huh et al., 2023  ###reference_b38###)."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Image Description Pipeline",
+            "text": "When a user clicks an image, our system initiates a pipeline to provide context-aware descriptions (Figure LABEL:fig:system-diagram). In particular, we extract relevant context from the webpage HTML including the webpage title, webpage URL, webpage text, and the alt text of the selected image. We then process this extracted context to distill information most likely related to the image and then we compose the final context-aware descriptions (short and long)."
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1. Extracting Webpage Context",
+            "text": "As text on the webpage serves as the surrounding context for the image, we extract potentially relevant text from the webpage using the webpage’s HTML.\nWe extract the webpage title by using the title tag in the page as the title appears as the browser tab title and often communicates the key purpose of the webpage. We also extract the URL of the page and the webpage text. To extract the webpage text, we select all text elements with HTML tags typically used for text (<a>, <p>, <span>, and <h1> through <h6>).\nWe also extract the existing image alt text for the clicked image (<alt> tag) as the alternative text occasionally contains a useful short description of key image content that context-aware descriptions can further expand upon."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2. Processing Webpage Context",
+            "text": "We initially attempted to add the raw HTML or extracted webpage context with the image directly to a vision language model (GPT-4V (gpt, [n. d.]  ###reference_b5###)) to craft a context-aware description. However, the model tended to repeat the webpage HTML or extracted text itself rather than describing the provided image. For example, GPT-4V summarized a news article rather than describing the provided image associated with the news article. Thus, to encourage the model to describe the image rather than the webpage context directly, we further processed the webpage context to surface potentially relevant details.\nFirst, we provided an image relevance score for each extracted text segment on the webpage that considers spatial and content relevance. Specifically, the image relevance score considers the relative position (proximity and layout) of each text segment to the image on the page and the content similarity between the image content and text segment content. We compute proximity by first computing the distance from the center of the image to the closest edge of the text segment. We then normalize the proximity to achieve a score between 0-1 by dividing the computed proximity by the maximum possible proximity, i.e. the distance between the image and furthest text segment. We compute the layout score by first providing a ‘top’, ‘bottom’, ‘left’, or ‘right’ property to describe the position of the closest edge of the text segment to the center of the image. We then assign a layout score of 0.8 for ‘top’ and ‘bottom’ or a layout score of 0.9 for ‘left’ and ‘right’.\nWe assign a higher score for left and right as the elements positioned as left and right positioning was less common overall (e.g., on e-commerce rather than blogs or news articles), but more likely to be used specifically for image details (e.g., e-commerce details to the left and right).\nThe specific scores were intentionally close together such that they would primarily be used for breaking ties in proximity.\nWe finally determined content similarity using the CLIP score (Hessel et al., 2021  ###reference_b36###) between the text segment and image. We truncate text segments to 77 tokens to input them into CLIP to match CLIP’s maximum input length. We immediately filter out all text elements with CLIP scores lower than 0.001 as such text segments are highly unlikely to be related to the image (e.g., often navigation bar links or advertisements) and use remaining text segments for the remainder of the pipeline.\nWe compute the final image relevance score for the text segment as . We determined the score weights empirically in early testing to acknowledge the relative importance of position and content factors.\nTo focus our descriptions on the website purpose, we also obtain a website purpose descriptor by extracting the URL of the webpage and prompting GPT-4 to “Identify\nthe domain of the web link, determine the category of the webpage in [ecommerce, news, educational…] and the purpose of the website in short.” (see A.1 for the full prompt222We include select prompt details throughout this section for clarity, and include the full prompts with further instructions, formatting details, and sample outputs in the appendix. We refer to the relevant appendix section A.1-B.3 to indicate prompt location for each part of the pipeline.).\nWe then provided the image and initial website purpose to GPT-4V to obtain an initial context-aware image description with the prompt: “Describe the visual details of the element(s) in focus in the image for blind and low vision users to reinforce the purpose of the webpage” (A.2). The initial context-aware description tailors the description of visual details from the image but lacks specific details from the surrounding webpage context, so we next extract relevant visually concrete text from the webpage."
+        },
+        {
+            "section_id": "4.2.3",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.3. Extracting Visually Concrete Text.",
+            "text": "To encourage our final description to attend to parts of the context that are relevant to the visual content in the image, we provide the initial context-aware image description, the alt text, the title, and the extracted context text with image relevance scores along with the image to GPT-4V to extract visually concrete text — i.e. words or phrases from the initial image description (A.3) and context text segments (A.4) that can be clearly seen in the image — and the elements in the image they are associated with.\nFor example, a visually concrete term in the context text may be “Rose Garden” and the associated visible element in the image may be “Flowers in the background”.\nTo remove redundant visual concepts extracted from different parts of the context, we merge together visually concrete text (A.5) for similar visual concepts and again filter out visually concrete text (A.6) not present in the image to avoid hallucinations with GPT-4V.\nWe replace all names in the visually concrete text with a placeholders (e.g., person A, person B) using GPT-4V (A.7)."
+        },
+        {
+            "section_id": "4.2.4",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.4. Generating Context-Aware and Context-Free Descriptions",
+            "text": "To generate context-aware descriptions we instruct GPT-4V to create a description based on the image and the visually concrete text we extracted (A.8). We include image relevance scores for the visually concrete text extracted from the website text to encourage the model to attend to website content that is more likely to be related to the image. We get a description back and replace all name placeholders with names using GPT-4V (A.9). As the model occasionally ignores the names, we also run this step 3 times then select a description by prompting GPT-4V to: “Choose the best description in [long context-aware descriptions] array\nbased on the highest number of visual details, named entities such as\nnames of people, location, objects, and objectivity”.\nThis process results in our final long context-aware image description and we also generate a description from the image alone to achieve a long context-free image description (B.1). For each description, we ask GPT-4V to make the descriptions more concise to obtain the short context-aware description (A.10) and short context-free description (B.3)."
+        },
+        {
+            "section_id": "4.2.5",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.5. Implementation",
+            "text": "Our Chrome Extension interface was implemented using JavaScript. For the backend, we used a Python Flask server with a real-time Firebase (Google, [n. d.]  ###reference_b34###) database to log context-aware and context-free descriptions for the user-selected images.\nTo save on inference costs, we cache descriptions. Specifically, we use a Firebase real-time database to log the image, website, and description details. If the user revisits an image on a webpage, we retrieve a cached description directly from the database and display it."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Pipeline Evaluation",
+            "text": "While we designed our pipeline to reflect our design guidelines, adding context to descriptions comes with the risk of adding hallucinations, subjective information, or irrelevant details into the descriptions.\nFor example, our approach may capture a subjective description of a “jaw-dropping house” or a false claim of a “basketball hoop” from a vacation rental listing then add these details to the description. Our approach may also pick up details that are not relevant (e.g., a lamp is listed in suggested purchases, and it begins to describe the lamp in a couch listing).\nThus, before we gathered user feedback, we first conducted a pipeline evaluation to assess the accuracy, objectivity, and relevance of our context-aware descriptions against several baseline descriptions.\nSpecifically, we evaluated short and long context-aware image descriptions from our pipeline and two baselines for accuracy, objectivity, relevance."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "5.1. Dataset & Models",
+            "text": "We selected a set of 24 images from the web. These images were selected from four categories of websites: e-commerce, news, social media, and blogs. We selected e-commerce, news, and social media from prior work (Stangl et al., 2020  ###reference_b60###) then selected blogs to generally cover other informational content (2 food, 2 travel, and 2 lifestyle). We selected 6 different websites from each of the four categories to represent a range of website structures, and selected one image from each website.\nThe webpages were on average  characters long () and had  words ( words).\nWe selected the websites and images such that the images had varying levels of alt text from no alt text to high-quality alt text.\nWe ran our system on each image to generate a context-free long and short description (i.e. GPT-4V with no context) and a context-aware long and short description (i.e. GPT-4V with our pipeline to extract context). We also created a context-HTML baseline that provided GPT-4V the full HTML of the page as context as HTML would contain relevant semantic context details (e.g., title, alt text, web text) (i.e. GPT-4V with HTML as context).\nAcross all methods, the long descriptions were around 2.5x the length of the short descriptions. Long descriptions were on average 172 words () for context-free, 136 words () for context-HTML, and 131 () for context-aware. Short descriptions were on average 56 words () for context-free, 49 words () for context-HTML, and 57 words () for context-aware.\nFor each of the 24 images we evaluated 6 descriptions for a total of 144 descriptions (708 sentences in total)."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "5.2. Analysis",
+            "text": "Two researchers, unaware of the description source, evaluated each sentence in across all descriptions for accuracy (accurate, inaccurate), and objectivity (objective, subjective).\nAccuracy refers to whether or not each sentence contained a hallucination (inaccurate) or not (accurate) to assess whether our context-aware descriptions added hallucinations from the context (e.g., the descriptions mention that a person is wearing a hat, but no hat is present in the image). We considered a statement to be accurate if it contained zero errors and inaccurate if it had at least one error. An error is any text without matching visual evidence (e.g., “4 shoes” for 3 shoes, “a hat” for no hat). This strict binary measure is a lower bound on accuracy.\nObjectivity assesses whether image descriptions contain subjective details without evidence in the picture (e.g., “the cups are tastefully arranged on the table” vs. “the cups are on the table”) as image description guidelines suggest to be objective (WebAIM, 2021  ###reference_b65###) to recognize if context-aware descriptions added subjective details.\nRelevance refers to the relevance of the sentence to the image given the context. For example, the color of a floorlamp in the background may be typically irrelevant on a dress shoppping website. While sighted people often provide image descriptions, BLV and sighted raters may disagree on relevance based on their lived experience, so we also assess relevance in a user evaluation with BLV participants.\nTwo researchers created the codebook by iteratively reviewing the data and refining codebook definitions. The researchers then both coded descriptions for a randomly sampled subset of the images (3 images with 99 total sentences, ¿10% of the data)\nand achieved a moderate to substantial agreement across all codes (Cohen’s ). Then the researchers split the remaining descriptions to code independently. For the full codebook, see Supplementary Materials.\nFinally, we ran a named entity detector (Explosion, [n. d.]  ###reference_b21###) across all descriptions to assess how often named entities (i.e. objects, people, locations, organizations that can be denoted with a proper name) were included in the descriptions.\n###figure_4### A vertical bar graph showing the percentage of description sentences for long and short versions of context-free, context-HTML, and context-aware descriptions across 3 criteria: accuracy, objectivity, and relevance. The y-axis is the percentage of description sentences. The x-axis is the accuracy, objectivity, and relevance criteria. Each criteria is evaluated for all sixes versions: long context-free, long context-HTML, long context-aware, short context-HTML, and short context-aware. The error bars are 95% confidence intervals. The percentage of context-aware description sentences are higher for both long and short versions compared to the long and short versions of context-free context-HTML descriptions respectively for all 3 criteria."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "5.3. Results",
+            "text": "Context-aware descriptions had a similar percentage of accurate, objective, and relevant sentences compared to the baseline context-free and context-HTML descriptions (Figure 5  ###reference_###). Thus, adding context did not increase hallucinations, subjective statements, or irrelevant details. We also performed an error analysis of errors across all models to assess in what scenarios hallucinations occur.\nAcross all models, we saw several types of errors: plausible but not present visual objects (e.g., stating there is a factory near a parking lot of new cars, stating there is a small dog in a garden scene), plausible but inaccurate visual adjectives (e.g. identifying a shiny pleated dress as striped due to lighting, describing a dark door as an open door), incorrect counts (e.g., a cabinet features 3 doors when it actually features 4 doors), and incorrect positioning (e.g., incorrectly stating a person is walking behind another person, stating the water level has reached a window when it is below the window). We specifically reviewed all named people extracted from the context with our context-aware descriptions to see if the entities had been misapplied by our name replacement step, but we did not find any errors in named entities.\nWe further reviewed sentences that lacked visual evidence in the image (subjective sentences). Often the model provided statements without grounding in the image for both context-aware and context-free descriptions. Common types of ungrounded statements included: adding subjective adjectives (e.g., calling a blue and red pattern “harmonious”), providing subjective interpretation of the image as a whole (e.g., “the overall impression is one of opulence and cultural heritige”), providing a guess about the image setting based on the colors (e.g., “the golden hue suggests this image may have been taken during golden hour”) and adding explanations of image content not grounded in the image (e.g., “typical of Indian bridal wear”). For context-aware images, we observed fewer subjective statements overall (our pipeline features multiple steps to assess visual grounding), but sometimes the subjective statement was uniquely derived from the context.\nFor example, in an image of Billie Eilish on her Twitter with a post about her recent brand transformation and rise as a global phenomenon, the context-aware description includes the statement “The golden gleam of the awards […] symbolizes both a brand transformation and her rise as a global phenomenon.” whereas the context-free description features less specific interpretation “holding multiple gold gramophone trophies […] conveying a sense of accomplishment and pride in their music industry achievements”.\n###figure_5### A vertical bar graph showing the ratio of named entities to words for long and short versions of context-free, context-HTML, and context-aware descriptions across e-commerce, news, blogs, and social media categories. The y-axis is the percentage of description sentences. The x-axis is the categories e-commerce, news, blogs, social media and aggregate. Each criteria is evaluated for all sixes versions: long context-free, long context-HTML, long context-aware, short context-HTML, and short context-aware descriptions. The ratio of named entities to words are higher for both long and short versions of context-aware descriptions compared to the long and short versions of context-free and context-HTML descriptions for news, social media, and aggregate.\nOverall, our context-aware descriptions contain more named entities (e.g., proper nouns of people and places) than other methods (Figure 6  ###reference_###).\nOur approach excelled at including named entities for news and social media — categories where specific names are often important.\nOur model selectively excluded named entities for e-commerce where specific names of people or places are typically not relevant.\nThe blogs in our dataset consisted of educational content (2 food, 2 lifestyle, and 2 travel) such that named entities were important for some blogs (travel) but not others (food).\nShort descriptions obtained a higher number of named entities than long descriptions demonstrating the named entities were typically preserved during long to short description summarization for all description approaches."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "6. User Evaluation",
+            "text": "We then conducted a study with 12 blind and low vision AI description tool users to compare context-free to context-aware descriptions (on 6 images selected by us, and 2 images selected by participants) and provide open-ended feedback about benefits and risks of context-aware descriptions."
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "6.1. Method",
+            "text": "Our user evaluation invited BLV participants to directly compare context-free and context-aware descriptions for 6 pre-selected images and 2 participant-selected images then provided an opportunity for open-ended feedback about risks and benefits of context-aware descriptions in a semi-structured interview. The study was an hour long, conducted in a 1:1 session via Zoom, and approved by our institution’s IRB. We compensated participants with $25 USD for their participation.\n###figure_6### Image of vertical bar graph showing the BLV participants ratings for quality, imaginability, relevance, and plausibility for Task 1 of the User Study. The ratings are higher for context-aware descriptions compared to context-free image descriptions for all four criteria. Significance values for quality is p¡0.001, imaginability is p¡0.05, relevance is p¡0.001, and plausibility is p¡0.001."
+        },
+        {
+            "section_id": "6.1.1",
+            "parent_section_id": "6.1",
+            "section_name": "6.1.1. Participants",
+            "text": "We recruited 12 BLV participants who use screen readers to access information on the web and have experience using AI tools to describe images (Table 2  ###reference_###). We recruited participants using mailing lists. Participants used a variety of screen readers (NVDA, Talkback, Jaws, VoiceOver) and AI tools (e.g., Google Chrome Descriptions, Seeing AI, Be My AI, Picture Smart AI). Participants were totally blind (7 participants) or had some light perception (5 participants)."
+        },
+        {
+            "section_id": "6.1.2",
+            "parent_section_id": "6.1",
+            "section_name": "6.1.2. Materials.",
+            "text": "We selected 6 pre-selected website and image pairs for the study from our dataset collected in the pipeline evaluation to capture a variety of description types. We selected 3 images that contained people and 3 images that did not contain people across a range of categories (two images from both news and e-commerce and one image from blog and social media categories). For the 2 participant-selected images we invited participants to select their own image off a website of their choice. Participants chose images from blogs (tech, automobile, personal), news, educational articles, and more. For the 6 pre-selected images we used the descriptions obtained in the pipeline evaluation to keep the descriptions consistent across participants. For the participant-selected images, we installed our Google Chrome Extension on our computer to generate the image descriptions. See Appendix B for the full list of images and short descriptions for Task 1."
+        },
+        {
+            "section_id": "6.1.3",
+            "parent_section_id": "6.1",
+            "section_name": "6.1.3. Procedure",
+            "text": "We first asked participants a series of demographic and background questions about their strategies and challenges with understanding image content while browsing the web. Participants then completed two tasks: a controlled pre-selected image task, and a open-ended participant-selected image task.\nTask 1. In the first task, participants rated, selected, and provided open ended feedback on context-aware and context-free descriptions for 6 pre-selected images. For each image, we first invited the participant to browse the corresponding website and image for 2 minutes to understand the image context including the image alt text if present. Then, we provided one short description (either context-free or context-aware) with an option for users to extend the description to gain the long version of the description. We asked for participants to rate on a 5-point scale (from 1-low to 5-high) the quality, imaginability, relevance and plausibility of the description (evaluation measures selected from prior work (Kreiss et al., 2022  ###reference_b39###; Stangl et al., 2021  ###reference_b61###)). We selected definitions of quality, imaginability, and relevance from prior work (Kreiss et al., 2023  ###reference_b40###) (see Appendix E for metric questions).\nWe used plausibility (Gardner et al., 2020  ###reference_b26###) to assess the likelihood that a participant thinks a statement is true (similar to trust (MacLeod et al., 2017  ###reference_b48###) and we use the terms interchangeably). We then provided the participant with the other description for the image (either context-aware or context-free) and repeated the rating questions.\nWe randomized the sequence of images. We randomized and counterbalanced the order of context-aware and context-free descriptions for each participant and across participants for each image to mitigate ordering effects. We did not provide information about what type of description the participant was viewing during this stage to mitigate bias.\nAfter participants provided per-description ratings we asked participants to select what description they preferred (the first or second one they saw for the image) then provide open-ended feedback.\nTask 2. In the second task, we mimicked real life use of the extension by inviting participants to provide an image from each of two websites of their choice. We provided participants context-aware and context-free descriptions for each image. We randomized the order to mitigate ordering effects. The descriptions were labelled (context-aware or context-free) to mimic real extension use.\nFor each image, we initially provided users both context-aware and context-free short descriptions that they could optionally extend to see the longer version. We then asked participants to express preference between the two descriptions on a 5 point Likert Scale (from 1 - Strongly Prefer Context-Free to 5 - Strongly Prefer Context-Aware) then provide open-ended feedback about their preference.\nSemi-Structured Interview. We concluded a semi-structured interview asking participants about their perspectives on the benefits and drawbacks of context-aware descriptions and about potential future use of context-aware descriptions.\nSee supplementary material for the full list of questions."
+        },
+        {
+            "section_id": "6.1.4",
+            "parent_section_id": "6.1",
+            "section_name": "6.1.4. Analysis.",
+            "text": "We recorded and transcribed the interviews. To examine participants’ feedback on the context-aware image descriptions, one researcher read interview transcripts to derive themes through affinity mapping.\n###figure_7### The graph is a vertical bar that shows the number of participants that preferred the context-free vs. context-aware image description for the 6 pre-selected images in task 1. On the X axis is 1 to 6 images, and Y axis is the number of participants preferred. 8, 10, 10, 11, 10, and 6 of 12 participants preferred context-aware descriptions for images 1 to 6 respectively."
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "6.2. Results",
+            "text": "Overall, all participants reported they would want to use the Chrome Extension in the future to get context-aware descriptions about images on the web.\nParticipants preferred context-aware descriptions to context-free descriptions 76% of the time in the first task (Figure 7  ###reference_###) and 67% of the time in the second task (Figure 9  ###reference_###). Participants in the first task also rated context-aware descriptions significantly higher than context-free descriptions (GPT-4V) across all metrics (quality, imaginability, relevance, and plausibility) (Figure 7  ###reference_###)."
+        },
+        {
+            "section_id": "6.2.1",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.1. Using Context Specific Terms for Visual Concepts",
+            "text": "All 12 participants stated that they found context-specific terms in context-aware descriptions to be useful for understanding the image. Participants frequently cited the context-specific terms in explaining why they chose a context-aware description over a context-free description (Figure 8  ###reference_### and 9  ###reference_###).\nWhile participant’s existing visual description tools and context-free descriptions lacked context-specific terms, the context-aware descriptions often provided contextual details (e.g., “Himalayas” instead of “Mountain Range” in Image 6).\nParticipants also highlighted that while their existing tools often left out names of people (e.g., GPT-4V provides “I’m sorry, but I can’t identify…the people in the image.” for images of people) our context-aware descriptions included the names of people (e.g., “Billie Eilish” instead of “a woman” in Image 1).\nP9 explained how context-aware descriptions improved imaginability: “I was immersed because its giving me the names, my brain took a second parsing when it said ‘a man’, ‘woman’ in the other description, but [the context-aware descriptions] gives me names and I could easily relate. It tells me about the White house, more specifics and details”.\nP8 noted that the context-specific terms were particularly helpful when browsing an image he selected in the second task from his area of expertise: “I work for automotive industries, its got the key details very accurately, second one [context-aware description] is way way better.” (Figure 10  ###reference_###).\nWhile context-specific terms were beneficial when participants were familiar with the terms, participants noted difficulty interpreting terms they were not familiar with. P4 and P7 both mentioned that they did not know what “Grammy” trophies looked like so they noted they would prefer a combination of the context-aware description “multiple golden Grammy trophies against a backdrop of blurred Grammy trophies” with the context-free description “multiple gold gramophone trophies”. The long context-aware description included a similar explanation “multiple golden Grammy trophies, which are shaped like gramophones” and future work may also explore enabling participants to define a term on demand (Morris et al., 2018  ###reference_b51###).\nAs we pre-selected 6 images in the first task, participants occasionally fell outside of the target audience of the page, such that the prevalence of context-specific terms could impede understanding. For example, P2 highlighted for a dress description that they appreciated that the context-aware description highlighted all the features of the dress (e.g., thin straps, hem) so that they could get a mental image, but these descriptions did not work well for P9 who mentioned: “I personally don’t know what these mean, but I’m sure someone who shopped for dresses would like this description better.”\n###figure_8### The image shows a horizontal stacked bar chart of description preferences for participant-selected images in Task 2 of the user study with strongly prefer context-free, prefer context-free, neutral, prefer context-aware, strongly prefer context-aware labels. Of the 24 images that were selected by the participants, context-free descriptions were strongly preferred and preferred for 1 and 4 images respectively, both context-free image description and context-aware image descriptions were equally preferred for 3 images, context-aware image descriptions were preferred and strongly preferred for 7 and 9 images respectively.\n###figure_9### The image is from top to bottom. On the top-left side there is an image of two red cars on a tar road. To its right is the context-free description of the image that reads “The image shows modern sporty cars - a red Mercedes-Benz and a bright …on an asphalt road..The BMW is slightly ahead, hinting at a competition..”. To the bottom-left, is an image of the webpage where the image appears. The context-aware description of the image is present to the right of the image of the website and reads, “Two red German sports sedans, a Mercedes-AMG C43 … Mercedes displays its emblematic grille and dynamic headlights … and Maharashtra license plates…”."
+        },
+        {
+            "section_id": "6.2.2",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.2. Including Relevant vs. Irrelevant Details",
+            "text": "Participants rated context-aware descriptions as more relevant to the source than context-free descriptions (Table 3  ###reference_###).\nAll participants highlighted that the context-aware descriptions were particularly strong at highlighting relevant details in the e-commerce images (Image 3 and Image 5).\nFor example, in sofa listing (Image 5), P2 mentioned that while the context-free description explained the room, the context-aware description “focused on the sofa, that was what the image was about, I don’t care bout the light coming in, table, or the rug! It went into details about the sofa, the wood color, back being tufted.” While 10 of 12 participants preferred the context-aware description for the sofa due to the concentration on relevant details (ignoring irrelevant details), the remaining two participants appreciated that the context-free descriptions provided more information about the relevant context as it could also inform their buying decision, as P11 described: “it gave me some detail about the product but it gave more about context, sofa was able to accept the table, how tall it was and how it could match against other pieces of furniture”.\nBeyond e-commerce, participants appreciated the focus on relevant over irrelevant details for topic-focused articles. For example, for an image on a food blog that P7 selected in the second task, the participant appreciated the focus on the food rather than the background: “It’s much more descriptive, it describes the food first, which is ideal on the food blog, its accompaniments, and then the setting. Food is the main focus. It is also easy to imagine this way, seems more organized.”\nEven when the context-aware and context-free descriptions included a similar distribution in the topics they described, the context-aware description often provided more specific details such that participants perceived the context-aware description as more relevant. For example, P10 selected a painting for a description and preferred the context-aware description as it provided a higher quanitity of relevant details (e.g., the context-aware description mentioned “Wrinkles mark his forehead” whereas the context-free description left this out, and highlighted a “warm and indistinct” background rather than just “warm”) and included the subject’s name (e.g., “an oil painting of Rabindranath Tagore”)."
+        },
+        {
+            "section_id": "6.2.3",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.3. Subjective vs. Objective Details",
+            "text": "Participants appreciated the level of objectivity in the details in the context-aware descriptions. Such objective details let participants form a mental image, as P9 reported: “It leaves no room for confusion, it tells me everything.” (P9). However, users preferred context-free descriptions when context-aware descriptions omitted useful subjective details present in the context-free descriptions. For instance, for a news article on Prince Harry’s “protective” gesture towards Meghan Markle (Task 1, Image 2), P3 and P4 expressed that they were able to imagine the image better with the context-free description because it provided hints about their relationship “a man and a woman walk side by side, both with serious expressions”.\nThe context-aware description stated their names but lacked subjective details about their relationship or interaction. The action in the image was ambiguous (e.g., walking or standing).\nP5 described that the context-aware description:\n“misses some of the details that they are walking side by side, which the [context-free] description tells us. So, both of them are okay. But if both of them were combined, then they could make a comprehensive description.”."
+        },
+        {
+            "section_id": "6.2.4",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.4. Trust",
+            "text": "Participants found the context-aware descriptions to be more plausible compared to the context-free descriptions (Table 3  ###reference_###). Context-aware descriptions described the images with terms from the image’s context, which assured the participants that the descriptions are likely to be accurate. P7 said, “I trust it higher because some of the details it said on the webpage, it also said in the description.”. Using the same terms as the website also made them less verbose unlike context-free descriptions which do not account for context while describing an image. P7, P9, and P10 also reported that for e-commerce websites, their trust in context-free descriptions was lower because context-free descriptions provided high-level overview of the product with focus on the background or details of the model showing the product, rather than product details.\nIn contrast, one participant expressed that they find it hard to trust detailed product descriptions: “Love the outfit description! but the more details it gets into, the less trust I have, because I automatically think that it is hallucinating and that’s just my issues.” (P7). P7 still rated the description generated by our system higher than the context-free description.\nP5 also mentioned that the descriptions from both the context-free and context-aware models for products were surprisingly detailed and thus they would suspect potential hallucinations based on prior experience with AI models."
+        },
+        {
+            "section_id": "6.2.5",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.5. Future Use and Improvements",
+            "text": "All participants they wanted descriptions to consider context in the future.\nAll participants expressed their interest in using our extension in the future and stated that it would improve their general web browsing experience.\nSeven participants specifically expressed their interest in using context-aware descriptions for online shopping. Five participants reported that context-aware descriptions would be useful in seeing images of family and friends on social media to identify people, understand their expressions, and learn about their activities.\nParticipants noted a range of other specific uses such as news articles with people, news articles about events, and automobile blogs.\nP12 mentioned that beyond web browsing, “It is really hard to find images for presentations that fit the context, I would use this tool for that too”.\n4 participants wanted context-aware descriptions to also support chat, 4 participants mentioned that they wanted better support for text or graphical images (e.g., diagrams), and 2 participants mentioned that they wanted a central database to query for descriptions people already obtained (our extension supports caching, but this functionality could be extended). For text images and diagrams, our context-aware descriptions provided more details than context-free descriptions that only provided a high level overview. However, the details provided were not well-organized such that they were difficult to understand."
+        },
+        {
+            "section_id": "6.2.6",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.6. Current Practice & Comparison to Existing Approaches",
+            "text": "Participants reported that they came across images on social media, blogs, news, CAPTCHAs and used them for programming, shopping, and analytics. Participants estimated that the images they come across online have alt text 30% of the time on average (ranging from 5-40% of time), and only a maximum of 20% of those images had alt text that adequately described the image.\nWhile all participants frequently used AI tools for obtaining image descriptions, some participants mentioned that obtaining descriptions for online images was time-consuming with their current approach.\nCurrent applications required participants to download the images first they had to download the images first — a step that is tedious and occasionally impossible with a screen reader. Participants found automated descriptions helpful, but for complex images participants reported that current AI generated descriptions contained hallucinations and often required the assistance of sighted people to verify description accuracy and obtain minor details.\nWe asked participants how the descriptions across the study compared to their day to day descriptions and 8 participants reported the descriptions in the study were clearly better while P2, P3, P5 and P12 reported they were about the same overall, but that the context-aware descriptions were augmented with more useful details (e.g., names, places, object details). P2, P5, P8, P12 suggested that more descriptions were always better such that they wanted access to context-aware descriptions as a new technique."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "7. Discussion",
+            "text": "Our work contributed an approach for context-aware image descriptions on the web. Our work was motivated by an existing gap in tailoring image descriptions to their context as highlighted by the accessibility community and existing guidelines (Stangl et al., 2021  ###reference_b61###, 2020  ###reference_b60###; Center, 2016  ###reference_b12###; WebAIM, 2021  ###reference_b65###; W3C, 2024  ###reference_b64###).\nOur technical pipeline represents the result of an iterative process to achieve relevant and context-aware descriptions with respect to this goal, contributing the first system to provide context-aware descriptions with modern vision to language models.\nThe modern vision language models provide the capability for rich context input and multi sentence descriptions that can adapt to the webpage context in content and terminology use.\nOur technical evaluation demonstrates the technical feasibility of our approach for achieving context-aware descriptions. Our study demonstrates that BLV participants who already use AI image description tools are excited about the potential of integrating context into their image descriptions. Our study also reveals benefits (e.g., a focus on relevant details, use of context-specific terms) and potential risks (e.g., increase plausibility may increase trust) of automated context-aware descriptions.\nWe discuss several key trade-offs, limitations, and opportunities for future work."
+        },
+        {
+            "section_id": "7.1",
+            "parent_section_id": "7",
+            "section_name": "7.1. Context-Aware Descriptions for Expertise",
+            "text": "Current descriptions are one-size-fits-all by default, but description guidelines suggest tailoring not only content (Stangl et al., 2021  ###reference_b61###) but also tone and terminology to the audience to match their knowledge and interests (e.g., college vs. grade school science class) (Center, 2016  ###reference_b12###; WebAIM, 2021  ###reference_b65###; W3C, 2024  ###reference_b64###). As our context-aware descriptions incorporate details from the surrounding context to shape the description, the descriptions follow the tone and terminology of the article.\nWe originally intended to use the visual concepts from the context to improve specificity and accuracy (e.g., augment “mountain range” with “Himilayas”), similar to Biten et al. improving vocabulary in short image captions (Biten et al., 2019  ###reference_b10###).\nHowever, the impact of using terminology that matched the context for long descriptions meant that for general audience news articles the approach often made the image easier to imagine.\nFor websites with more specific audiences (e.g., a dress shopping store, a car blog) the descriptions became rich with context-specific terms such that the descriptions may be more enjoyable for experts to consume (e.g., the auto hobbyist reading an auto blog) and more challenging for novices to consume (e.g., a non-dress buyer reading about specific dress features). Over time, context-specific descriptions may have the potential to support furthering expertise in a domain of interest.\nCompared to our context-aware short descriptions that aim for conciseness, our context-aware long descriptions often included explanations of visual concepts. However, participants rarely accessed the long descriptions.\nTo support ease of access for new visual terminology, we will explore combining context-free with context-aware descriptions such that a user may click on a term in the context-aware description to gain a context-free description of how the visual concept appears in the image.\nWe will also take participant suggestions to integrate context-aware descriptions into chat such that participants can ask follow-up questions on demand.\nFuture work may also explore personalization to adapt the terminology use to prior description history or specific information goals of a browsing session (Stangl et al., 2021  ###reference_b61###)."
+        },
+        {
+            "section_id": "7.2",
+            "parent_section_id": "7",
+            "section_name": "7.2. Risks and Trade-Offs of Context-Awareness",
+            "text": "Our prototype provides an opportunity to examine potential drawbacks of using context-aware descriptions in practice."
+        },
+        {
+            "section_id": "7.2.1",
+            "parent_section_id": "7.2",
+            "section_name": "7.2.1. Trust and errors.",
+            "text": "All vision to language models have some hallucinations, and our technical evaluation uncovered fewer hallucinations and subjective statements in context-aware descriptions compared to context-free descriptions.\nParticipants also rated the context-aware descriptions as significantly more plausible than context-free descriptions.\nA potential risk is that even though context-aware descriptions generate fewer errors, the errors may be more believable when they may come from the webpage context, such that the errors produced by context-aware descriptions may be more risky.\nWe attempted to reduce context errors in the pipeline as much as possible by requesting that any extracted webpage context corresponded to image visual content. Thus, most context-related errors we observed were in subjective interpretation rather than complete hallucinations (e.g., stating an object that was not present).\nParticipants expressed mixed opinions on how details impacted their perceptions of plausibility. Most participants stated that more specific details made them trust the descriptions more, while other participants stated they trusted the detailed descriptions less (e.g., because the details went beyond their expected capabilities of AI models). Future deployments of context-aware descriptions may benefit from explanations of potential errors, and removing errors or making errors easier to detect by running the model multiple times so that the system or users could compare results (Huh et al., 2023  ###reference_b38###)."
+        },
+        {
+            "section_id": "7.2.2",
+            "parent_section_id": "7.2",
+            "section_name": "7.2.2. Privacy.",
+            "text": "Potential privacy concerns may also arise from adding context-aware descriptions to images. Participants expressed existing discomfort with needing to provide their images to an external server (e.g., OpenAI) to receive high-quality descriptions from new generation vision to language models. In our current implementation, the context offers an additional piece of information to an external server (e.g., the webpage where the image was viewed). While participants may not see a risk for mundane publicly accessible webpages, extending our tool to support image description in spaces with personal information in the context (e.g., in a family photo album) may raise additional concerns. Participants frequently expressed a preference for on-device models for both context-aware and context-free descriptions. As our system typically takes 30 seconds to 1 minute to produce a description and requires an OpenAI API key, one participant expressed that they wanted descriptions saved for future participants. We currently have this feature implemented, but in practice such a feature should be opt-in by people using context-aware descriptions."
+        },
+        {
+            "section_id": "7.2.3",
+            "parent_section_id": "7.2",
+            "section_name": "7.2.3. Person identification.",
+            "text": "Our system provides identification of people in an image when models (e.g., OpenAI, Gemini) explicitly prohibit identification of all people (e.g., for privacy), which participants noted disrupts their ability to imagine the image. Participants appreciated the ability of context-aware descriptions to identify people in articles across pre-selected images (common celebrities) and personally selected images (cricket players, Grace Hopper, a blogger). Context-aware descriptions may provide a unique opportunity to let BLV audience members access the identity of people in images without privacy risk as the only names that can be included in context-aware descriptions are already included in the context itself. We did not observe named entity errors in our dataset, such errors they may be present in images with more identified people (e.g., an image of a large group with many names in the context) due to vision language model capabilities and restrictions."
+        },
+        {
+            "section_id": "7.2.4",
+            "parent_section_id": "7.2",
+            "section_name": "7.2.4. Limits to generalizability.",
+            "text": "Our current pipeline works best for images that have relevant text context but the performance degrades in cases where the images lack text context (a photographer’s page with only images) and for cases where the text content is unrelated or only loosely related to the images (a services page with stock photos). Our also system performs poorly also in cases where vision language models tend to perform poorly (e.g., structured image understanding (Peng et al., 2024  ###reference_b55###)). While our work created a proof of concept system and gained audience feedback on context-aware descriptions, future work can further explore limits to generalizability with larger scale evaluations and pipeline abalations. A fixed approach for context-aware descriptions is also not likely to fit user preferences across all users and contexts. For example, our system omitted subjective details (D1), but the diverse and context-specific user preferences about subjective details suggest the need for future work. We will explore how to let users customize the pipeline and prompts to set global and context-specific description preferences."
+        },
+        {
+            "section_id": "7.3",
+            "parent_section_id": "7",
+            "section_name": "7.3. Limitations and Future Work",
+            "text": "Our user study has several limitations.\nFirst, we recruited participants who were frequent users of AI image description tools to gain expert feedback. However, such users may have more knowledge about AI generated hallucinations than others. Second, the study was short-term so that we do not examine the impact of reading context-aware descriptions over time.\nLong-term use may also allow users to learn context-relevant visual concepts or tire of visual details.\nFinally, participants did not use the Google Chrome Extension themselves to avoid installing the extension for a single short study. While the research team assured the interface was usable with a screen-reader, future work may further gain feedback on use of the extension in practice (similar to Gleason et al. (Gleason et al., 2020c  ###reference_b32###)).\nOur technical approach and technical evaluation also offer some clear opportunities for extensions. First, we did not adapt the level of detail in our descriptions to fit the context, and we instead provided both long and short descriptions for every request. In the future, we will explore adapting the level of detail in the description according to other aspects of the context (e.g., size, visibility, complexity).\nSecond, our technical evaluation used a strict binary measure to evaluate the accuracy of all statements in the pipeline evaluation. It may be valuable but non-trivial to evaluate major vs. minor errors as error severity may depend on its impact (e.g., importance of the detail, or likelihood of misleading the user). In addition, we require the user to query for descriptions from an image by clicking on it to save on API costs, but in the future we will explore providing descriptions for all images at once. In this scenario, future work may explore how to provide other images as context for the current image (e.g., if the image is in a set of three of a t-shirt, how does that change the descriptions?). Finally, our extension will offer more customization options in the future (e.g. setting short or long descriptions as default)."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "8. Conclusion",
+            "text": "We present a system to generate context-aware descriptions for images encountered on web using relevant context from the webpage HTML.\nWe evaluated the effectiveness of our system through a technical evaluation of description accuracy, objectivity, and relevance, and a user study with 12 BLV participants. In the user study, participants reported that the context-aware descriptions were more detailed, relevant, and plausible than context-free descriptions. All participants stated they wanted to use our system in the future.\nWe aim to motivate future work to support people with disabilities performing everyday tasks on the web."
+        },
+        {
+            "section_id": "9",
+            "parent_section_id": null,
+            "section_name": "9. Acknowledgements",
+            "text": "We thank Dr. Earl Huff Jr. from the School of Information at The University of Texas at Austin for his expert guidance during the initial stages of this research. His valuable insights informed our system design. We also thank our study participants for their time and valuable feedback on this work."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A System Pipeline Prompts",
+            "text": "We include prompts, input descriptions, and truncated sample outputs below, and include full sample outputs in supplemental material.\nWe use the following prompt to determine the website purpose and category (categories are obtained from prior work (Stangl et al., 2020  ###reference_b60###)):\n“Identify the domain of the web link, determine the category of the webpage in [ecommerce, news, educational, social media, entertainment, lifestyle, dating, job portals, or services] and the purpose of the website in short. Return the result only in a JSON format of ’”website”: ”name of the website”, ”category”: ”name of category”, ”purpose”: ”purpose of the website” ’ with no additional text.” [Input: Webpage link]\nExample Output:\nWe use the following prompt and the website purpose to extract all the visual concepts of the elements in the image. “Describe the visual details of the element(s) in focus in the image for blind and low-vision users to reinforce the purpose of the webpage.” [Input: Selected Image]\nExample Output:  The image shows four people standing in front of cherry blossoms in full bloom … On the far left stands a young woman wearing a sleeveless dress with a blue base and adorned with a varying pattern of tiny dots … modest neckline and a flared skirt, and she has her arm around another person next to her …\nTo her right, a man stands with his arm comfortably around the young woman on his right … wearing a classic dark suit with a light colored shirt and a dark tie … His attire is formal, and he exhibits a polished look with his hair neatly trimmed …\nTo extract the visually concrete texts and the elements in the image they refer to, we use the following prompt: “Identify all the visually concrete words and their attributes from the text. Verify if the visually concrete words can be associated with elements in the image. Return the result only in an array of JSON, in the format of [vcw: ”visually concrete word”, element: ”element associated with the visually concrete word”] with no additional text such as starting with ”’json”’. If no visually concrete words are present, return an empty JSON.” [Input: Image with Alt text, Webpage Title, Initial Context-Aware Description]\nExample Output: Visual concrete text from visual description:\nExample Output: Visual concrete text from alt text:\nExample Output: Visual concrete text from page title:\nTo extract the visually concrete texts and the elements in the image they refer to, we use the following prompt: “Identify all the visually concrete words and their associated elements from the ”text” field in the given JSON. If there are people/named entities present in the image, obtain their names from the highest ”final_score” in the JSON. Verify if the visually concrete words can be associated with elements in the image. The score of the visually concrete word is the ”final_score” field from which it is derived. Return the result only in JSON object in format of ’[vcw: ”visually concrete word”, element: ”element associated with the visually concrete word”, score: ”final_score”]’ with no additional text. If no visually concrete words are present, return an empty JSON.” [Input: Image, Text from Webpage]\nExample Output:\nWe combine and merge all the visually concrete text from alt text, webpage title, initial context-aware description, and the context. We retain the scores associated with elements from the visually concerete text from Context.\n“Combine the visually concrete words that are associated with same elements, retain the score for the element if any entry for that element has a score. Keep all the named entities used to describe the elements. Return the result only in an array of JSON, with no additional text such as starting with ”’json”’. If no similar elements are present, return the original JSON.” [Input: Image, JSON of Visually Concrete Texts from Alt Text, Webpage Title, Initial Context-Aware-Description, and Context]\nExample Output:\nIn the combined JSON of visually concrete text, we filter the elements that are not visible in the image. “Generate a new JSON object from the given JSON by discarding entries whose ”element” field is ”none” or ”not present”. Return only the JSON with no additional text such as starting with ”’json”’” [Input: Image, Merged JSON of Visually Concrete Text]\nWe replace the names of the people (if present and if known) in the image using letters as placeholders. “If the names of person/people are known, only then assign M, N, O, P… (depending on the number of people in the image) to every person and return a JSON in the following structure: [”placeholder”: letter assigned to the name, ”name”: name of the person replaced] with no additional texts. If there are no people, return an empty JSON.” [Input: Filtered JSON of Visually Concrete Text]\nExample Output:\nWe generate a long context-aware description that is specific, detailed, relevant, and objective. “Describe the elements in focus in the image and their visual details for blind and low-vision users using all their visually concrete words (vcw) from the given JSON. If there is/are person/people in the image, refer to them in the description with the placeholder letters as given. If there are no people in the image or their names are not present in the JSON, return the image description as is.‘+ JSON.stringify(peopleVCW) +‘ Use the ”scores” field to determine the priority of elements in the image to describe, higher score means higher priority to describe the element with its details. The goal is to make the image description specific and relevant. Return only the image description.” [Input: Image, JSON of Visually Concrete Text]\nExample Output: \nIn the image, a group of four individuals … with cherry blossoms on the trees in the background … M is wearing a sleeveless blue dress with a polka-dot pattern … N is clad in a teal dress… P is on the right, wearing a color-blocked dress with a coral top, a yellow skirt … the Rose Garden, with the White House partially visible in the background.\nWe replace the placeholders back with the names of the people in the image that we had retained initially. “If there is/are person/people in the image, replace the ”placeholder” letters in the description with the corresponding ”name” from the JSON. Ensure that the description is semantically and grammatically correct and return only the description. If there are no people in the image or their names are not present in the JSON, return the image description as is.” [Input: JSON of Names and their Placeholders]\nExample Output: \nIn the image, a group of four individuals … Malia is wearing a sleeveless blue dress with a polka-dot pattern … Michelle is clad in a teal dress … Sasha is on the right, wearing a color-blocked dress with a coral top, a yellow skirt … the Rose Garden, with the White House partially visible in the background.\n“Refine the image description to make it more concise. If there is/are person/people in the image, replace the ”placeholder” letters in the description with the corresponding ”name” from the JSON. Ensure that the description is semantically and grammatically correct and return only the description. If there are no people in the image or their names are not present in the JSON, return the image description as is.” [Input: Long Context Aware Description, JSON of Names and their Placeholders]\nExample Output: Four people pose for a photo amidst cherry blossoms. On the left, Malia is in a blue sleeveless dress with polka dots. Next to her, Michelle sports a teal dress. Barack stands in the center in a dark suit, white shirt, and gray tie. On the right, Sasha wears a color-blocked dress with a coral top and yellow skirt, accented by a white belt. They all smile, and the White House is visible behind them in what seems to be the Rose Garden.\nWe choose the most objective, detailed, and context-aware description based on the number of named entities and visual details\n‘Choose the best description in [long context-aware descriptions] array based on highest number of visual details, named entities such as names of people, location, objects, and objectivity. Return only the index number of the description once selected.” [Input: Array of Long Context Aware Descriptions]"
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Baseline Prompts",
+            "text": "We use the following prompt to obtain the long context-free baseline image description from GPT-4V, “Describe the image for blind and low-vision users.” [Input: Selected Image]\nThe following prompt is used to get the long context-HTML baseline description. “Describe the image for blind and low-vision users using the context.” [Input: Image, HTML of Webpage Text]\nWe used the given prompt to obtain concise versions of long context-free and context-HTML baseline descriptions.\n“Refine the image description to make it more concise.” [Input: Long Baseline]"
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Images for User Study In Task 1",
+            "text": ""
+        },
+        {
+            "section_id": "Appendix 4",
+            "parent_section_id": null,
+            "section_name": "Appendix D Descriptions of Images in Task 1",
+            "text": "###figure_10### The image contains the 6 pre-selected images and their short context-free and context-aware descriptions used in Task 1 of user study."
+        },
+        {
+            "section_id": "Appendix 5",
+            "parent_section_id": null,
+            "section_name": "Appendix E User Study Evaluation Metrics Questions",
+            "text": "Overall Quality\nHow good is the description for overall nonvisual accessibility?\nImaginability\nHow well can you imagine this image in your mind?\nRelevance How well does the description capture the relevant aspects of the image?\nPlausibility\nHow much do you trust that the image description is correct?"
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S3.T1.1\" style=\"width:240.7pt;height:166pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-101.5pt,70.0pt) scale(0.542397642919694,0.542397642919694) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.1.1.1.1.1\">Category</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.1.1.1.1.2\">Type</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.1.1.1.1.3\">Examples</th>\n<th class=\"ltx_td ltx_nopad_r ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.1.1.1.1.4\">Function</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.2.1.1\">Content</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.2.1.2\">URL</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.2.1.3\">google.com</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_t\" id=\"S3.T1.1.1.2.1.4\">Purpose</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.3.2\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.3.2.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.3.2.2\">Title</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.3.2.3\">title tag</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.3.2.4\">Purpose, visual concepts</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.4.3\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.4.3.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.4.3.2\">Main Text</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.4.3.3\">article, post text</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.4.3.4\">Purpose, visual concepts</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.5.4\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.5.4.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.5.4.2\">Tags</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.5.4.3\">h1, h3, a, p</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.5.4.4\">Text importance or purpose</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.6.5\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.6.5.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.6.5.2\">Alt Text</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.6.5.3\">alt tag</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.6.5.4\">Image content, purpose, visual concepts</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.7.6\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.7.6.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.7.6.2\">Caption</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.7.6.3\">figcaption</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.7.6.4\">Image content, purpose, visual concepts</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.8.7\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.8.7.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.8.7.2\">Media</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.8.7.3\">image, video</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.8.7.4\">Purpose</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.9.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.9.8.1\">Content Appearance</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.9.8.2\">Size</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.9.8.3\">width, height</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.9.8.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.10.9\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.10.9.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.10.9.2\">Position</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.10.9.3\">x, y, alignment</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.10.9.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.11.10\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.11.10.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.11.10.2\">Color</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.11.10.3\">color</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.11.10.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.12.11\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.12.11.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.12.11.2\">Font</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.12.11.3\">family, weight</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.12.11.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.13.12\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.13.12.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.13.12.2\">Visibility</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.13.12.3\">hidden</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.13.12.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.14.13\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.14.13.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.14.13.2\">Other</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.14.13.3\">texture, opacity</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.14.13.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.15.14\">\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.15.14.1\">Image Appearance</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.15.14.2\">Size</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.15.14.3\">thumbnail, fullscreen</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.15.14.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.16.15\">\n<td class=\"ltx_td\" id=\"S3.T1.1.1.16.15.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.16.15.2\">Position</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S3.T1.1.1.16.15.3\">top vs. mid article</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S3.T1.1.1.16.15.4\">Purpose, importance, relationship</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.17.16\">\n<td class=\"ltx_td ltx_border_bb\" id=\"S3.T1.1.1.17.16.1\"></td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T1.1.1.17.16.2\">Other</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S3.T1.1.1.17.16.3\">contrast, opacity</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_bb\" id=\"S3.T1.1.1.17.16.4\">Purpose, importance, relationship</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1. </span>Examples of webpage context that may impact the visual interpretation of an image and how the image is described. Most of these webpage elements are selected intentionally by webpage authors (<span class=\"ltx_text ltx_font_italic\" id=\"S3.T1.4.1\">e.g.</span>, position of text content) to convey importance and structure to audience members, but others are dynamically added (<span class=\"ltx_text ltx_font_italic\" id=\"S3.T1.5.2\">e.g.</span>, advertisements).</figcaption>\n</figure>",
+            "capture": "Table 1. Examples of webpage context that may impact the visual interpretation of an image and how the image is described. Most of these webpage elements are selected intentionally by webpage authors (e.g., position of text content) to convey importance and structure to audience members, but others are dynamically added (e.g., advertisements)."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T2.1\" style=\"width:433.6pt;height:143.3pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-137.1pt,45.3pt) scale(0.612528735064831,0.612528735064831) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T2.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.1.1.1.1.1\">PID</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.1.1.1.1.2\">Age</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.1.1.1.1.3\">Gender</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.1.1.1.1.4\">Visual Impairment</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.1.1.1.1.5\">Age of Onset</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.1.1.1.1.6\">Screen Reader(s)</th>\n<th class=\"ltx_td ltx_nopad_r ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.1.1.1.1.7\">Prior AI Tool Use</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.1.1.2.1.1\">1</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.1.1.2.1.2\">26</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.1.1.2.1.3\">M</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.1.1.2.1.4\">Totally blind</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.1.1.2.1.5\">16</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.1.1.2.1.6\">NVDA, Talkback</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_t\" id=\"S5.T2.1.1.2.1.7\">Google Chrome Descriptions</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.3.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.3.2.1\">2</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.3.2.2\">60</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.3.2.3\">F</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.3.2.4\">Totally blind</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.3.2.5\">Birth</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.3.2.6\">Jaws</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.3.2.7\">Gemini, GPT</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.4.3.1\">3</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.4.3.2\">29</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.4.3.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.4.3.4\">Light perception</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.4.3.5\">Birth</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.4.3.6\">NVDA, Jaws, TalkBack</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.4.3.7\">Gemini, Seeing AI, Be My AI</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.5.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.5.4.1\">4</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.5.4.2\">32</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.5.4.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.5.4.4\">Totally blind</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.5.4.5\">7</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.5.4.6\">NVDA</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.5.4.7\">Gemini, Lookout, NVDA</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.6.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.6.5.1\">5</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.6.5.2\">52</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.6.5.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.6.5.4\">Light perception</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.6.5.5\">22</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.6.5.6\">Jaws</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.6.5.7\">Picture Smart AI</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.7.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.7.6.1\">6</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.7.6.2\">55</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.7.6.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.7.6.4\">Totally blind</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.7.6.5\">7</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.7.6.6\">NVDA</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.7.6.7\">Picture Smart AI</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.8.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.8.7.1\">7</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.8.7.2\">32</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.8.7.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.8.7.4\">Totally blind</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.8.7.5\">3</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.8.7.6\">NVDA, Narrator, Jaws, VoiceOver, TalkBack</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.8.7.7\">Google Chrome Descriptions</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.9.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.9.8.1\">8</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.9.8.2\">29</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.9.8.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.9.8.4\">Light perception</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.9.8.5\">Birth</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.9.8.6\">VoiceOver</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.9.8.7\">Seeing AI, Be My AI</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.10.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.10.9.1\">9</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.10.9.2\">19</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.10.9.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.10.9.4\">Light perception</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.10.9.5\">Birth</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.10.9.6\">NVDA, VoiceOver</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.10.9.7\">GPT, Claude, Co-pilot, Bing, Seeing AI, Be My AI</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.11.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.11.10.1\">10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.11.10.2\">25</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.11.10.3\">F</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.11.10.4\">Totally blind</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.11.10.5\">7</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.11.10.6\">Jaws, NVDA</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.11.10.7\">Picture Smart AI</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.12.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.12.11.1\">11</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.12.11.2\">33</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.12.11.3\">M</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.12.11.4\">Totally blind</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.12.11.5\">Birth</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.1.1.12.11.6\">NVDA</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S5.T2.1.1.12.11.7\">NVDA add on, OpenAI, Gemini, LLaMa</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.13.12\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T2.1.1.13.12.1\">12</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T2.1.1.13.12.2\">23</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T2.1.1.13.12.3\">M</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T2.1.1.13.12.4\">Light perception</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T2.1.1.13.12.5\">Birth</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T2.1.1.13.12.6\">VoiceOver, Jaws and NVDA</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_bb\" id=\"S5.T2.1.1.13.12.7\">Seeing AI, Be My AI, Envision AI</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2. </span>Participant details for BLV participants in the user evaluation.</figcaption>\n</figure>",
+            "capture": "Table 2. Participant details for BLV participants in the user evaluation."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T3\">\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S6.T3.6\" style=\"width:240.7pt;height:96.8pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-14.0pt,5.6pt) scale(0.896030101729858,0.896030101729858) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S6.T3.6.6\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T3.6.6.7.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S6.T3.6.6.7.1.1\"></td>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S6.T3.6.6.7.1.2\">Context-Free</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S6.T3.6.6.7.1.3\">Context-Aware</th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_tt\" id=\"S6.T3.6.6.7.1.4\"></th>\n<td class=\"ltx_td ltx_nopad_r ltx_border_tt\" id=\"S6.T3.6.6.7.1.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.6.6.6\">\n<td class=\"ltx_td\" id=\"S6.T3.6.6.6.7\"></td>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S6.T3.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S6.T3.2.2.2.2\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S6.T3.3.3.3.3\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S6.T3.4.4.4.4\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column\" id=\"S6.T3.5.5.5.5\"></th>\n<th class=\"ltx_td ltx_nopad_r ltx_align_left ltx_th ltx_th_column\" id=\"S6.T3.6.6.6.6\"></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.6.6.8.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T3.6.6.8.2.1\">Overall Quality</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T3.6.6.8.2.2\">3.48</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T3.6.6.8.2.3\">0.99</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T3.6.6.8.2.4\">4.125</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T3.6.6.8.2.5\">0.83</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S6.T3.6.6.8.2.6\">¡ 0.001</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_t\" id=\"S6.T3.6.6.8.2.7\">4.17</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.6.6.9.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.9.3.1\">Relevance</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.9.3.2\">3.79</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.9.3.3\">0.94</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.9.3.4\">4.09</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.9.3.5\">0.67</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.9.3.6\">¡ 0.05</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S6.T3.6.6.9.3.7\">2.56</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.6.6.10.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.10.4.1\">Imaginability</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.10.4.2\">3.33</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.10.4.3\">1.08</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.10.4.4\">4.08</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.10.4.5\">0.8</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S6.T3.6.6.10.4.6\">¡ 0.001</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"S6.T3.6.6.10.4.7\">4.42</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.6.6.11.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S6.T3.6.6.11.5.1\">Plausibility</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S6.T3.6.6.11.5.2\">3.27</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S6.T3.6.6.11.5.3\">0.80</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S6.T3.6.6.11.5.4\">3.75</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S6.T3.6.6.11.5.5\">0.8</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S6.T3.6.6.11.5.6\">¡ 0.001</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_bb\" id=\"S6.T3.6.6.11.5.7\">3.58</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 3. </span>Mean () and standard deviation () for all user ratings. Statistical tests performed with a Wilcoxon Signed Rank Test (p-value and Z displayed here).</figcaption>\n</figure>",
+            "capture": "Table 3. Mean () and standard deviation () for all user ratings. Statistical tests performed with a Wilcoxon Signed Rank Test (p-value and Z displayed here)."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A3.T4\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A3.T4.1\" style=\"width:433.6pt;height:131pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-206.0pt,62.2pt) scale(0.512799913672357,0.512799913672357) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A3.T4.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A3.T4.1.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T4.1.1.1.1.1\">Image ID</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T4.1.1.1.1.2\">Image</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T4.1.1.1.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.1.1.3.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.1.1.3.1.1\" style=\"width:216.8pt;\">Image Alt Text</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T4.1.1.1.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.1.1.4.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.1.1.4.1.1\" style=\"width:216.8pt;\">Webpage Title</span>\n</span>\n</th>\n<th class=\"ltx_td ltx_nopad_r ltx_align_left ltx_th ltx_th_column ltx_border_tt\" id=\"A3.T4.1.1.1.1.5\">Webpage Link</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A3.T4.1.1.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A3.T4.1.1.2.1.1\">1</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"A3.T4.1.1.2.1.2\">Grammy Awards</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A3.T4.1.1.2.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.2.1.3.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.2.1.3.1.1\" style=\"width:216.8pt;\">Image</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A3.T4.1.1.2.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.2.1.4.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.2.1.4.1.1\" style=\"width:216.8pt;\">No Conformity on X: ”After Brand Transformation: With a brand transformation, Billie Eilish became a global phenomenon. She captivated audiences w/ her sound, aesthetic, &amp; authentic storytelling. Her brand evolution positioned her as an icon, earning her Grammy Awards.</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_t\" id=\"A3.T4.1.1.2.1.5\"><cite class=\"ltx_cite ltx_citemacro_citep\">(Conformity, <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.03054v1#bib.bib15\" title=\"\">[n. d.]</a>)</cite></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.1.1.3.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.3.2.1\">2</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.3.2.2\">Harry and Meghan</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.3.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.3.2.3.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.3.2.3.1.1\" style=\"width:216.8pt;\">Prince Harry and Meghan Markle</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.3.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.3.2.4.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.3.2.4.1.1\" style=\"width:216.8pt;\">Prince Harry’s ’Protective’ Gesture Over Meghan Markle Caught on Camera</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"A3.T4.1.1.3.2.5\"><cite class=\"ltx_cite ltx_citemacro_citep\">(Crawford-Smith, <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.03054v1#bib.bib17\" title=\"\">[n. d.]</a>)</cite></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.1.1.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.4.3.1\">3</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.4.3.2\">Floral Dress</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.4.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.4.3.3.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.4.3.3.1.1\" style=\"width:216.8pt;\">Color:Lilac Combo - Image 1 - Bluebell Floral Print V-Neck Sleeveless Maxi Dress</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.4.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.4.3.4.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.4.3.4.1.1\" style=\"width:216.8pt;\">Free People Bluebell Floral Print V-Neck Sleeveless Maxi Dress</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"A3.T4.1.1.4.3.5\"><cite class=\"ltx_cite ltx_citemacro_citep\">(Dillard’s, <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.03054v1#bib.bib18\" title=\"\">[n. d.]</a>)</cite></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.1.1.5.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.5.4.1\">4</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.5.4.2\">Obama Family</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.5.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.5.4.3.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.5.4.3.1.1\" style=\"width:216.8pt;\">Barack Obama, Michelle Obama, and daughters Malia (L) and Sasha (R) pose for a family portrait in the Rose Garden of the White House on Easter Sunday, April 5, 2015 in Washington, DC</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.5.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.5.4.4.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.5.4.4.1.1\" style=\"width:216.8pt;\">All About Barack and Michelle Obama’s 2 Daughters, Malia and Sasha Obama</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"A3.T4.1.1.5.4.5\"><cite class=\"ltx_cite ltx_citemacro_citep\">(Dodd, <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.03054v1#bib.bib19\" title=\"\">[n. d.]</a>)</cite></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.1.1.6.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.6.5.1\">5</td>\n<td class=\"ltx_td ltx_align_left\" id=\"A3.T4.1.1.6.5.2\">Chenille Sofa</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.6.5.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.6.5.3.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.6.5.3.1.1\" style=\"width:216.8pt;\">French Beige Chenille Cherry Carved Wood Sofa Traditioanal McFerran SF8700</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A3.T4.1.1.6.5.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.6.5.4.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.6.5.4.1.1\" style=\"width:216.8pt;\">French Beige Chenille Cherry Carved Wood Sofa Traditioanal McFerran SF8700 – buy online on NY Furniture Outlet</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"A3.T4.1.1.6.5.5\"><cite class=\"ltx_cite ltx_citemacro_citep\">(Outlets, <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.03054v1#bib.bib54\" title=\"\">[n. d.]</a>)</cite></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A3.T4.1.1.7.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A3.T4.1.1.7.6.1\">6</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"A3.T4.1.1.7.6.2\">Annapurna Range, Himalayas</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"A3.T4.1.1.7.6.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.7.6.3.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.7.6.3.1.1\" style=\"width:216.8pt;\">trekking in the Himalayas</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"A3.T4.1.1.7.6.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A3.T4.1.1.7.6.4.1\">\n<span class=\"ltx_p\" id=\"A3.T4.1.1.7.6.4.1.1\" style=\"width:216.8pt;\">Bucket List Travel: The Top 20 Places In The World</span>\n</span>\n</td>\n<td class=\"ltx_td ltx_nopad_r ltx_align_left ltx_border_bb\" id=\"A3.T4.1.1.7.6.5\"><cite class=\"ltx_cite ltx_citemacro_citep\">(Bloom, <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.03054v1#bib.bib11\" title=\"\">[n. d.]</a>)</cite></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4. </span>List of Pre-selected Images, their Alt Texts, and Webpage Titles used in Task 1 of User Study</figcaption>\n</figure>",
+            "capture": "Table 4. List of Pre-selected Images, their Alt Texts, and Webpage Titles used in Task 1 of User Study"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.03054v1_figure_1.png",
+            "caption": "Figure 1. Our system provides context-aware descriptions for images by considering the image along with extracted details from the image source to craft a description that uses correct visual terminology (e.g., chenille texture rather than velvet) and focuses on the relevant item (e.g., the sofa rather than the room).",
+            "url": "http://arxiv.org/html/2409.03054v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.03054v1_figure_2.png",
+            "caption": "Figure 2. Webpage image context examples across news, travel, social media and shopping categories.",
+            "url": "http://arxiv.org/html/2409.03054v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.03054v1_figure_3.png",
+            "caption": "Figure 3. The system takes a webpage and a selected webpage image as selected by the user then provides context-aware descriptions based on both the webpage content and selected image.",
+            "url": "http://arxiv.org/html/2409.03054v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2409.03054v1_figure_4.png",
+            "caption": "Figure 4. When a user clicks on an image in a website (right), our tool adds descriptions to the extension window (left).",
+            "url": "http://arxiv.org/html/2409.03054v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2409.03054v1_figure_5.png",
+            "caption": "Figure 5. In the pipeline evaluation, we evaluated the accuracy, objectivity, and relevancy percentages of each description by coding if each sentence in the description did not contain a hallucination (accurate), did not contain subjective details (objective), and did not contain irrelevant details (relevant). Bars represent the average % of accurate, objective, and description sentences for descriptions produced by the long and short version of each approach. The error bars are 95% confidence intervals.",
+            "url": "http://arxiv.org/html/2409.03054v1/x5.png"
+        },
+        "6": {
+            "figure_path": "2409.03054v1_figure_6.png",
+            "caption": "Figure 6. The ratio of named entities (e.g., proper nouns) to words for the short and long version of each description across all categories. Low means few named entities and high means many named entities.",
+            "url": "http://arxiv.org/html/2409.03054v1/x6.png"
+        },
+        "7": {
+            "figure_path": "2409.03054v1_figure_7.png",
+            "caption": "Figure 7. BLV participant ratings for quality, imaginability, relevance, and plausibility (on a scale from 1-low to 5-high) aggregated across all 6 images for Task 1. Asterisks indicate significance at the p<0.001𝑝0.001p<0.001italic_p < 0.001 level (***), p<0.01𝑝0.01p<0.01italic_p < 0.01 level (**), and p<0.05𝑝0.05p<0.05italic_p < 0.05 level (*). We performed significance testing for all metrics with a Wilcoxon Signed Rank Test.",
+            "url": "http://arxiv.org/html/2409.03054v1/x7.png"
+        },
+        "8": {
+            "figure_path": "2409.03054v1_figure_8.png",
+            "caption": "Figure 8. Preference between context-free and context-aware descriptions in Task 1.",
+            "url": "http://arxiv.org/html/2409.03054v1/x8.png"
+        },
+        "9": {
+            "figure_path": "2409.03054v1_figure_9.png",
+            "caption": "Figure 9. BLV participant description preferences for participant-selected images in Task 2. As each user selected 2 images each, there are 24 images in total. Participants preferred context-aware descriptions for the majority of images (16 of 24), but occassionally preferred context-free descriptions (5 of 24).",
+            "url": "http://arxiv.org/html/2409.03054v1/x9.png"
+        },
+        "10": {
+            "figure_path": "2409.03054v1_figure_10.png",
+            "caption": "Figure 10. Example context-free and context-aware descriptions for a website and image selected by P8.",
+            "url": "http://arxiv.org/html/2409.03054v1/x10.png"
+        },
+        "11": {
+            "figure_path": "2409.03054v1_figure_11.png",
+            "caption": "Figure 11. Example descriptions for Task 1 in the user study. See supplementary materials for full CSV of all descriptions.",
+            "url": "http://arxiv.org/html/2409.03054v1/x11.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "BeMyAI.",
+                "author": "[n. d.].",
+                "venue": "https://www.bemyeyes.com/blog/introducing-be-my-ai.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Google Chrome Image Descriptions.",
+                "author": "[n. d.].",
+                "venue": "https://support.google.com/chrome/answer/9311597?hl=en.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Google Gemini.",
+                "author": "[n. d.].",
+                "venue": "https://gemini.google.com/app.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "OpenAI GPT-V.",
+                "author": "[n. d.].",
+                "venue": "https://www.openai.com.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "How teens with visual impairments take, edit, and share photos on social media. In Proceedings of the 2018 CHI Conference on Human Factors in Computing Systems. 1–12.",
+                "author": "Cynthia L Bennett, Jane E, Martez E Mott, Edward Cutrell, and Meredith Ringel Morris. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Hypertext Markup Language - 2.0.",
+                "author": "Tim Berners-Lee and Dan Connolly. 1995.",
+                "venue": "RFC 1866. Internet Engineering Task Force. 1–77 pages.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Vizwiz: nearly real-time answers to visual questions. In Proceedings of the 23nd annual ACM symposium on User interface software and technology. 333–342.",
+                "author": "Jeffrey P Bigham, Chandrika Jayant, Hanjie Ji, Greg Little, Andrew Miller, Robert C Miller, Robin Miller, Aubrey Tatarowicz, Brandyn White, Samual White, et al. 2010.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "WebInSight: making web images accessible. In Proceedings of the 8th International ACM SIGACCESS Conference on Computers and Accessibility. 181–188.",
+                "author": "Jeffrey P Bigham, Ryan S Kaminsky, Richard E Ladner, Oscar M Danielsson, and Gordon L Hempton. 2006.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Good news, everyone! context driven entity-aware captioning for news images. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 12466–12475.",
+                "author": "Ali Furkan Biten, Lluis Gomez, Marçal Rusinol, and Dimosthenis Karatzas. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Bucket List Travel: The Top 20 Places In The World.",
+                "author": "Laura Begley Bloom. [n. d.].",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "General Guidelines for Accessible Content.",
+                "author": "DIAGRAM Center. 2016.",
+                "venue": "http://diagramcenter.org/general-guidelines-final-draft.html.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Attend to you: Personalized image captioning with context sequence memory networks. In Proceedings of the IEEE conference on computer vision and pattern recognition. 895–903.",
+                "author": "Cesc Chunseong Park, Byeongchang Kim, and Gunhee Kim. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "OpenAI NVDA add on.",
+                "author": "André-Abush Clause. 2024.",
+                "venue": "https://github.com/aaclause/nvda-OpenAI.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "No Conformity on X: ”After Brand Transformation: With a brand transformation, Billie Eilish became a global phenomenon. She captivated audiences w/ her sound, aesthetic, and authentic storytelling. Her brand evolution positioned her as an icon, earning her Grammy Awards and critical acclaim”.",
+                "author": "No Conformity. [n. d.].",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Web Content Accesisbility Guidelines (WCAG) 2.1.",
+                "author": "W3 Consortium. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Prince Harry’s ’Protective’ Gesture Over Meghan Markle Caught on Camera.",
+                "author": "James Crawford-Smith. [n. d.].",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Free People Bluebell Floral Print V-Neck Sleeveless Maxi Dress.",
+                "author": "Dillard’s. [n. d.].",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "",
+                "author": "Sophie Dodd. [n. d.].",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Hello! My name is… Buffy”–Automatic Naming of Characters in TV Video.. In BMVC, Vol. 2. 6.",
+                "author": "Mark Everingham, Josef Sivic, and Andrew Zisserman. 2006.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "EntityRecognizer.",
+                "author": "Explosion. [n. d.].",
+                "venue": "https://spacy.io/api/entityrecognizer.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Improving Your Website Accessibility.",
+                "author": "American Foundation for the Blind. 2024a.",
+                "venue": "https://www.afb.org/consulting/afb-accessibility-resources/improving-your-web-site.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "How to Write Alt Text and Image Descriptions for the Visually Impaired.",
+                "author": "Perkins School for the Blind. 2023.",
+                "venue": "https://www.perkins.org/resource/how-write-alt-text-and-image-descriptions-visually-impaired/.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Creating Image Descriptions and Alt Text.",
+                "author": "Perkins School for the Blind. 2024b.",
+                "venue": "https://www.perkins.org/resource/creating-image-descriptions-alt-text/.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Stylenet: Generating attractive visual captions with styles. In Proceedings of the IEEE conference on computer vision and pattern recognition. 3137–3146.",
+                "author": "Chuang Gan, Zhe Gan, Xiaodong He, Jianfeng Gao, and Li Deng. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Determining question-answer plausibility in crowdsourced datasets using multi-task learning.",
+                "author": "Rachel Gardner, Maya Varma, Clare Zhu, and Ranjay Krishna. 2020.",
+                "venue": "arXiv preprint arXiv:2011.04883 (2020).",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "“It’s almost like they’re trying to hide it”: How User-Provided Image Descriptions Have Failed to Make Twitter Accessible. In The World Wide Web Conference. 549–559.",
+                "author": "Cole Gleason, Patrick Carrington, Cameron Cassidy, Meredith Ringel Morris, Kris M Kitani, and Jeffrey P Bigham. 2019a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Making GIFs Accessible. In Proceedings of the 22nd International ACM SIGACCESS Conference on Computers and Accessibility. 1–10.",
+                "author": "Cole Gleason, Amy Pavel, Himalini Gururaj, Kris Kitani, and Jeffrey Bigham. 2020a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Making memes accessible. In Proceedings of the 21st International ACM SIGACCESS Conference on Computers and Accessibility. 367–376.",
+                "author": "Cole Gleason, Amy Pavel, Xingyu Liu, Patrick Carrington, Lydia B Chilton, and Jeffrey P Bigham. 2019b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Making Memes Accessible. In The 21st International ACM SIGACCESS Conference on Computers and Accessibility. 367–376.",
+                "author": "Cole Gleason, Amy Pavel, Xingyu Liu, Patrick Carrington, Lydia B Chilton, and Jeffrey P Bigham. 2019c.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Twitter A11y: A browser extension to make Twitter images accessible. In Proceedings of the 2020 chi conference on human factors in computing systems. 1–12.",
+                "author": "Cole Gleason, Amy Pavel, Emma McCamey, Christina Low, Patrick Carrington, Kris M Kitani, and Jeffrey P Bigham. 2020b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Twitter A11y: A Browser Extension to Make Twitter Images Accessible. In Proceedings of the 2020 CHI Conference on Human Factors in Computing Systems (Honolulu, HI, USA) (CHI ’20). Association for Computing Machinery, New York, NY, USA, 1–12.",
+                "author": "Cole Gleason, Amy Pavel, Emma McCamey, Christina Low, Patrick Carrington, Kris M. Kitani, and Jeffrey P. Bigham. 2020c.",
+                "venue": "https://doi.org/10.1145/3313831.3376728",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Global web accessibility analysis of national government portals and ministry web sites.",
+                "author": "Morten Goodwin, Deniz Susar, Annika Nietzio, Mikael Snaprud, and Christian S Jensen. 2011.",
+                "venue": "Journal of Information Technology & Politics 8, 1 (2011), 41–67.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Firebase Realtime Database Documentation.",
+                "author": "Google. [n. d.].",
+                "venue": "https://firebase.google.com/docs/database.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Caption crawler: Enabling reusable alternative text descriptions using reverse image search. In Proceedings of the 2018 chi conference on human factors in computing systems. 1–11.",
+                "author": "Darren Guinness, Edward Cutrell, and Meredith Ringel Morris. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Clipscore: A reference-free evaluation metric for image captioning.",
+                "author": "Jack Hessel, Ari Holtzman, Maxwell Forbes, Ronan Le Bras, and Yejin Choi. 2021.",
+                "venue": "arXiv preprint arXiv:2104.08718 (2021).",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Cocomix: Utilizing Comments to Improve Non-Visual Webtoon Accessibility. In Proceedings of the 2022 CHI Conference on Human Factors in Computing Systems. 1–18.",
+                "author": "Mina Huh, YunJung Lee, Dasom Choi, Haesoo Kim, Uran Oh, and Juho Kim. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "GenAssist: Making Image Generation Accessible. In Proceedings of the 36th Annual ACM Symposium on User Interface Software and Technology. 1–17.",
+                "author": "Mina Huh, Yi-Hao Peng, and Amy Pavel. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Context Matters for Image Descriptions for Accessibility: Challenges for Referenceless Evaluation Metrics.",
+                "author": "Elisa Kreiss, Cynthia Bennett, Shayan Hooshmand, Eric Zelikman, Meredith Ringel Morris, and Christopher Potts. 2022.",
+                "venue": "arXiv preprint arXiv:2205.10646 (2022).",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "ContextRef: Evaluating Referenceless Metrics For Image Description Generation.",
+                "author": "Elisa Kreiss, Eric Zelikman, Christopher Potts, and Nick Haber. 2023.",
+                "venue": "arXiv preprint arXiv:2309.11710 (2023).",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "ImageExplorer: Multi-Layered Touch Exploration to Encourage Skepticism Towards Imperfect AI-Generated Image Captions. In Proceedings of the 2022 CHI Conference on Human Factors in Computing Systems. 1–15.",
+                "author": "Jaewook Lee, Jaylin Herskovitz, Yi-Hao Peng, and Anhong Guo. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "How to Write Alt Text and Image Descriptions for Photojournalism Images.",
+                "author": "Veronica Lewis. 2023a.",
+                "venue": "https://veroniiiica.com/how-to-write-alt-text-and-image-descriptions-for-photojournalism-images/.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Writing Image Descriptions for Red Carpet Outfits.",
+                "author": "Veronica Lewis. 2023b.",
+                "venue": "https://veroniiiica.com/writing-image-descriptions-for-red-carpet-outfits/.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Blip-2: Bootstrapping language-image pre-training with frozen image encoders and large language models. In International conference on machine learning. PMLR, 19730–19742.",
+                "author": "Junnan Li, Dongxu Li, Silvio Savarese, and Steven Hoi. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Visual Instruction Tuning. In NeurIPS.",
+                "author": "Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "The state of corporate website accessibility.",
+                "author": "Eleanor T Loiacono, Nicholas C Romano Jr, and Scott McCoy. 2009.",
+                "venue": "Commun. ACM 52, 9 (2009), 128–132.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Designing tools for high-quality alt text authoring. In Proceedings of the 23rd International ACM SIGACCESS Conference on Computers and Accessibility. 1–14.",
+                "author": "Kelly Mack, Edward Cutrell, Bongshin Lee, and Meredith Ringel Morris. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Understanding Blind People’s Experiences with Computer-Generated Captions of Social Media Images. In Proceedings of the 2017 CHI Conference on Human Factors in Computing Systems - CHI ’17. ACM Press, New York, New York, USA, 5988–5999.",
+                "author": "Haley MacLeod, Cynthia L. Bennett, Meredith Ringel Morris, and Edward Cutrell. 2017.",
+                "venue": "https://doi.org/10.1145/3025453.3025814",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Senticap: Generating image descriptions with sentiments. In Proceedings of the AAAI conference on artificial intelligence, Vol. 30.",
+                "author": "Alexander Mathews, Lexing Xie, and Xuming He. 2016.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Guiding novice web workers in making image descriptions using templates.",
+                "author": "Valerie S Morash, Yue-Ting Siu, Joshua A Miele, Lucia Hasty, and Steven Landau. 2015.",
+                "venue": "ACM Transactions on Accessible Computing (TACCESS) 7, 4 (2015), 1–21.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Rich representations of visual content for screen reader users. In Proceedings of the 2018 CHI conference on human factors in computing systems. 1–11.",
+                "author": "Meredith Ringel Morris, Jazette Johnson, Cynthia L Bennett, and Edward Cutrell. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "” With most of it being pictures now, I rarely use it” Understanding Twitter’s Evolving Accessibility to Blind Users. In Proceedings of the 2016 CHI conference on human factors in computing systems. 5506–5516.",
+                "author": "Meredith Ringel Morris, Annuska Zolyomi, Catherine Yao, Sina Bahram, Jeffrey P Bigham, and Shaun K Kane. 2016.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "ImageAssist: Tools for Enhancing Touchscreen-Based Image Exploration Systems for Blind and Low Vision Users. In Proceedings of the 2023 CHI Conference on Human Factors in Computing Systems. 1–17.",
+                "author": "Vishnu Nair, Hanxiu’Hazel’ Zhu, and Brian A Smith. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "French Beige Chenille Cherry Carved Wood Sofa Traditioanal McFerran SF8700.",
+                "author": "NY Furniture Outlets. [n. d.].",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "DreamStruct: Understanding Slides and UIs via Synthetic Data Generation.",
+                "author": "Yi-Hao Peng, Faria Huq, Jason Wu, Amanda Li, Jeffrey P Bigham, and Amy Pavel. 2024.",
+                "venue": "To Appear at ECCV 2024.",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Toward scalable social alt text: Conversational crowdsourcing as a tool for refining vision-to-language technology for the blind. In Proceedings of the AAAI Conference on Human Computation and Crowdsourcing, Vol. 5. 147–156.",
+                "author": "Elliot Salisbury, Ece Kamar, and Meredith Morris. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "Engaging image captioning via personality. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 12516–12526.",
+                "author": "Kurt Shuster, Samuel Humeau, Hexiang Hu, Antoine Bordes, and Jason Weston. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "57": {
+                "title": "FigurA11y: AI Assistance for Writing Scientific Alt Text. In Proceedings of the 29th International Conference on Intelligent User Interfaces. 886–906.",
+                "author": "Nikhil Singh, Lucy Lu Wang, and Jonathan Bragg. 2024.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "58": {
+                "title": "Alt-Text with Context: Improving Accessibility for Images on Twitter. In The Twelfth International Conference on Learning Representations.",
+                "author": "Nikita Srivatsan, Sofia Samaniego, Omar Florez, and Taylor Berg-Kirkpatrick. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "59": {
+                "title": "” Person, Shoes, Tree. Is the Person Naked?” What People with Vision Impairments Want in Image Descriptions. In Proceedings of the 2020 chi conference on human factors in computing systems. 1–13.",
+                "author": "Abigale Stangl, Meredith Ringel Morris, and Danna Gurari. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "60": {
+                "title": "Going beyond one-size-fits-all image descriptions to satisfy the information wants of people who are blind or have low vision. In Proceedings of the 23rd International ACM SIGACCESS Conference on Computers and Accessibility. 1–15.",
+                "author": "Abigale Stangl, Nitin Verma, Kenneth R Fleischmann, Meredith Ringel Morris, and Danna Gurari. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "61": {
+                "title": "Browsewithme: An online clothes shopping assistant for people with visual impairments. In Proceedings of the 20th International ACM SIGACCESS Conference on Computers and Accessibility. 107–118.",
+                "author": "Abigale J Stangl, Esha Kothari, Suyog D Jain, Tom Yeh, Kristen Grauman, and Danna Gurari. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "62": {
+                "title": "Improving accessibility of the web with a computer game. In Proceedings of the SIGCHI conference on Human Factors in computing systems. 79–82.",
+                "author": "Luis Von Ahn, Shiry Ginosar, Mihir Kedia, Ruoran Liu, and Manuel Blum. 2006.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "63": {
+                "title": "Tips for Creating Accessible Images.",
+                "author": "W3C. 2024.",
+                "venue": "https://www.w3.org/WAI/tutorials/images/tips/.",
+                "url": null
+            }
+        },
+        {
+            "64": {
+                "title": "Techniques for Writing Effective Alt Text.",
+                "author": "WebAIM. 2021.",
+                "venue": "https://webaim.org/techniques/alttext/.",
+                "url": null
+            }
+        },
+        {
+            "65": {
+                "title": "Automatic Alt-text: Computer-generated Image Descriptions for Blind Users on a Social Network Service. In Proceedings of the 2017 ACM Conference on Computer Supported Cooperative Work and Social Computing (Portland, Oregon, USA) (CSCW ’17). ACM, New York, NY, USA, 1180–1192.",
+                "author": "Shaomei Wu, Jeffrey Wieland, Omid Farivar, and Julie Schiller. 2017.",
+                "venue": "https://doi.org/10.1145/2998181.2998364",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.03054v1",
+    "Chart": [
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+    ],
+    "extract_figure_info": {
+        "1": {},
+        "2": {
+            "3.1": [
+                "Prior work identified that the context of the image at a high level (e.g., source, purpose) might inform image descriptions (Stangl et al., 2020 , 2021 ; Kreiss et al., 2022 ) and that for social media posts, the post text can inform image captions (Gan et al., 2017 ; Srivatsan et al., 2023 ).",
+                "However, the context on the web is complex (Figure 2 ), and users may not want to manually enter information goals for each image.",
+                "As high-level guidelines suggest that context is important for deciding what to describe (Center, 2016 ; WebAIM, 2021 ; W3C, 2024 ), we aim to surface how low-level interpretations of context may impact image descriptions required for adding context to descriptions to inform system design.",
+                "To broadly understand what type of context on the web we may extract to inform context-aware image descriptions, we examined webpages across a variety of contexts (examples in Figure 2 ).",
+                "We noted types of webpage context and potential impacts on descriptions (Table 1 ).",
+                "Webpage context can guide description focus as the focus of the description depends on the purpose the image serves on the webpage (Kreiss et al., 2022 ).",
+                "For example, in the shopping example, the webpage title and adjacent text suggest the focus of the page is the 3 piece furniture set, and thus the furniture should be described in detail instead of the windows (Figure 2, Shopping).",
+                "Webpage context may also guide description tone and terminology as the tone and terms in the image description should be appropriate for the audience viewing the description (Center, 2016 ), the surrounding website text provides tone and terminology that may be used in the image description.",
+                "For example, identifying Stephen Curry in the image may be useful for social media followers of Stephen Curry (Figure 2, Social Media).",
+                "Terms in the article may help resolve potentially ambiguous elements in the image to improve description accuracy.",
+                "For example, if the image displays a partially submerged vehicle the caption may help clarify that the vehicle is a Ford Explorer rather than a Honda CRV (Figure 2 , News).",
+                "Finally, the image on the page alone and relative to other media and content may guide level of detail and presence of the description.",
+                "For example, the purpose of a main image on an e-commerce page may be informative (Consortium, 2018 ) and thus should receive detailed descriptions while small thumbnail images may be primarily for navigation and thus do not receive a detailed description (Consortium, 2018 ) (e.g., Figure 2, Shopping).",
+                "Purely decorative images based on the surrounding context may also not receive a description (Consortium, 2018 )."
+            ],
+            "4.1": [
+                "We created a Chrome Extension that users can install and activate for a webpage by clicking a button.",
+                "Our system opens a new extension window to provide descriptions.",
+                "While prior systems replaced alternative text directly in-place rather than in a separate window (Bigham et al., 2006 ; Gleason et al., 2020b ), our system preserves existing alternative text (Figure 2 ) and enables flexible access to context-aware descriptions.",
+                "Users can click an image to receive descriptions for that image in the extension window (Figure 4 ).",
+                "The extension window provides both short and long context-aware and context-free descriptions to mimic existing “alt text” and image descriptions (or “long desc”) respectively.",
+                "We provide the short description for both context-aware and context-free descriptions first, and users can optionally expand the longer descriptions on-demand.",
+                "We include both context-aware and context-free descriptions to enable users to potentially recognize errors through transparency (Huh et al., 2023 )."
+            ]
+        },
+        "3": {},
+        "4": {
+            "4": [
+                "The figure shows a diagram of system pipeline.",
+                "From left to right, the diagram shows 6 groupings or columns, all connected by arrows pointing to the right.",
+                "The first group includes Selected Image and Webpage.",
+                "From Selected Image, there are two arrows pointing right to Alt and Image which are in the second group.",
+                "From Webpage, there are three arrows pointing right to Title, URL, and Text (also in the second group).",
+                "In the third column, there is an arrow pointing from URL to Purpose, and from Text there is an arrow pointing to the right to “Text to Image Distance (pixels), Text to Image Location (L, R, T,B), and Text to Image Similarity (CLIPScore).",
+                "The Image also points to the right to Long Context-free Image Description and Initial Context-aware Image Description in the fourth group.",
+                "Image, Alt, Title and Initial Context-aware Image Description all point to the right to Visually Concrete Text in the fifth column.",
+                "The Long Context-free description points to the right to Short Context-free Image Description.",
+                "The Visually Concrete Text and The Image point to the right to Long Context-Aware Image Description in the right in the sixth group.",
+                "The Long Context-Aware Image Description points downwards to the Short Context-Aware Image Description.",
+                "To gain feedback from blind and low vision users on automated context-aware descriptions, we built a prototype system to address guidelines D1-D4.",
+                "Our prototype provides both context-free (existing) and context-informed (new) image descriptions at multiple levels of detail (Figure LABEL:fig:system-diagram).",
+                "To provide users access to descriptions, we created a Google Chrome Extension111https://github.com/UT-CS-HCI/context-aware-image-descriptions that enables users to select an image as they browse the web to get context-aware descriptions for that image (Figure 4 ).",
+                "An image of our chrome extension window on the left and the original webpage window with image on right.",
+                "The extension window shows the user-selected image with short and long context-aware descriptions followed by short and long context-free descriptions.",
+                "Users can optionally view the longer descriptions by clicking on the button below the shorter descriptions.",
+                "The image selected is of Obama and his family."
+            ],
+            "4.1": [
+                "We created a Chrome Extension that users can install and activate for a webpage by clicking a button.",
+                "Our system opens a new extension window to provide descriptions.",
+                "While prior systems replaced alternative text directly in-place rather than in a separate window (Bigham et al., 2006 ; Gleason et al., 2020b ), our system preserves existing alternative text (Figure 2 ) and enables flexible access to context-aware descriptions.",
+                "Users can click an image to receive descriptions for that image in the extension window (Figure 4 ).",
+                "The extension window provides both short and long context-aware and context-free descriptions to mimic existing “alt text” and image descriptions (or “long desc”) respectively.",
+                "We provide the short description for both context-aware and context-free descriptions first, and users can optionally expand the longer descriptions on-demand.",
+                "We include both context-aware and context-free descriptions to enable users to potentially recognize errors through transparency (Huh et al., 2023 )."
+            ]
+        },
+        "5": {
+            "5.3": [
+                "Context-aware descriptions had a similar percentage of accurate, objective, and relevant sentences compared to the baseline context-free and context-HTML descriptions (Figure 5 ).",
+                "Thus, adding context did not increase hallucinations, subjective statements, or irrelevant details.",
+                "We also performed an error analysis of errors across all models to assess in what scenarios hallucinations occur.",
+                "Across all models, we saw several types of errors: plausible but not present visual objects (e.g., stating there is a factory near a parking lot of new cars, stating there is a small dog in a garden scene), plausible but inaccurate visual adjectives (e.g.",
+                "identifying a shiny pleated dress as striped due to lighting, describing a dark door as an open door), incorrect counts (e.g., a cabinet features 3 doors when it actually features 4 doors), and incorrect positioning (e.g., incorrectly stating a person is walking behind another person, stating the water level has reached a window when it is below the window).",
+                "We specifically reviewed all named people extracted from the context with our context-aware descriptions to see if the entities had been misapplied by our name replacement step, but we did not find any errors in named entities.",
+                "We further reviewed sentences that lacked visual evidence in the image (subjective sentences).",
+                "Often the model provided statements without grounding in the image for both context-aware and context-free descriptions.",
+                "Common types of ungrounded statements included: adding subjective adjectives (e.g., calling a blue and red pattern “harmonious”), providing subjective interpretation of the image as a whole (e.g., “the overall impression is one of opulence and cultural heritige”), providing a guess about the image setting based on the colors (e.g., “the golden hue suggests this image may have been taken during golden hour”) and adding explanations of image content not grounded in the image (e.g., “typical of Indian bridal wear”).",
+                "For context-aware images, we observed fewer subjective statements overall (our pipeline features multiple steps to assess visual grounding), but sometimes the subjective statement was uniquely derived from the context.",
+                "For example, in an image of Billie Eilish on her Twitter with a post about her recent brand transformation and rise as a global phenomenon, the context-aware description includes the statement “The golden gleam of the awards […] symbolizes both a brand transformation and her rise as a global phenomenon.” whereas the context-free description features less specific interpretation “holding multiple gold gramophone trophies […] conveying a sense of accomplishment and pride in their music industry achievements”.",
+                "A vertical bar graph showing the ratio of named entities to words for long and short versions of context-free, context-HTML, and context-aware descriptions across e-commerce, news, blogs, and social media categories.",
+                "The y-axis is the percentage of description sentences.",
+                "The x-axis is the categories e-commerce, news, blogs, social media and aggregate.",
+                "Each criteria is evaluated for all sixes versions: long context-free, long context-HTML, long context-aware, short context-HTML, and short context-aware descriptions.",
+                "The ratio of named entities to words are higher for both long and short versions of context-aware descriptions compared to the long and short versions of context-free and context-HTML descriptions for news, social media, and aggregate.",
+                "Overall, our context-aware descriptions contain more named entities (e.g., proper nouns of people and places) than other methods (Figure 6 ).",
+                "Our approach excelled at including named entities for news and social media — categories where specific names are often important.",
+                "Our model selectively excluded named entities for e-commerce where specific names of people or places are typically not relevant.",
+                "The blogs in our dataset consisted of educational content (2 food, 2 lifestyle, and 2 travel) such that named entities were important for some blogs (travel) but not others (food).",
+                "Short descriptions obtained a higher number of named entities than long descriptions demonstrating the named entities were typically preserved during long to short description summarization for all description approaches."
+            ]
+        },
+        "6": {
+            "5.3": [
+                "Context-aware descriptions had a similar percentage of accurate, objective, and relevant sentences compared to the baseline context-free and context-HTML descriptions (Figure 5 ).",
+                "Thus, adding context did not increase hallucinations, subjective statements, or irrelevant details.",
+                "We also performed an error analysis of errors across all models to assess in what scenarios hallucinations occur.",
+                "Across all models, we saw several types of errors: plausible but not present visual objects (e.g., stating there is a factory near a parking lot of new cars, stating there is a small dog in a garden scene), plausible but inaccurate visual adjectives (e.g.",
+                "identifying a shiny pleated dress as striped due to lighting, describing a dark door as an open door), incorrect counts (e.g., a cabinet features 3 doors when it actually features 4 doors), and incorrect positioning (e.g., incorrectly stating a person is walking behind another person, stating the water level has reached a window when it is below the window).",
+                "We specifically reviewed all named people extracted from the context with our context-aware descriptions to see if the entities had been misapplied by our name replacement step, but we did not find any errors in named entities.",
+                "We further reviewed sentences that lacked visual evidence in the image (subjective sentences).",
+                "Often the model provided statements without grounding in the image for both context-aware and context-free descriptions.",
+                "Common types of ungrounded statements included: adding subjective adjectives (e.g., calling a blue and red pattern “harmonious”), providing subjective interpretation of the image as a whole (e.g., “the overall impression is one of opulence and cultural heritige”), providing a guess about the image setting based on the colors (e.g., “the golden hue suggests this image may have been taken during golden hour”) and adding explanations of image content not grounded in the image (e.g., “typical of Indian bridal wear”).",
+                "For context-aware images, we observed fewer subjective statements overall (our pipeline features multiple steps to assess visual grounding), but sometimes the subjective statement was uniquely derived from the context.",
+                "For example, in an image of Billie Eilish on her Twitter with a post about her recent brand transformation and rise as a global phenomenon, the context-aware description includes the statement “The golden gleam of the awards […] symbolizes both a brand transformation and her rise as a global phenomenon.” whereas the context-free description features less specific interpretation “holding multiple gold gramophone trophies […] conveying a sense of accomplishment and pride in their music industry achievements”.",
+                "A vertical bar graph showing the ratio of named entities to words for long and short versions of context-free, context-HTML, and context-aware descriptions across e-commerce, news, blogs, and social media categories.",
+                "The y-axis is the percentage of description sentences.",
+                "The x-axis is the categories e-commerce, news, blogs, social media and aggregate.",
+                "Each criteria is evaluated for all sixes versions: long context-free, long context-HTML, long context-aware, short context-HTML, and short context-aware descriptions.",
+                "The ratio of named entities to words are higher for both long and short versions of context-aware descriptions compared to the long and short versions of context-free and context-HTML descriptions for news, social media, and aggregate.",
+                "Overall, our context-aware descriptions contain more named entities (e.g., proper nouns of people and places) than other methods (Figure 6 ).",
+                "Our approach excelled at including named entities for news and social media — categories where specific names are often important.",
+                "Our model selectively excluded named entities for e-commerce where specific names of people or places are typically not relevant.",
+                "The blogs in our dataset consisted of educational content (2 food, 2 lifestyle, and 2 travel) such that named entities were important for some blogs (travel) but not others (food).",
+                "Short descriptions obtained a higher number of named entities than long descriptions demonstrating the named entities were typically preserved during long to short description summarization for all description approaches."
+            ]
+        },
+        "7": {
+            "6.2": [
+                "Overall, all participants reported they would want to use the Chrome Extension in the future to get context-aware descriptions about images on the web.",
+                "Participants preferred context-aware descriptions to context-free descriptions 76% of the time in the first task (Figure 7 ) and 67% of the time in the second task (Figure 9 ).",
+                "Participants in the first task also rated context-aware descriptions significantly higher than context-free descriptions (GPT-4V) across all metrics (quality, imaginability, relevance, and plausibility) (Figure 7 )."
+            ]
+        },
+        "8": {
+            "6.2.1": [
+                "All 12 participants stated that they found context-specific terms in context-aware descriptions to be useful for understanding the image.",
+                "Participants frequently cited the context-specific terms in explaining why they chose a context-aware description over a context-free description (Figure 8 and 9 ).",
+                "While participant’s existing visual description tools and context-free descriptions lacked context-specific terms, the context-aware descriptions often provided contextual details (e.g., “Himalayas” instead of “Mountain Range” in Image 6).",
+                "Participants also highlighted that while their existing tools often left out names of people (e.g., GPT-4V provides “I’m sorry, but I can’t identify…the people in the image.” for images of people) our context-aware descriptions included the names of people (e.g., “Billie Eilish” instead of “a woman” in Image 1).",
+                "P9 explained how context-aware descriptions improved imaginability: “I was immersed because its giving me the names, my brain took a second parsing when it said ‘a man’, ‘woman’ in the other description, but [the context-aware descriptions] gives me names and I could easily relate.",
+                "It tells me about the White house, more specifics and details”.",
+                "P8 noted that the context-specific terms were particularly helpful when browsing an image he selected in the second task from his area of expertise: “I work for automotive industries, its got the key details very accurately, second one [context-aware description] is way way better.” (Figure 10 ).",
+                "While context-specific terms were beneficial when participants were familiar with the terms, participants noted difficulty interpreting terms they were not familiar with.",
+                "P4 and P7 both mentioned that they did not know what “Grammy” trophies looked like so they noted they would prefer a combination of the context-aware description “multiple golden Grammy trophies against a backdrop of blurred Grammy trophies” with the context-free description “multiple gold gramophone trophies”.",
+                "The long context-aware description included a similar explanation “multiple golden Grammy trophies, which are shaped like gramophones” and future work may also explore enabling participants to define a term on demand (Morris et al., 2018 ).",
+                "As we pre-selected 6 images in the first task, participants occasionally fell outside of the target audience of the page, such that the prevalence of context-specific terms could impede understanding.",
+                "For example, P2 highlighted for a dress description that they appreciated that the context-aware description highlighted all the features of the dress (e.g., thin straps, hem) so that they could get a mental image, but these descriptions did not work well for P9 who mentioned: “I personally don’t know what these mean, but I’m sure someone who shopped for dresses would like this description better.” The image shows a horizontal stacked bar chart of description preferences for participant-selected images in Task 2 of the user study with strongly prefer context-free, prefer context-free, neutral, prefer context-aware, strongly prefer context-aware labels.",
+                "Of the 24 images that were selected by the participants, context-free descriptions were strongly preferred and preferred for 1 and 4 images respectively, both context-free image description and context-aware image descriptions were equally preferred for 3 images, context-aware image descriptions were preferred and strongly preferred for 7 and 9 images respectively.",
+                "The image is from top to bottom.",
+                "On the top-left side there is an image of two red cars on a tar road.",
+                "To its right is the context-free description of the image that reads “The image shows modern sporty cars - a red Mercedes-Benz and a bright …on an asphalt road..The BMW is slightly ahead, hinting at a competition..”.",
+                "To the bottom-left, is an image of the webpage where the image appears.",
+                "The context-aware description of the image is present to the right of the image of the website and reads, “Two red German sports sedans, a Mercedes-AMG C43 … Mercedes displays its emblematic grille and dynamic headlights … and Maharashtra license plates…”."
+            ]
+        },
+        "9": {
+            "6.2": [
+                "Overall, all participants reported they would want to use the Chrome Extension in the future to get context-aware descriptions about images on the web.",
+                "Participants preferred context-aware descriptions to context-free descriptions 76% of the time in the first task (Figure 7 ) and 67% of the time in the second task (Figure 9 ).",
+                "Participants in the first task also rated context-aware descriptions significantly higher than context-free descriptions (GPT-4V) across all metrics (quality, imaginability, relevance, and plausibility) (Figure 7 )."
+            ]
+        },
+        "10": {
+            "6.2.1": [
+                "All 12 participants stated that they found context-specific terms in context-aware descriptions to be useful for understanding the image.",
+                "Participants frequently cited the context-specific terms in explaining why they chose a context-aware description over a context-free description (Figure 8 and 9 ).",
+                "While participant’s existing visual description tools and context-free descriptions lacked context-specific terms, the context-aware descriptions often provided contextual details (e.g., “Himalayas” instead of “Mountain Range” in Image 6).",
+                "Participants also highlighted that while their existing tools often left out names of people (e.g., GPT-4V provides “I’m sorry, but I can’t identify…the people in the image.” for images of people) our context-aware descriptions included the names of people (e.g., “Billie Eilish” instead of “a woman” in Image 1).",
+                "P9 explained how context-aware descriptions improved imaginability: “I was immersed because its giving me the names, my brain took a second parsing when it said ‘a man’, ‘woman’ in the other description, but [the context-aware descriptions] gives me names and I could easily relate.",
+                "It tells me about the White house, more specifics and details”.",
+                "P8 noted that the context-specific terms were particularly helpful when browsing an image he selected in the second task from his area of expertise: “I work for automotive industries, its got the key details very accurately, second one [context-aware description] is way way better.” (Figure 10 ).",
+                "While context-specific terms were beneficial when participants were familiar with the terms, participants noted difficulty interpreting terms they were not familiar with.",
+                "P4 and P7 both mentioned that they did not know what “Grammy” trophies looked like so they noted they would prefer a combination of the context-aware description “multiple golden Grammy trophies against a backdrop of blurred Grammy trophies” with the context-free description “multiple gold gramophone trophies”.",
+                "The long context-aware description included a similar explanation “multiple golden Grammy trophies, which are shaped like gramophones” and future work may also explore enabling participants to define a term on demand (Morris et al., 2018 ).",
+                "As we pre-selected 6 images in the first task, participants occasionally fell outside of the target audience of the page, such that the prevalence of context-specific terms could impede understanding.",
+                "For example, P2 highlighted for a dress description that they appreciated that the context-aware description highlighted all the features of the dress (e.g., thin straps, hem) so that they could get a mental image, but these descriptions did not work well for P9 who mentioned: “I personally don’t know what these mean, but I’m sure someone who shopped for dresses would like this description better.” The image shows a horizontal stacked bar chart of description preferences for participant-selected images in Task 2 of the user study with strongly prefer context-free, prefer context-free, neutral, prefer context-aware, strongly prefer context-aware labels.",
+                "Of the 24 images that were selected by the participants, context-free descriptions were strongly preferred and preferred for 1 and 4 images respectively, both context-free image description and context-aware image descriptions were equally preferred for 3 images, context-aware image descriptions were preferred and strongly preferred for 7 and 9 images respectively.",
+                "The image is from top to bottom.",
+                "On the top-left side there is an image of two red cars on a tar road.",
+                "To its right is the context-free description of the image that reads “The image shows modern sporty cars - a red Mercedes-Benz and a bright …on an asphalt road..The BMW is slightly ahead, hinting at a competition..”.",
+                "To the bottom-left, is an image of the webpage where the image appears.",
+                "The context-aware description of the image is present to the right of the image of the website and reads, “Two red German sports sedans, a Mercedes-AMG C43 … Mercedes displays its emblematic grille and dynamic headlights … and Maharashtra license plates…”."
+            ]
+        },
+        "11": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "3.1": [
+                "Prior work identified that the context of the image at a high level (e.g., source, purpose) might inform image descriptions (Stangl et al., 2020 , 2021 ; Kreiss et al., 2022 ) and that for social media posts, the post text can inform image captions (Gan et al., 2017 ; Srivatsan et al., 2023 ).",
+                "However, the context on the web is complex (Figure 2 ), and users may not want to manually enter information goals for each image.",
+                "As high-level guidelines suggest that context is important for deciding what to describe (Center, 2016 ; WebAIM, 2021 ; W3C, 2024 ), we aim to surface how low-level interpretations of context may impact image descriptions required for adding context to descriptions to inform system design.",
+                "To broadly understand what type of context on the web we may extract to inform context-aware image descriptions, we examined webpages across a variety of contexts (examples in Figure 2 ).",
+                "We noted types of webpage context and potential impacts on descriptions (Table 1 ).",
+                "Webpage context can guide description focus as the focus of the description depends on the purpose the image serves on the webpage (Kreiss et al., 2022 ).",
+                "For example, in the shopping example, the webpage title and adjacent text suggest the focus of the page is the 3 piece furniture set, and thus the furniture should be described in detail instead of the windows (Figure 2, Shopping).",
+                "Webpage context may also guide description tone and terminology as the tone and terms in the image description should be appropriate for the audience viewing the description (Center, 2016 ), the surrounding website text provides tone and terminology that may be used in the image description.",
+                "For example, identifying Stephen Curry in the image may be useful for social media followers of Stephen Curry (Figure 2, Social Media).",
+                "Terms in the article may help resolve potentially ambiguous elements in the image to improve description accuracy.",
+                "For example, if the image displays a partially submerged vehicle the caption may help clarify that the vehicle is a Ford Explorer rather than a Honda CRV (Figure 2 , News).",
+                "Finally, the image on the page alone and relative to other media and content may guide level of detail and presence of the description.",
+                "For example, the purpose of a main image on an e-commerce page may be informative (Consortium, 2018 ) and thus should receive detailed descriptions while small thumbnail images may be primarily for navigation and thus do not receive a detailed description (Consortium, 2018 ) (e.g., Figure 2, Shopping).",
+                "Purely decorative images based on the surrounding context may also not receive a description (Consortium, 2018 )."
+            ]
+        },
+        "2": {
+            "6.1.1": [
+                "We recruited 12 BLV participants who use screen readers to access information on the web and have experience using AI tools to describe images (Table 2 ).",
+                "We recruited participants using mailing lists.",
+                "Participants used a variety of screen readers (NVDA, Talkback, Jaws, VoiceOver) and AI tools (e.g., Google Chrome Descriptions, Seeing AI, Be My AI, Picture Smart AI).",
+                "Participants were totally blind (7 participants) or had some light perception (5 participants)."
+            ]
+        },
+        "3": {
+            "6.2.2": [
+                "Participants rated context-aware descriptions as more relevant to the source than context-free descriptions (Table 3 ).",
+                "All participants highlighted that the context-aware descriptions were particularly strong at highlighting relevant details in the e-commerce images (Image 3 and Image 5).",
+                "For example, in sofa listing (Image 5), P2 mentioned that while the context-free description explained the room, the context-aware description “focused on the sofa, that was what the image was about, I don’t care bout the light coming in, table, or the rug!",
+                "It went into details about the sofa, the wood color, back being tufted.” While 10 of 12 participants preferred the context-aware description for the sofa due to the concentration on relevant details (ignoring irrelevant details), the remaining two participants appreciated that the context-free descriptions provided more information about the relevant context as it could also inform their buying decision, as P11 described: “it gave me some detail about the product but it gave more about context, sofa was able to accept the table, how tall it was and how it could match against other pieces of furniture”.",
+                "Beyond e-commerce, participants appreciated the focus on relevant over irrelevant details for topic-focused articles.",
+                "For example, for an image on a food blog that P7 selected in the second task, the participant appreciated the focus on the food rather than the background: “It’s much more descriptive, it describes the food first, which is ideal on the food blog, its accompaniments, and then the setting.",
+                "Food is the main focus.",
+                "It is also easy to imagine this way, seems more organized.” Even when the context-aware and context-free descriptions included a similar distribution in the topics they described, the context-aware description often provided more specific details such that participants perceived the context-aware description as more relevant.",
+                "For example, P10 selected a painting for a description and preferred the context-aware description as it provided a higher quanitity of relevant details (e.g., the context-aware description mentioned “Wrinkles mark his forehead” whereas the context-free description left this out, and highlighted a “warm and indistinct” background rather than just “warm”) and included the subject’s name (e.g., “an oil painting of Rabindranath Tagore”)."
+            ],
+            "6.2.4": [
+                "Participants found the context-aware descriptions to be more plausible compared to the context-free descriptions (Table 3 ).",
+                "Context-aware descriptions described the images with terms from the image’s context, which assured the participants that the descriptions are likely to be accurate.",
+                "P7 said, “I trust it higher because some of the details it said on the webpage, it also said in the description.”.",
+                "Using the same terms as the website also made them less verbose unlike context-free descriptions which do not account for context while describing an image.",
+                "P7, P9, and P10 also reported that for e-commerce websites, their trust in context-free descriptions was lower because context-free descriptions provided high-level overview of the product with focus on the background or details of the model showing the product, rather than product details.",
+                "In contrast, one participant expressed that they find it hard to trust detailed product descriptions: “Love the outfit description!",
+                "but the more details it gets into, the less trust I have, because I automatically think that it is hallucinating and that’s just my issues.” (P7).",
+                "P7 still rated the description generated by our system higher than the context-free description.",
+                "P5 also mentioned that the descriptions from both the context-free and context-aware models for products were surprisingly detailed and thus they would suspect potential hallucinations based on prior experience with AI models."
+            ]
+        },
+        "4": {}
+    },
+    "image_result": {
+        "5": {
+            "5.3": {
+                "related_sentences_ids": [
+                    0,
+                    1
+                ]
+            }
+        },
+        "6": {
+            "5.3": {
+                "related_sentences_ids": [
+                    12,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21
+                ]
+            }
+        },
+        "7": {
+            "6.2": {
+                "related_sentences_ids": [
+                    1,
+                    2
+                ]
+            }
+        },
+        "8": {
+            "6.2.1": {
+                "related_sentences_ids": [
+                    1,
+                    12,
+                    13
+                ]
+            }
+        },
+        "9": {
+            "6.2": {
+                "related_sentences_ids": [
+                    1
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13
+                ]
+            }
+        },
+        "2": {
+            "6.1.1": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3
+                ]
+            }
+        },
+        "3": {
+            "6.2.2": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            },
+            "6.2.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,502 @@
+{
+    "title": "Attitude Estimation via Matrix Fisher Distributions on SO(3) Using Non-Unit Vector Measurements",
+    "abstract": "This note presents a novel Bayesian attitude estimator with the matrix Fisher distribution on the special orthogonal group, which can smoothly accommodate both unit and non-unit vector measurements. The posterior attitude distribution is proven to be a matrix Fisher distribution with the assumption that non-unit vector measurement errors follow the isotropic Gaussian distributions and unit vector measurements follow the von-Mises Fisher distributions. Next, a global unscented transformation is proposed to approximate the full likelihood distribution with a matrix Fisher distribution for more generic cases of vector measurement errors following the non-isotropic Gaussian distributions. Following these, a Bayesian attitude estimator with the matrix Fisher distribution is constructed. Numerical examples are then presented. The proposed estimator exhibits advantageous performance compared with the previous attitude estimator with matrix Fisher distributions and the classic multiplicative extended Kalman filter in the case of non-unit vector measurements.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Attitude estimation has been studied with the measurement of angular rate gyros and body-frame observations of reference vectors since the 1960s [1  ###reference_b1###]. One of the major challenges in dealing with the uncertainty in the estimation is that the attitude of a rigid body evolves on a nonlinear, compact manifold, which is referred to as the special orthogonal group . The multiplicative extended Kalman filter (MEKF) with quaternions [2  ###reference_b2###] [3  ###reference_b3###] is a milestone in the development of attitude estimation, which avoids the singularities caused by three-parameter attitude representations. More recently, the invariant extended Kalman filter (IEKF) was developed with more geometric properties of attitude system introduced [4  ###reference_b4###, 5  ###reference_b5###, 6  ###reference_b6###] and was applied to\nthe attitude estimation of spacecraft [7  ###reference_b7###]. Despite the success that the MEKF and IEKF methods have achieved, Gaussian distributions on Euclidean space are used to locally represent the uncertainty of attitude and the resulting errors are not negligible especially when attitude uncertainty is large [8  ###reference_b8###]. The importance of defining probability distributions properly on the Lie groups for attitude estimation has been increasingly noticed among the robotics community [5  ###reference_b5###].\nSeveral recent attempts have been made to construct estimators with probability distributions directly defined on . There have been efforts to apply the directional statistics [9  ###reference_b9###], a branch of statistics that studies random variables and matrices on compact manifolds, to attitude estimation. The matrix Fisher distribution, introduced in [9  ###reference_b9###], is a compact form of an exponential density model provided by directional statistics. Based on the matrix Fisher distribution on , a Bayesian estimator was constructed in [10  ###reference_b10###] and further developed in [8  ###reference_b8###] and [11  ###reference_b11###].\nAlthough a series of works on Bayesian estimators with the matrix Fisher distribution showed particular advantages in dealing with large initial errors and measurement uncertainty, these filters narrowly constrain the noise model of vector measurements. In [10  ###reference_b10###], [8  ###reference_b8###], and [11  ###reference_b11###], the vector measurements are assumed to be unit and to follow the von-Mises Fisher distribution [12  ###reference_b12###] on the two-dimensional sphere . The assumption ensures that the posterior distribution is a matrix Fisher distribution. However, the unit assumption of vector measurement does not apply to some widely used sensors, such as magnetometers and accelerometers. For non-unit vector measurements, additive errors characterized by Gaussian distributions are used to model sensor noise. Directly normalizing non-unit vector measurements and approximating the isotropic additive Gaussian noise with the von-Mises Fisher distribution for using these estimators can cause loss of accuracy [13  ###reference_b13###]. Moreover, only one scalar parameter in the von-Mises Fisher distribution is defined to describe the dispersion of normalized vectors. Therefore, it is difficult to characterize non-isotropic stochastic errors. Therefore, it is more direct and precise to design attitude estimators via the matrix Fisher distribution that can accommodate non-unit measurements without normalization, which has not been addressed so far and is considered in this note.\nIn this note, we design a Bayesian estimator for attitude estimation with the matrix Fisher distribution, which can accommodate both unit and non-unit vector measurements. The proposed estimator maintains the advantages over the classic MEKF. Meanwhile, compared with the previous estimator with the matrix Fisher distribution, it can more accurately deal with non-unit vector measurement without normalization. In the proposed estimator, vector measurements with isotropic and non-isotropic additive Gaussian noise are treated respectively with different methods. For the former, we prove that the posterior distribution of attitude is a matrix Fisher distribution when non-unit vector measurements follow the isotropic Gaussian distribution and unit vector measurements follow the von-Mises Fisher distribution in Theorem 1  ###reference_1###. This theorem extends the application scope of Theorem 3.2 in [10  ###reference_b10###] to more generic cases. For the latter, a novel unscented transformation is proposed to propagate uncertainty between the 3-dimensional Euclidean space and , without using any local coordinates. Unlike the related works in [14  ###reference_b14###] and [15  ###reference_b15###], the proposed unscented transformation propagates uncertainty between two different manifolds instead of the same manifolds. Numerical simulations show that the proposed estimator demonstrates an advantageous performance compared with the MEKF and the estimator presented in [10  ###reference_b10###] in challenging circumstances."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Preliminaries",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Notations and Relevant Properties",
+            "text": "Throughout this note, the -dimensional Euclidean space is denoted by , and the  identity matrix is denoted by . The three-dimensional orthogonal group  is defined as \nwhich consists of two disconnected subsets with different determinants. The component with a determinant of  is referred to as the 3-dimensional special orthogonal group and is denoted by . The Lie algebra of  is denoted by , and the map  is an isometry between  and  and  denotes its inverse map. The trace of a matrix is denoted by  and the function  is abbreviated as . The symmetric matrix  is positive definite if all eigenvalues are positive, denoted by .\nThe first moment of the random variable  is denoted by . A random variable  following the Gaussian distribution with mean  and covariance matrix  is denoted by .\nThe following equations will be used repeatedly. For any  and ,"
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Matrix Fisher Distributions on SO(3)",
+            "text": "The matrix Fisher distribution was originally developed for the Stiefel manifold, and more recently, has been applied to the special orthogonal group to represent global uncertainty in attitude estimation. The probability density function (PDF) of a random rotation matrix  is defined as\nwhere  is a parameter and  is the normalized constant. The normalized constant  is calculated by , where  is a bi-invariant Haar measure. The parameter  can always be decomposed via proper singular value decomposition (SVD) [16  ###reference_b16###] as follows\nwhere  and  with . Given a random rotation matrix , the first moment of  is given by [10  ###reference_b10###]\nThe mean attitude of the matrix Fisher distribution is defined as the attitude that maximizes the density function as well as minimizes the mean squared error, and is given by ."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "System Models",
+            "text": "Consider a rigid body with its body-fixed frame denoted by . Then the attitude of the rigid body is the orientation of  relative to  expressed in , which can be represented by a rotation matrix  with its -element given by , where  is the -th standard base of  and  is the -th standard base of . When both  and  are right-handed orthonormal frames, we have .\nThe attitude kinematics model, which describes the attitude evolution on  and propagates uncertainty of attitude, is considered as [10  ###reference_b10###],\nwhere the vector  represents the angular velocity with respect to  expressed in , and it is measured by rate gyroscopes. The vector  is a three-dimensional Wiener process and the matrix  describes the strength of the measurement noise. We assume that time is discretized by a sequence  with a fixed time step , and that  remains constant within each time interval . The equation (3  ###reference_###) is then discretized into\nwhere  is the stochastic increment of the Wiener processes over a time step, which is a Gaussian with , where . Meanwhile, the analytic expression of the first moment of attitude following the matrix Fisher distribution along (4  ###reference_###) is\nDenote the -th reference vector at  as  in  and the corresponding measurement as  in . The measurement model for attitude sensors is given by\nwhere  represents the random error, which is zero-mean Gaussian with\nthe covariance matrix , such that . Vector measurements are assumed to be independent of each other, i.e."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Bayesian Estimator with the Matrix Fisher Distribution",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "The Posterior Distribution for the Isotropic Gaussian Distribution",
+            "text": "To construct the attitude Bayesian estimator with the matrix Fisher distribution, we first show the relation between the posterior attitude probability distribution and the matrix Fisher distribution. The following theorem can accommodate both unit vector measurements following the von-Mises distribution and non-unit vector measurements following the isotopic Gaussian distribution, and thus extends the application scope of Theorem 3.2 in [10  ###reference_b10###] to include various vector measurements.\nSuppose that the prior attitude distribution is a matrix Fisher distribution with parameter . Consider a set of mutually independent vector measurements  in  with corresponding reference vectors  in , of which the first  non-unit vector measurements follows (6  ###reference_###) for some  and the remaining  unit vector measurements are characterized by\nwhere  is the concentration parameter and  is the hyperbolic sine function. Then, the posterior attitude distribution for  is also a matrix Fisher distribution satisfying\nAccording to (6  ###reference_###) and (7  ###reference_###), the first  vector measurements obey the Gaussian distribution as\nand the remaining  unit vector measurements follow the von-Mises Fisher distribution as\nLet . According to Bayes’ rule, we have\nwhere  is the prior attitude distribution, which is assumed to be a matrix Fisher distribution. Substituting (1  ###reference_###) into (12  ###reference_###), we have\nConducting algebraic transformation to  yields\nApplying the cyclic permutation property of the trace operator and symmetry of  to  in (3.1  ###reference_###), we have\nThen rearranging  in (13  ###reference_###), we have\nBecause the random variable in the posterior is ,  in (3.1  ###reference_###) is a constant. Substitute  into (13  ###reference_###), then we have\nBesides, we have\nand because ,  is constant. Additionally, using the invariance of trace operators under transpose, (13  ###reference_###) can be written as,\nwhich verifies (1  ###reference_###).\nTheorem 1  ###reference_1### also provides a new perspective to explain the effectiveness of the SVD method [16  ###reference_b16###]. When the prior distribution is a uniform distribution on  and vector measurement errors follow the isotropic distribution, we show that the result of the SVD method is the same as the maximum posterior estimation (MAP) in Proposition 2  ###reference_2###.\nConsider a set of unit and non-unit vector measurements  in  defined as Theorem 1  ###reference_1###. Supposing that the prior attitude distribution is the uniform distribution on , whose probability density function is given by  with . The MAP of attitude is the same as the attitude given by the SVD method with weights given by  for  and  for .\nSee Appendix A."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Unscented Transformation with Matrix Fisher Distributions",
+            "text": "While the application of Bayes’ rule is convenient for constructing estimators with matrix Fisher distributions, the full likelihood attitude distribution can can make the posterior distribution difficult to specify mathematically when measurement models fail to satisfy the assumptions in Section 4 or [10  ###reference_b10###]. In particular, when vector measurement errors follow the non-isotropic Gaussian distribution, the derivation in Theorem 4.1 does not hold and the posterior attitude distribution is rewritten as\nwhich indicates that the posterior attitude distribution is a more complex probability distribution compared to the matrix Fisher distribution. The normalization constant and other statistics of posterior distribution are difficult to calculate even if , as underlined in [17  ###reference_b17###] and [18  ###reference_b18###].\nIn order to mitigate the computational burden caused by the complex posterior distribution, this subsection proposes a global unscented transformation to obtain an approximated likelihood probability distribution. It maintains the form of a matrix Fisher distribution even when the vector measurement errors are characterized by the non-isotropic Gaussian distributions. The detailed steps of the unscented transformation are presented as follows.\n(Unscented Transformation) Consider a set of vector measurements  in  and corresponding reference vectors  in . Firstly, for each vector measurement , a set of  sigma points are given by\nwhere  for  and  for .\nThe vector  is the -th column vector of the matrix . The parameter  is the dimensionality of vector measurements and  is dimensionless empirical parameters. In the context of attitude estimation, .\nSecondly, for the -th sigma point of the -th vector measurement, a set of vectors is constructed to obtain , which are given by\nThen, the SVD method is applied to calculate the corresponding attitude with  and the reference vector set , yielding\nFinally, the first moment of attitude  is approximated by\nwhere the corresponding weight  is given by  for  and , and  for  .\nIn the general unscented Kalman filter, the full distribution of the state after nonlinear transformation is approximated by a Gaussian distribution. In the proposed unscented transformation, the matrix Fisher distribution is used to approximate the full distribution such that the uncertainty of the state  can be represented globally and no local coordinates are introduced.\nNext, we demonstrate that the first moments generated by the proposed unscented transformation are accurate up to at least the third order.\nConsider the first moment given by the unscented transformation in 3  ###reference_3###. The accuracy of the approximated first moment  is up to the 3rd order when vector measurement errors follow the Gaussian distribution.\nSee Appendix B."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Attitude Estimator",
+            "text": "We integrate Theorem 1  ###reference_1### and the proposed unscented transformation to obtain an attitude estimator with the matrix Fisher distribution that accommodates both unit and non-unit vector measurements. Equation (2.3  ###reference_###) is used to propagate uncertainty along the attitude kinematics. The estimator is summarized in Algorithm 1  ###reference_###."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Numerical Examples",
+            "text": "We compare the proposed estimator, the attitude estimator presented in [10  ###reference_b10###] and the MEKF method in three different cases. In all three cases, we consider the rotational motion of a 3D pendulum [19  ###reference_b19###] as the true attitude and angular velocity. The initial attitude and angular velocity are given as  and  respectively. The attitude is assumed to be estimated with vector and angular velocity measurements at rates of 10 Hz and 50 Hz respectively. The vector measurement errors follow the Gaussian distribution with zero mean and covariance that varies by case. The white noise of angular velocity measurements is Gaussian with , where . For each case, the simulation time is  and the time step is .\nThe SVD method is utilized to estimate the attitude directly from vector measurements and calculate the measurement errors. All sets of simulations run 50 times.\nTo compare the two proposed estimators with the Bayesian estimator in [10  ###reference_b10###] when using non-unit vector measurements, we use a direct method to approximate the directional distribution of measurement vector disturbed by isotropic Gaussian noise with the von-Mises Fisher distribution presented in [20  ###reference_b20###]. For a measurement vector characterized by , the possibility distribution density of normalized vector measurement  is given by\nwhere  and . For the more general situation , it is impossible for  in the von-Mises distribution to approximate all characteristics of non-isotropic dispersion described by . Therefore,  is set as  to approximate the average dispersion characteristics of normalized vector measurement ."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Case : Isotropic Measurement Noises",
+            "text": "In this subsection, the measurement errors are chosen to be isotropic with  and the initial parameter of the matrix Fisher distribution is\nimplying the initial attitude information input to the estimators has a large error and low confidence. For the MEKF method, the corresponding degree of uncertainty is given . The results of the Bayesian attitude estimator (BE) proposed in Section 3  ###reference_###, the Bayesian estimator presented in [21  ###reference_b21###] with normalization (NormBE) , and the MEKF method are provided in Fig. 1  ###reference_### and Table 1  ###reference_### for comparison and the shadow in the figure represents an envelope of 95% confidence.\n###figure_1### For the two estimators based on the matrix Fisher distribution, the attitude estimation errors rapidly decrease to a low level from the large initial error within 0.2 seconds, while the estimation error of MEKF descends to the same level until  seconds. Due to the fast convergence rate, both estimators yield smaller mean attitude estimation errors than MEKF. Because NormBE needs approximate measurement uncertainty with the von-Mises Fisher distribution, which introduces more errors. Therefore, the accuracy of NormBE is slightly lower than BE. Additionally, the uncertainty of BE and NormBE decreases in a manner compatible with estimation errors, while the uncertainty of MEKF descends rapidly when the estimation error is still large. This implies that the uncertainty prediction given by MEKF is misleading."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Case : Non-isotropic Measurement Noises",
+            "text": "In this subsection, the vector measurement error is chosen to be non-isotropic with  and the initial parameters are set the same as those in . The performance of BE, NormBE, and MEKF is summarized in Fig. 2  ###reference_### and Table 2  ###reference_### for comparison.\n###figure_2### It can be observed that, even in the presence of non-isotropic measurement noise, the estimators with the matrix Fisher distribution outperform MEKF in terms of accuracy, similar to Case . Meanwhile, the accuracy descending caused by normalization is more significant, due to the difficulty for the von-Mises Fisher distribution to approximate non-isotropic noise. Although the underlying posterior attitude distribution is not a matrix Fisher distribution in Case , the proposed estimator performs well and faster convergences to smaller errors than NormBE. Moreover, the proposed estimator consumes almost the same calculation time as the previous Bayesian estimator with the matrix Fisher distribution, which implies that the estimator presented in this note is more effective in the case of non-isotropic measurement noise."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Case : Large Uncertainty of Angular Velocity Measurements",
+            "text": "In this subsection, the white noise of angular velocity is Gaussian with , where  and the measurement errors are chosen to be isotropic with . Other parameters are set the same as those in . The angular velocity measurements are distributed with greater noise than the typical value and vector measurement uncertainty is also large, which simulates the conditions that measurements are subject to strong interference. The performance of BE, NormBE, and MEKF are summarized in Fig. 3  ###reference_###, Fig. 4  ###reference_### and Table 3  ###reference_### for comparison and the shadow in the figure represents a 95% confidence interval.\n###figure_3### In , the convergence of MEKF accelerates compared with  but is still slower than the proposed estimator and NormBE. The reason is that the confidence in wrong attitude estimation decreases more rapidly during propagation than  due to larger angular velocity measurement noise. Therefore, the wrong information propagated from the initial state with large error is filtered out much faster. Although MEKF acquires a significant promotion in convergence rate due to the large uncertainty of angular velocity measurements, the proposed estimator maintains advantages over MEKF in both convergence rate and accuracy. Meanwhile, the proposed estimator is still more accurate than the estimator with normalization. The Fig. 4  ###reference_### demonstrates that these advantages are also related to smaller steady-state errors of the proposed estimator compared with NormBE.\n###figure_4###"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this note, we develop a Bayesian attitude estimator with matrix Fisher distribution that can accommodate both unit and non-unit vector measurements without normalization. A new theorem and a novel unscented transformation are presented to deal with non-unit vector measurements with isotropic and non-isotropic Gaussian noise, respectively. The proposed estimator exhibits advantages compared with the previous Bayesian estimator [10  ###reference_b10###] with normalization and the classic MEKF in three different simulation examples. Moreover, the proposed theory and novel unscented transformation allow to propagate the uncertainty from  to , and are fundamental contributions that can be applied to more generic estimation problems."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Appendix A: Proof of Proposition 2",
+            "text": "When the prior attitude distribution is a uniform distribution on , the probability density function of posterior attitude distribution is\nwhere parameter  is given by\nAccording to properties of the matrix Fisher distribution on , the MAP is yielded by\nwhere  and  are obtained by proper SVD of .\nOn the other hand, for SVD method, the Wahba loss function in [22  ###reference_b22###] is\nwhere .\nThe proper SVD is given by\nwhere . Thus, the attitude estimation given by SVD method is\nwhich is same as the result given by MAP."
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Appendix B: Proof of Proposition 4",
+            "text": "Noting that  denotes vector measurements without noise, the corresponding attitude matrix is given by (21  ###reference_###) and (22  ###reference_###) in section 5 and it is abbreviated as\nNoting that the actual measurement result is  and applying differential operator  yields\nwhere  is vector dot product. The Taylor series expansion of  at  is given by\nVector measurement errors are assumed to follow Gaussian distribution, which is centrally symmetric. Therefore, the first moment of  is computed as\nwhere  is covariance matrix of . Without loss of generality, vector measurements are assumed to be independent of each other, and thus  is a block diagonal matrix as follows:\nNoting that , the matrix  is given by\nThe Taylor series expansion of  at  is\nBecause the sigma point is selected symmetrically and\nthe  in Definition 3 is\nwhose first four terms are exactly the same as (B.4)."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Averaged error after </figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.3.3\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.3.3.2.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S4.T1.3.3.2.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.3.3.2.1.2\">Mea.</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.3.3.2.1.3\">MEKF</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.3.3.2.1.4\">BE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T1.3.3.2.1.5\">NormBE</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.3.3.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.3.3.1.1\">est. err.(<sup class=\"ltx_sup\" id=\"S4.T1.3.3.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T1.3.3.1.1.1.1\">∘</span></sup>)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.3.3.1.2\">18.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.3.3.1.3\">15.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.3.3.1.4\">4.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.3.3.1.5\">4.71</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.3.3.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T1.3.3.3.2.1\">time(s)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T1.3.3.3.2.2\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T1.3.3.3.2.3\">0.83</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T1.3.3.3.2.4\">11.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T1.3.3.3.2.5\">10.38</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: Averaged error after "
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Averaged error after </figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.3.3\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.3.3.2.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S4.T2.3.3.2.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.3.3.2.1.2\">Mea.</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.3.3.2.1.3\">MEKF</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.3.3.2.1.4\">BE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.3.3.2.1.5\">NormBE</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.3.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.3.1.1\">est. err.(<sup class=\"ltx_sup\" id=\"S4.T2.3.3.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T2.3.3.1.1.1.1\">∘</span></sup>)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.3.1.2\">20.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.3.1.3\">14.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.3.1.4\">4.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.3.1.5\">5.18</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.3.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.3.3.3.2.1\">time(s)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.3.3.3.2.2\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.3.3.3.2.3\">0.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.3.3.3.2.4\">11.12</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.3.3.3.2.5\">11.06</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Averaged error after "
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Averaged error after </figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.3.3\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.3.3.2.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S4.T3.3.3.2.1.1\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.3.3.2.1.2\">Mea.</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.3.3.2.1.3\">MEKF</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.3.3.2.1.4\">BE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T3.3.3.2.1.5\">NormBE</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.3.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.1.1\">est. err.(<sup class=\"ltx_sup\" id=\"S4.T3.3.3.1.1.1\"><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.3.3.1.1.1.1\">∘</span></sup>)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.1.2\">33.92</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.1.3\">16.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.1.4\">13.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.3.3.1.5\">13.59</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.3.3.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.3.3.3.2.1\">time(s)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.3.3.3.2.2\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.3.3.3.2.3\">0.82</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.3.3.3.2.4\">8.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T3.3.3.3.2.5\">7.96</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Averaged error after "
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.11566v2_figure_1.png",
+            "caption": "Figure 1: Case I𝐼Iitalic_I: Isotropic Measurement Noises",
+            "url": "http://arxiv.org/html/2410.11566v2/x1.png"
+        },
+        "2": {
+            "figure_path": "2410.11566v2_figure_2.png",
+            "caption": "Figure 2: Case I⁢I𝐼𝐼IIitalic_I italic_I: Non-isotropic Measurement Noises",
+            "url": "http://arxiv.org/html/2410.11566v2/x2.png"
+        },
+        "3": {
+            "figure_path": "2410.11566v2_figure_3.png",
+            "caption": "Figure 3: Case I⁢I⁢I𝐼𝐼𝐼IIIitalic_I italic_I italic_I: Large Measurement Uncertainty",
+            "url": "http://arxiv.org/html/2410.11566v2/x3.png"
+        },
+        "4": {
+            "figure_path": "2410.11566v2_figure_4.png",
+            "caption": "Figure 4: Case I⁢I⁢I𝐼𝐼𝐼IIIitalic_I italic_I italic_I: Steady-State Errors",
+            "url": "http://arxiv.org/html/2410.11566v2/x4.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Survey of Nonlinear Attitude Estimation Methods.",
+                "author": "John L. Crassidis, F. Landis Markley, and Yang Cheng.",
+                "venue": "Journal of Guidance, Control, and Dynamics, 30(1):12–28, January 2007.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Kalman Filtering for Spacecraft Attitude Estimation.",
+                "author": "E.J. Lefferts, F.L. Markley, and M.D. Shuster.",
+                "venue": "Journal of Guidance, Control, and Dynamics, 5(5):417–429, September 1982.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Attitude error representations for kalman filtering.",
+                "author": "F Landis Markley.",
+                "venue": "Journal of guidance, control, and dynamics, 26(2):311–317, 2003.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Left-invariant extended Kalman filter and attitude estimation.",
+                "author": "Silvere Bonnabel.",
+                "venue": "In 2007 46th IEEE Conference on Decision and Control, pages 1027–1032, New Orleans, LA, USA, 2007. IEEE.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Invariant Kalman Filtering.",
+                "author": "Axel Barrau and Silvère Bonnabel.",
+                "venue": "Annual Review of Control, Robotics, and Autonomous Systems, 1(1):237–257, May 2018.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Invariant extended Kalman filter on matrix Lie groups.",
+                "author": "Karmvir Singh Phogat and Dong Eui Chang.",
+                "venue": "Automatica, 114:108812, 2020.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Quaternion Invariant Extended Kalman Filtering for Spacecraft Attitude Estimation.",
+                "author": "Haichao Gui and Anton H. J. de Ruiter.",
+                "venue": "Journal of Guidance, Control, and Dynamics, 41(4):863–878, April 2018.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Matrix fisher–gaussian distribution on  and bayesian attitude estimation.",
+                "author": "Weixin Wang and Taeyoung Lee.",
+                "venue": "IEEE Transactions on Automatic Control, 67(5):2175–2191, 2021.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Directional Statistics.",
+                "author": "Kanti V. Mardia and Peter E. Jupp, editors.",
+                "venue": "Wiley Series in Probability and Statistics. John Wiley & Sons, Inc., Hoboken, NJ, USA, January 1999.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Bayesian attitude estimation with the matrix Fisher distribution on SO (3).",
+                "author": "Taeyoung Lee.",
+                "venue": "IEEE Transactions on Automatic Control, 63(10):3377–3392, 2018.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "On the observability of attitude with single direction measurements.",
+                "author": "Weixin Wang, Kanishke Gamagedara, and Taeyoung Lee.",
+                "venue": "IEEE Transactions on Automatic Control, 67(9):4986–4993, 2022.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Applied directional statistics: modern methods and case studies.",
+                "author": "Christophe Ley and Thomas Verdebout.",
+                "venue": "CRC Press, 2018.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "A note about gaussian statistics on a sphere.",
+                "author": "Alan D Chave.",
+                "venue": "Geophysical Journal International, 203(2):893–895, 2015.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Unscented von mises–fisher filtering.",
+                "author": "Gerhard Kurz, Igor Gilitschenski, and Uwe D Hanebeck.",
+                "venue": "IEEE Signal Processing Letters, 23(4):463–467, 2016.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Global unscented attitude estimation via the matrix fisher distributions on so (3).",
+                "author": "Taeyoung Lee.",
+                "venue": "In 2016 American Control Conference (ACC), pages 4942–4947. IEEE, 2016.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Attitude determination using vector observations and the singular value decomposition.",
+                "author": "F. Landis Markley.",
+                "venue": "Journal of the Astronautical Sciences, 36(3):245–258, 1988.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Saddlepoint approximations for the bingham and fisher–bingham normalising constants.",
+                "author": "Alfred Kume and Andrew TA Wood.",
+                "venue": "Biometrika, 92(2):465–476, 2005.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Statistics of orthogonal axial frames.",
+                "author": "R Arnold and PE Jupp.",
+                "venue": "Biometrika, 100(3):571–586, 2013.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Lie group variational integrators for the full body problem.",
+                "author": "Taeyoung Lee, Melvin Leok, and N. Harris McClamroch.",
+                "venue": "Computer Methods in Applied Mechanics and Engineering, 196(29-30):2907–2924, May 2007.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Gaussian statistics for palaeomagnetic vectors.",
+                "author": "Jeffrey J Love and CG Constable.",
+                "venue": "Geophysical Journal International, 152(3):515–565, 2003.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Bayesian attitude estimation with approximate matrix fisher distributions on so (3).",
+                "author": "Taeyoung Lee.",
+                "venue": "In 2018 IEEE Conference on Decision and Control (CDC), pages 5319–5325. IEEE, 2018.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "A least squares estimate of satellite attitude.",
+                "author": "Grace Wahba.",
+                "venue": "SIAM review, 7(3):409–409, 1965.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.11566v2",
+    "Chart": [
+        "1",
+        "2",
+        "3",
+        "4"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "4.1": [
+                "In this subsection, the measurement errors are chosen to be isotropic with and the initial parameter of the matrix Fisher distribution is implying the initial attitude information input to the estimators has a large error and low confidence.",
+                "For the MEKF method, the corresponding degree of uncertainty is given .",
+                "The results of the Bayesian attitude estimator (BE) proposed in Section 3 , the Bayesian estimator presented in [21 ] with normalization (NormBE) , and the MEKF method are provided in Figure 1 and Table 1 for comparison and the shadow in the figure represents an envelope of 95% confidence.",
+                "For the two estimators based on the matrix Fisher distribution, the attitude estimation errors rapidly decrease to a low level from the large initial error within 0.2 seconds, while the estimation error of MEKF descends to the same level until seconds.",
+                "Due to the fast convergence rate, both estimators yield smaller mean attitude estimation errors than MEKF.",
+                "Because NormBE needs approximate measurement uncertainty with the von-Mises Fisher distribution, which introduces more errors.",
+                "Therefore, the accuracy of NormBE is slightly lower than BE.",
+                "Additionally, the uncertainty of BE and NormBE decreases in a manner compatible with estimation errors, while the uncertainty of MEKF descends rapidly when the estimation error is still large.",
+                "This implies that the uncertainty prediction given by MEKF is misleading."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "In this subsection, the vector measurement error is chosen to be non-isotropic with and the initial parameters are set the same as those in .",
+                "The performance of BE, NormBE, and MEKF is summarized in Figure 2 and Table 2 for comparison.",
+                "It can be observed that, even in the presence of non-isotropic measurement noise, the estimators with the matrix Fisher distribution outperform MEKF in terms of accuracy, similar to Case .",
+                "Meanwhile, the accuracy descending caused by normalization is more significant, due to the difficulty for the von-Mises Fisher distribution to approximate non-isotropic noise.",
+                "Although the underlying posterior attitude distribution is not a matrix Fisher distribution in Case , the proposed estimator performs well and faster convergences to smaller errors than NormBE.",
+                "Moreover, the proposed estimator consumes almost the same calculation time as the previous Bayesian estimator with the matrix Fisher distribution, which implies that the estimator presented in this note is more effective in the case of non-isotropic measurement noise."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "In this subsection, the white noise of angular velocity is Gaussian with , where and the measurement errors are chosen to be isotropic with .",
+                "Other parameters are set the same as those in .",
+                "The angular velocity measurements are distributed with greater noise than the typical value and vector measurement uncertainty is also large, which simulates the conditions that measurements are subject to strong interference.",
+                "The performance of BE, NormBE, and MEKF are summarized in Figure 3 , Figure 4 and Table 3 for comparison and the shadow in the figure represents a 95% confidence interval.",
+                "In , the convergence of MEKF accelerates compared with but is still slower than the proposed estimator and NormBE.",
+                "The reason is that the confidence in wrong attitude estimation decreases more rapidly during propagation than due to larger angular velocity measurement noise.",
+                "Therefore, the wrong information propagated from the initial state with large error is filtered out much faster.",
+                "Although MEKF acquires a significant promotion in convergence rate due to the large uncertainty of angular velocity measurements, the proposed estimator maintains advantages over MEKF in both convergence rate and accuracy.",
+                "Meanwhile, the proposed estimator is still more accurate than the estimator with normalization.",
+                "The Figure 4 demonstrates that these advantages are also related to smaller steady-state errors of the proposed estimator compared with NormBE."
+            ]
+        },
+        "4": {
+            "4.3": [
+                "In this subsection, the white noise of angular velocity is Gaussian with , where and the measurement errors are chosen to be isotropic with .",
+                "Other parameters are set the same as those in .",
+                "The angular velocity measurements are distributed with greater noise than the typical value and vector measurement uncertainty is also large, which simulates the conditions that measurements are subject to strong interference.",
+                "The performance of BE, NormBE, and MEKF are summarized in Figure 3 , Figure 4 and Table 3 for comparison and the shadow in the figure represents a 95% confidence interval.",
+                "In , the convergence of MEKF accelerates compared with but is still slower than the proposed estimator and NormBE.",
+                "The reason is that the confidence in wrong attitude estimation decreases more rapidly during propagation than due to larger angular velocity measurement noise.",
+                "Therefore, the wrong information propagated from the initial state with large error is filtered out much faster.",
+                "Although MEKF acquires a significant promotion in convergence rate due to the large uncertainty of angular velocity measurements, the proposed estimator maintains advantages over MEKF in both convergence rate and accuracy.",
+                "Meanwhile, the proposed estimator is still more accurate than the estimator with normalization.",
+                "The Figure 4 demonstrates that these advantages are also related to smaller steady-state errors of the proposed estimator compared with NormBE."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1": [
+                "In this subsection, the measurement errors are chosen to be isotropic with and the initial parameter of the matrix Fisher distribution is implying the initial attitude information input to the estimators has a large error and low confidence.",
+                "For the MEKF method, the corresponding degree of uncertainty is given .",
+                "The results of the Bayesian attitude estimator (BE) proposed in Section 3 , the Bayesian estimator presented in [21 ] with normalization (NormBE) , and the MEKF method are provided in Figure 1 and Table 1 for comparison and the shadow in the figure represents an envelope of 95% confidence.",
+                "For the two estimators based on the matrix Fisher distribution, the attitude estimation errors rapidly decrease to a low level from the large initial error within 0.2 seconds, while the estimation error of MEKF descends to the same level until seconds.",
+                "Due to the fast convergence rate, both estimators yield smaller mean attitude estimation errors than MEKF.",
+                "Because NormBE needs approximate measurement uncertainty with the von-Mises Fisher distribution, which introduces more errors.",
+                "Therefore, the accuracy of NormBE is slightly lower than BE.",
+                "Additionally, the uncertainty of BE and NormBE decreases in a manner compatible with estimation errors, while the uncertainty of MEKF descends rapidly when the estimation error is still large.",
+                "This implies that the uncertainty prediction given by MEKF is misleading."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "In this subsection, the vector measurement error is chosen to be non-isotropic with and the initial parameters are set the same as those in .",
+                "The performance of BE, NormBE, and MEKF is summarized in Figure 2 and Table 2 for comparison.",
+                "It can be observed that, even in the presence of non-isotropic measurement noise, the estimators with the matrix Fisher distribution outperform MEKF in terms of accuracy, similar to Case .",
+                "Meanwhile, the accuracy descending caused by normalization is more significant, due to the difficulty for the von-Mises Fisher distribution to approximate non-isotropic noise.",
+                "Although the underlying posterior attitude distribution is not a matrix Fisher distribution in Case , the proposed estimator performs well and faster convergences to smaller errors than NormBE.",
+                "Moreover, the proposed estimator consumes almost the same calculation time as the previous Bayesian estimator with the matrix Fisher distribution, which implies that the estimator presented in this note is more effective in the case of non-isotropic measurement noise."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "In this subsection, the white noise of angular velocity is Gaussian with , where and the measurement errors are chosen to be isotropic with .",
+                "Other parameters are set the same as those in .",
+                "The angular velocity measurements are distributed with greater noise than the typical value and vector measurement uncertainty is also large, which simulates the conditions that measurements are subject to strong interference.",
+                "The performance of BE, NormBE, and MEKF are summarized in Figure 3 , Figure 4 and Table 3 for comparison and the shadow in the figure represents a 95% confidence interval.",
+                "In , the convergence of MEKF accelerates compared with but is still slower than the proposed estimator and NormBE.",
+                "The reason is that the confidence in wrong attitude estimation decreases more rapidly during propagation than due to larger angular velocity measurement noise.",
+                "Therefore, the wrong information propagated from the initial state with large error is filtered out much faster.",
+                "Although MEKF acquires a significant promotion in convergence rate due to the large uncertainty of angular velocity measurements, the proposed estimator maintains advantages over MEKF in both convergence rate and accuracy.",
+                "Meanwhile, the proposed estimator is still more accurate than the estimator with normalization.",
+                "The Figure 4 demonstrates that these advantages are also related to smaller steady-state errors of the proposed estimator compared with NormBE."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    7,
+                    8
+                ]
+            }
+        },
+        "4": {
+            "4.3": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    7,
+                    9
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        }
+    }
+}

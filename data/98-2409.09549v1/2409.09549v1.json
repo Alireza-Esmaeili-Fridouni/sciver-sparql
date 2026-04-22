@@ -1,0 +1,1290 @@
+{
+    "title": "COMFORT: A Continual Fine-Tuning Framework for Foundation Models Targeted at Consumer Healthcare",
+    "abstract": "Wearable medical sensors (WMSs) are revolutionizing smart healthcare by enabling continuous, real-time monitoring of\nuser physiological signals, especially in the field of consumer healthcare. The integration of WMSs and modern machine\nlearning (ML) enables unprecedented solutions to efficient early-stage disease detection. Despite the success of\nTransformers in various fields, their application to sensitive domains, such as smart healthcare, remains underexplored\ndue to limited data accessibility and privacy concerns. To bridge the gap between Transformer-based foundation models\nand WMS-based disease detection, we propose COMFORT, a continual fine-tuning framework for foundation models\ntargeted at consumer healthcare. COMFORT introduces a novel approach for pre-training a Transformer-based foundation\nmodel on a large dataset of physiological signals exclusively collected from healthy individuals with commercially\navailable WMSs. We adopt a masked data modeling (MDM) objective to pre-train this health foundation model. We then\nfine-tune the model using various parameter-efficient fine-tuning (PEFT) methods, such as low-rank adaptation (LoRA)\nand its variants, to adapt it to various downstream disease detection tasks that rely on WMS data. In addition,\nCOMFORT continually stores the low-rank decomposition matrices obtained from the PEFT algorithms to construct a\nlibrary for multi-disease detection. The COMFORT library enables scalable and memory-efficient disease detection on\nedge devices. Our experimental results demonstrate that COMFORT achieves highly competitive performance while\nreducing memory overhead by up to 52% relative to conventional methods. Thus, COMFORT paves the way for personalized\nand proactive solutions to efficient and effective early-stage disease detection for consumer healthcare.\n222This work has been submitted to the ACM for possible publication. Copyright may be transferred without notice, after which this version may no longer be accessible.  333© 2024 ACM. Personal use of this material is permitted. Permission from ACM must be obtained for all other uses, in any current or future media, including reprinting/republishing this material for advertising or promotional purposes, creating new collective works, for resale or redistribution to servers or lists, or reuse of any copyrighted component of this work in other works.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Physical and mental illnesses not only negatively impact individual well-being but also adversely impact the global\nsociety. Therefore, the pursuit of efficient and effective early-stage disease detection has become a crucial\nresearch area in the consumer healthcare domain. Fortunately, modern advances in machine learning (ML) and wearable\nmedical sensors (WMSs) highlight unprecedented ways to address this challenge. WMSs have revolutionized the healthcare\nfield through passive, continuous, non-invasive, and real-time monitoring of physiological signals. These devices can\ncollect a wealth of data, including galvanic skin response, heart rate, skin temperature, blood pressure, oxygen\nsaturation, and other vital signs. A sophisticated ML model can then be trained on such data to enable efficient and\naccurate inference for early-stage disease detection. The integration of ML and WMSs promises to streamline the\ndisease detection process, making it feasible even in out-of-clinic scenarios [17  ###reference_b17###, 61  ###reference_b61###, 19  ###reference_b19###, 29  ###reference_b29###, 14  ###reference_b14###, 30  ###reference_b30###, 47  ###reference_b47###, 22  ###reference_b22###, 57  ###reference_b57###].\nOn the other hand, Transformers [55  ###reference_b55###] are revolutionizing various research fields, such as natural\nlanguage processing (NLP) [40  ###reference_b40###, 38  ###reference_b38###, 44  ###reference_b44###, 46  ###reference_b46###] and computer vision\n(CV) [27  ###reference_b27###, 26  ###reference_b26###, 13  ###reference_b13###]. The unique self-attention mechanism in Transformer models processes complex\nsequential data in parallel, which significantly reduces training time. As a result, numerous intensively pre-trained\nlarge language models (LLMs) [8  ###reference_b8###, 2  ###reference_b2###, 12  ###reference_b12###, 52  ###reference_b52###, 53  ###reference_b53###] and large vision models (LVMs)\n[13  ###reference_b13###, 43  ###reference_b43###, 35  ###reference_b35###] have been pre-trained as foundation models. These models are designed to perform\ngeneral-purpose tasks and can be fine-tuned for specific downstream applications. They are pre-trained on an enormous\namount of open-source unlabeled data through self-supervised learning to extract general knowledge from the target\ndomain. However, fine-tuning large foundation models for every new task is often impractical and resource-intensive.\nTherefore, various parameter-efficient fine-tuning (PEFT) methods [24  ###reference_b24###, 33  ###reference_b33###, 59  ###reference_b59###, 23  ###reference_b23###, 42  ###reference_b42###, 31  ###reference_b31###]\nhave been proposed to address this challenge. In general, these methods selectively tune a small subset of parameters\nto reduce the computation burden and time required for fine-tuning. Hence, they enable foundation models to efficiently\nadapt to diverse applications while maintaining scalability.\nDespite the significant success of foundation models in various fields, their capabilities in sensitive domains like\nsmart healthcare remain largely underexplored [28  ###reference_b28###]. Patient health data, including electronic health\nrecords, medical images, and physiological signals, are governed by numerous laws and restrictions to ensure data\nsecurity and patient privacy. Consequently, retrieving sufficient general data to pre-train a foundation model for\nhealthcare applications is challenging. Several multimodal LLMs, fine-tuned for smart healthcare, have demonstrated\npromising performance on understanding domain knowledge [21  ###reference_b21###, 48  ###reference_b48###, 49  ###reference_b49###, 16  ###reference_b16###, 51  ###reference_b51###, 50  ###reference_b50###, 36  ###reference_b36###]. However, their primary focus is on developing conversational artificial intelligence (AI) assistants for\nmedical support rather than on early-stage disease detection in consumer health tasks. Consumer health disease\ndetection relies heavily on sequential time-series physiological signals collected from WMSs, which differ significantly\nfrom static linguistic text data. The unique characteristics of WMS data, such as high dimensionality, nonlinear\nrelationships, and continuous nature, require foundation models to comprehend both individual data points and their\ndynamic patterns over time [28  ###reference_b28###]. Therefore, developing Transformer-based foundation models using\nphysiological data from WMSs for disease detection tasks poses new challenges.\nTo address the aforementioned challenge, we propose a framework called COMFORT. It introduces a novel approach to\ndeveloping foundation models tailored to WMS data that can be fine-tuned across various downstream disease detection\ntasks in the consumer healthcare domain. We pre-train a Transformer-based foundation model using a large WMS dataset\ncollected exclusively from healthy individuals. We employ a masked data modeling (MDM) objective for pre-training,\nguiding the foundation model to grasp the essence and dynamic patterns of physiological data from WMSs. Subsequently,\nthe foundation model can be efficiently fine-tuned using a PEFT method and disease-specific WMS datasets gathered from\npatients for downstream disease detection tasks. COMFORT adopts a PEFT algorithm based on low-rank adaptation (LoRA)\n[24  ###reference_b24###]. For our foundation model with a pre-trained weight matrix , LoRA\nconstrains its update  by representing the latter with a low-rank decomposition , where , , and the rank \nfor  [24  ###reference_b24###].\nCOMFORT keeps the original pre-trained weights  unchanged even after learning new tasks. It continually stores\nonly the low-rank decomposition matrices\nobtained using the PEFT algorithm and the classifiers\ndedicated to learned tasks. This approach allows COMFORT to build a library of distinct low-rank weight matrices\n and classifiers  for all learned diseases, where .\nUsing a single foundation model, end users can efficiently and flexibly employ different  from the\nlibrary to detect various diseases. As a result, compared to the conventional approach that employs separate models\nfor distinct diseases, COMFORT significantly reduces memory and energy consumption on edge devices.\nFig. 1  ###reference_### illustrates how COMFORT leverages its library to detect various diseases, contrasting it with\nconventional methods that require multiple models. To detect disease , the user can download its corresponding\n from the library and apply it to the foundation model. The model then performs disease  detection\nwith model weights  and classifier . Our results demonstrate COMFORT’s potential\nfor creating a scalable and adaptive framework for consumer health disease detection with WMS data, paving the way for\npersonalized and proactive healthcare solutions.\n###figure_1### ###figure_2### The rest of the article is organized as follows. Section 2  ###reference_### discusses related works on\nTransformer-based foundation models, PEFT methods, and Transformer models employed in the healthcare domain.\nSection 3  ###reference_### gives details of our framework. Section 4  ###reference_### provides information on the disease\ndatasets used in our experiments and the implementation details. Section 5  ###reference_### presents experimental\nresults. Section 6  ###reference_### discusses possible future work. Finally, Section 7  ###reference_### concludes the\narticle."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Background and Related Work",
+            "text": "In this section, we provide background material and discuss related works that will help readers understand the rest of\nthe article."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Transformers and Foundation Models",
+            "text": "###figure_3### A Transformer is a model architecture that relies on the self-attention mechanism [4  ###reference_b4###]. The original\nTransformer model [55  ###reference_b55###] was designed for machine translation tasks. Fig. 2  ###reference_### shows\nthe Transformer model architecture. It generally consists of two main components: the encoder layers and the decoder\nlayers. The encoder layers process sequential input data across various time steps in parallel using a multi-head\nself-attention module. They encode input information into contextualized representations. The decoder layers then\nprocess these encoded representations along with previously produced tokens to generate the corresponding output\nsequences. We refer readers to the literature [55  ###reference_b55###, 39  ###reference_b39###] for a detailed explanation of\nthe operations performed in each module.\nTransformer models exhibit remarkable capabilities in modeling complex linguistic data and text generation.\nThus, it is extensively used in various NLP tasks [40  ###reference_b40###], including sentiment analysis\n[38  ###reference_b38###], machine translation [44  ###reference_b44###], question answering\n[46  ###reference_b46###], and information extraction [25  ###reference_b25###]. The self-attention mechanism is highly\nparallelizable. This significantly reduces training time and enables large-scale pre-training. As a result, many\nTransformer-based large language models (LLMs), such as OpenAI’s GPT series [8  ###reference_b8###, 2  ###reference_b2###], Google’s\nBERT [12  ###reference_b12###], and Meta’s LLaMA series [52  ###reference_b52###, 53  ###reference_b53###], are intensively pre-trained on an enormous corpus of\ntext data through self-supervised or semi-supervised learning. These pre-trained LLMs are often referred to as\nfoundation models [63  ###reference_b63###, 7  ###reference_b7###] since they are trained on a broad spectrum of\nunlabeled data, enabling to tackle general tasks like natural language understanding and text generation. These\nfoundation models can then be fine-tuned on task-specific data for downstream tasks through transfer learning.\nTransformer models have had a significant impact in other domains as well, such as CV [27  ###reference_b27###, 26  ###reference_b26###, 13  ###reference_b13###], remote sensing imaging [3  ###reference_b3###], speech processing [41  ###reference_b41###], and\ntime-series modeling [58  ###reference_b58###]. Furthermore, many LVMs [13  ###reference_b13###, 43  ###reference_b43###, 35  ###reference_b35###] have emerged as\nfoundation models in the CV domain. However, the development of foundation models for sensor data domains, especially\nin the field of consumer healthcare, remains largely unexplored."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Parameter-Efficient Fine-Tuning Methods for Foundation Models",
+            "text": "As foundation models are pre-trained for general-purpose objectives, full fine-tuning is often required to adapt them\nto specific downstream tasks. However, with the increasing size of these models and downstream datasets, fine-tuning\nentire models for every new task has become impractical and resource-intensive. Hence, PEFT methods are crucial for\nadapting foundation models to downstream tasks without consuming extensive computational resources and training time.\nThey selectively tune a small subset of parameters, thereby reducing the computational burden and time. Prominent PEFT\nmethods include LoRA [24  ###reference_b24###], adapter modules [23  ###reference_b23###, 42  ###reference_b42###], and prefix tuning [31  ###reference_b31###, 34  ###reference_b34###]. LoRA and its variants [33  ###reference_b33###, 59  ###reference_b59###] approximate weight updates using low-rank decomposition matrices,\nwhile adapter modules introduce additional layers between existing ones to capture task-specific information. On the\nother hand, prefix tuning prepends learnable vectors to the input sequence to guide model behavior. These methods\nfacilitate efficient and scalable adaptation of large models to diverse applications.\nAmong the PEFT algorithms, LoRA and its variants, Weight-Decomposed Low-Rank Adaptation (DoRA) [33  ###reference_b33###] and Chain of\nLoRA (CoLA) [59  ###reference_b59###], do not alter the model architecture and are easily applicable to models with numerical sensor\ndata inputs. In general, for a foundation model with a pre-trained weight matrix ,\nthese methods approximate its update  by representing the variance  with a low-rank\ndecomposition , where , , and rank\n [24  ###reference_b24###]. During training,  is frozen and does not receive gradient updates, whereas\n and  contain trainable parameters. Therefore, the model’s forward pass with an input  after fine-tuning yields . In addition, DoRA further decomposes  into\n, where  is the magnitude vector,\n represents the direction matrix, and  denotes the\ncolumn-wise norm of a matrix [33  ###reference_b33###].  is a trainable vector, where a scalar in  defines the magnitude of\na column vector in . DoRA then trains the direction matrix in the same way as LoRA. Hence, the\nupdated forward pass with DoRA yields . On the other hand, CoLA extends LoRA by\nadding a chain of low-rank decomposition matrices to approximate the optimal weight variance , where , , and\n for  and . Accordingly, the updated forward\npass in CoLA yields ."
+        },
+        {
+            "section_id": "2.3",
+            "parent_section_id": "2",
+            "section_name": "Transformer Models in Smart Healthcare",
+            "text": "Transformer models are gaining increasing attention and adoption in the smart healthcare domain [21  ###reference_b21###, 50  ###reference_b50###, 39  ###reference_b39###, 56  ###reference_b56###, 45  ###reference_b45###, 20  ###reference_b20###]. Han et al. [16  ###reference_b16###] fine-tune publicly accessible\npre-trained LLMs on specialized datasets crafted with biomedical domain knowledge. Their fine-tuned model, MedAlpaca,\nconsistently outperforms its pre-trained-only counterparts on the United States Medical Licensing Examination (USMLE).\nSinghal et al. [48  ###reference_b48###] demonstrate promising performance on medical question answering datasets with\ntheir Transformer model, Med-PaLM, developed by adapting a foundation model with instruction prompt tuning. Toma\net al. [51  ###reference_b51###] introduce Clinical Camel based on LLaMA-2 [53  ###reference_b53###], an open LLM explicitly\ntailored to clinical research using QLoRA [11  ###reference_b11###]. Clinical Camel achieves state-of-the-art (SOTA) performance\nacross multiple medical benchmarks relative to openly available medical LLMs and is capable of synthesizing plausible\nclinical notes. Li et al. [32  ###reference_b32###] adapt and refine LLaMA [52  ###reference_b52###] using a large dataset of\n100,000 patient-doctor dialogues sourced from a public online medical consultation platform to develop a medical\nchatbot, ChatDoctor. ChatDoctor can understand patient needs and provide informed advice with self-directed\ninformation retrieval from reliable online sources and offline medical databases.\nIn addition to their adaptation in medical NLP applications, Transformer models are reshaping the healthcare\ndomain by enabling multimodal medical data analysis, e.g., based on medical images and physiological signals. Chen\net al. [9  ###reference_b9###] propose TransUNet as a strong alternative for medical image segmentation.\nTransUNet integrates a U-shaped convolution neural network (CNN) with a vision Transformer. It outperforms\nvarious competing methods on different medical applications, including multi-organ segmentation and cardiac\nsegmentation. Dai et al. [10  ###reference_b10###] develop TransMed for multimodal medical image classification.\nTransMed combines the advantages of CNN and Transformer to efficiently extract low-level features of images and\nestablish long-range dependencies between modalities. It achieves superior performance relative to other SOTA\nCNN-based models on two medical image datasets. On the other hand, Kim et al. [28  ###reference_b28###] extend\nthe capacity of pre-trained LLMs to deliver multimodal health predictions based on contextual linguistic information\nand physiological data. They fine-tune off-the-shelf LLMs using prompting, instruction tuning, and PEFT on six\npublic health health datasets. They demonstrate promising performance on various clinical and wellness prediction\ntasks. However, despite the growing adaptation of Transformers to smart healthcare, the development of a health\nfoundation model dedicated to consumer health tasks based on WMS data remains underexplored."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "The COMFORT Framework",
+            "text": "This section discusses the COMFORT framework in detail. We begin with a top-level overview. Then, we describe the\nhealth foundation model. Finally, we elaborate on COMFORT’s scalability and adaptivity for disease detection\nbased on a PEFT method."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Framework Overview",
+            "text": "Inspired by the success of Transformer-based foundation models in NLP and CV, we propose COMFORT that applies the\npre-train and fine-tune paradigm to the sensor data domain. Fig. 3  ###reference_### presents a top-level overview\nof the framework. COMFORT comprises two main components: health foundation model pre-training and continual\nfine-tuning for disease detection. In the pre-training phase, we train a health foundation model on a large dataset\ncollected exclusively from healthy individuals using commercially available WMSs. We adopt an MDM self-supervised\nlearning objective to enable the foundation model to understand the WMS data and their dynamically-changing\npatterns. During the continual fine-tuning phase, COMFORT keeps the foundation model’s pre-trained weights \nfrozen. It then applies a LoRA-based [24  ###reference_b24###] PEFT algorithm to efficiently fine-tune the foundation model for\ndownstream detection tasks with disease-specific WMS datasets gathered from patients. Meanwhile, COMFORT maintains\na library to store all the low-rank decomposition matrices  and corresponding classifier \nfor all learned diseases. The COMFORT library allows it to continually tackle new disease detection tasks without\ncompromising the scalability of the foundation model. Furthermore, it empowers COMFORT’s adaptivity to detect\nvarious diseases by flexibly switching between different  triples from the library. Hence, COMFORT\nprovides a versatile tool for efficient and effective early-stage disease detection in the consumer healthcare domain.\n###figure_4### ###figure_5### ###figure_6###"
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Health Foundation Model",
+            "text": "The self-attention mechanism in Transformer models enables capturing of long-range dependencies within sequential\ndata and processing of this temporal information in parallel. This makes Transformer models ideal candidates for\nanalyzing sequential time-series physiological signals collected using WMSs. The health foundation model in COMFORT\nis a Transformer model dedicated to disease detection tasks based on WMS data. It needs to understand the\nrelationship among input sensor data. However, it does not need to generate any generative context except output\nprobabilities for inference, which eliminates the need for the decoder layers. Therefore, we adopt an encoder-only\nTransformer architecture that harnesses bidirectional representations from its self-attention mechanism. We choose\nthe BERT [12  ###reference_b12###] architecture, a multi-layer bidirectional Transformer encoder, for our health foundation model.\nIt is almost identical to the original model [12  ###reference_b12###]. Hence, we follow the method described in [12  ###reference_b12###] and\n[55  ###reference_b55###] to build our model. We omit an exhaustive background description of the model architecture and\noperations. We refer readers to the literature [12  ###reference_b12###, 55  ###reference_b55###] for details. Fig. 4  ###reference_### shows\nthe model architecture of our health foundation model. Note that we do not need a tokenizer or an input embedding\nmodule in our model since the input data obtained from WMSs are already in numerical form.\nDue to data privacy issues and medical regulations, obtaining sufficient patient data to pre-train a foundation model\nfor general disease detection tasks is challenging. However, we can potentially collect an unlimited amount of\nphysiological data from healthy individuals around the world. Therefore, we propose a novel approach of collecting\nphysiological signals from only healthy individuals to construct a WMS dataset that enables our foundation\nmodel to make sense of the sensor data. We collect essential vital signs, such as galvanic skin response, skin\ntemperature, average heart rate, and blood volume pulse. These physiological data can be easily collected from\ncommercially available WMSs like smartwatches, smart rings, or smart wristbands. In addition, we incorporate\nmotion data and ambient environmental information, including acceleration, orientation, and ambient illuminance,\nfor healthy individuals using smartphones. These supplementary data have been proven to provide diagnostic\ninsights through user motion and habit tracking [60  ###reference_b60###, 5  ###reference_b5###, 37  ###reference_b37###, 19  ###reference_b19###]. For example,\nthey can aid in monitoring body movement, detecting physical and mental states, and calibrating physiological\nsignal collection. We concatenate all WMS and supplementary data from each healthy individual after aligning\nthem using their time stamps. Next, we segment the data into multiple 15-second windows, where each 15-second\nwindow represents a sequence of 15 consecutive 1-second windows of sensor data. Fig. 5  ###reference_### shows a\ntoy example of our input data. More details of our experimental datasets and data preparation are provided in\nSections 4.1  ###reference_### and 4.2  ###reference_###.\n###figure_7### BERT is pre-trained with a masked language modeling (MLM) objective so that it can learn deep bidirectional representations.\nSimilarly, we train our health foundation model to learn bidirectional representations of WMS data by pre-training it on\nan MDM self-supervised task. For each epoch, we randomly select five 1-second windows within each 15-second input sequence.\nWithin each selected 1-second window, we randomly mask 15% of the WMS data by replacing them with values randomly sampled\nfrom a normal distribution. We then use the original, unmasked input sequence as the target for our foundation model to\nenable it to learn to predict the masked values using a mean squared error (MSE) loss criterion. Through MDM pre-training\non extensive WMS data collected from healthy individuals, we construct a health foundation model that can serve as a robust\nand adaptable base for various downstream disease detection tasks based on WMS data."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Continual Fine-Tuning for Disease Detection",
+            "text": "COMFORT adapts the health foundation model to downstream disease detection tasks using a PEFT method. As mentioned in\nSection 2.2  ###reference_###, LoRA and its variants, DoRA and CoLA, do not alter the model weights and are easily applicable\nto models with numerical sensor data inputs. Therefore, we select from LoRA, DoRA, and CoLA to implement the PEFT algorithm\nin COMFORT. We compare their performance in our experiments.\nWe use the original implementation described in the literature [24  ###reference_b24###, 33  ###reference_b33###, 59  ###reference_b59###] for these PEFT methods. When\nfine-tuning on a new downstream task , COMFORT keeps the health foundation model’s pre-trained weights\n frozen. As mentioned in Section 2.2  ###reference_###, the forward passes with an input\n updated by LoRA, DoRA, and CoLa yield:\nwhere , ,\n, and . We use random Gaussian initialization for\n and zero for . Similar to the original implementation, we then scale  by , where  is a constant. In addition, COMFORT appends a dedicated\nclassifier , comprising a linear module and a softmax layer, to classify disease  during fine-tuning.\nFig. 6  ###reference_### illustrates the model architecture after fine-tuning for a downstream task.\nIn addition, COMFORT maintains a library in order to continually store the low-rank decomposition matrices\n and the dedicated classifier\n for all learned diseases. Preserving the low-rank matrices instead of the updated weights \nor the weight variances  reduces memory overhead significantly. This strategy enables us to\ncontinually fine-tune the health foundation model for various disease detection tasks. When deployed in production, a user\ncan flexibly download and choose among the desired  from the COMFORT library to detect disease  on an edge device with commercially available WMSs.\nTherefore, COMFORT provides a scalable and adaptive framework for personalized and proactive consumer health disease\ndetection with WMSs.\n###figure_8###"
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experimental Setup",
+            "text": "In this section, we provide details of the experimental setup. First, we introduce the datasets used in our experiments.\nNext, we elaborate on the preprocessing procedures applied to these datasets. Finally, we present the implementation\ndetails of our COMFORT framework."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Datasets",
+            "text": "The datasets we use in our experiments are from prior studies: DiabDeep [61  ###reference_b61###] and MHDeep [19  ###reference_b19###]. The data\ncollection and experimental procedures for both datasets were approved by the Institutional Review Board of Princeton\nUniversity. The efficacy of both the datasets has been established in the literature [61  ###reference_b61###, 19  ###reference_b19###]. In both datasets,\nwe collect distinct physiological signals from participants with a commercially available WMS, an Empatica E4 smartwatch.\nIn addition, we collect motion data and ambient environmental information from participants using a Samsung Galaxy S4\nsmartphone. These supplementary data have been demonstrated to provide diagnostic insights based on user motion and habit\ntracking in the literature [61  ###reference_b61###, 19  ###reference_b19###]. Table 1  ###reference_### lists the sensor features collected in these\ndatasets and their respective sampling rates, sources, and data types.\nThe DiabDeep dataset consists of sensor data collected from 52 participants, including 14 diagnosed with Type-I diabetes,\n13 diagnosed with Type-II diabetes, and 25 non-diabetic individuals. None of the participants report mental, cardiac, or\nendocrine disorders. The MHDeep dataset comprises data collected from 72 adult participants at the Hackensack Meridian\nHealth Carrier Clinic in Belle Mead, New Jersey. These participants were diagnosed by medical professionals at the clinic.\nThe dataset includes 23 participants with bipolar disorder, 10 with major depressive disorder, 16 with schizoaffective\ndisorder, and 23 without any mental health disorder. For both datasets, participants are instructed to wear the Empatica\nE4 smartwatch on the wrist of their non-dominant hand and place the Samsung Galaxy S4 smartphone in the opposite front\npocket. The data collection process lasts between 1.0 and 1.5 hours per participant, during which time participants are\nallowed to move around freely with the devices."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Dataset Preprocessing",
+            "text": "We preprocess and format both datasets to fit our foundation model for experiments. First, we synchronize the sensor data\nfrom the smartwatch and smartphone using their timestamps. Next, we segment the data streams into 15-second windows with a\n15-second shift in between to minimize time correlation between adjacent windows. Each 15-second window of data constitutes\na data sequence, which we further split into 15 1-second data instances. Analogous to NLP, we format each sensor data\nsequence as a linguistic sequence (sentence) with 15 tokens (words), where each token is encoded as a 1-second data stream\nof all sensor features. Within each 1-second data instance (or token), we flatten and concatenate data from the smartwatch\nand smartphone. This results in a total of 20,957 data sequences in the DiabDeep dataset and 27,082 data sequences in the\nMHDeep dataset, with each data instance containing 299 features. Therefore, the DiabDeep dataset has a [20957, 15, 299]\nsize, whereas the MHDeep dataset has a [27082, 15, 299] size.\n###figure_9### Subsequently, we partition each dataset into three subsets for experiments: training, validation, and test sets. We use\nthe first 70%, the next 10%, and the last 20% of each participant’s sequential time-series data to construct the\ntraining, validation, and test sets with no time overlap. Fig. 7  ###reference_### illustrates how we split each dataset for\nexperiments. In addition, we perform min-max normalization on both datasets to scale them to the range between 0 and 1.\nThis prevents features with a wider range of values from overshadowing those with a narrower range and helps stabilize\nthe training process.\nTo mitigate the curse of dimensionality and decrease both training time and model size, we use principal component\nanalysis (PCA) to reduce the dimensionality of both datasets. To preserve at least 99% of the total variance while ensuring\ntraining efficiency, we reduce the dimensionality to 128 based on our empirical results for both datasets. First, we\nstandardize the feature data in the training set and compute the covariance matrix. Then, we perform eigendecomposition to\nfind the eigenvectors and eigenvalues of the covariance matrix to identify the principal components. Next, we sort the\neigenvectors in descending order of their corresponding eigenvalues. Finally, we construct a projection matrix to select\nthe top 128 principal components and transform the data along these principal component axes. This results in\n128-dimensional feature data in our training set. We then employ the same PCA parameters in the validation and test sets to\ntransform them into 128-dimensional feature data as well.\nFinally, we perform data cleaning to remove low-quality data instances from both datasets. Our data are collected\nusing a WMS worn on the wrist and a smartphone placed in the pocket. Consequently, some data might not be of high\nquality when the devices are not properly attached to the wrist of the participant or when the participant is in motion.\nThus, data cleaning is important for WMS datasets. We use CTRL [62  ###reference_b62###] for data cleaning of both datasets. CTRL was\noriginally developed to detect label errors. However, we have discovered through empirical experience that the paradigm\nis also effective in identifying incorrect or corrupted data. CTRL first trains a neural network with the original dataset\nand records the training loss curves of all the samples. Then, K-means clustering is used to the recorded training losses\nto cluster the samples into two groups: clean samples (associated with a smaller training loss centroid) and compromised\nsamples (associated with a larger training loss centroid). We use CTRL to clean the training, validation, and test sets\nfrom both datasets. Table 2  ###reference_### lists the dataset sizes obtained after applying our preprocessing procedures."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Implementation Details",
+            "text": "COMFORT addresses disease detection on edge devices based on WMS data. We employ the \narchitecture [54  ###reference_b54###, 6  ###reference_b6###] for this purpose. We set the number of Transformer encoder layers  to 2,\nthe model’s hidden size  to 128, and the number of attention heads  to 2. We follow the original implementation in\n[55  ###reference_b55###, 12  ###reference_b12###] to set other Transformer parameters. Subsequently, we implement two hidden layers in the linear\nmodule for each dedicated classifier for downstream tasks. The classifier begins with an input layer with 128 neurons for\nalignment with the output embeddings from the encoder layers. Then, it is followed by two hidden layers with 512 and 128\nneurons, respectively. We adopt the rectified linear unit (ReLU) as the nonlinear activation function in the hidden layers.\nFinally, the classifier concludes with an output softmax layer with the number of neurons corresponding to the number of\nclasses in the downstream task. Specifically, there are three neurons for the DiabDeep task and four neurons for the MHDeep\ntask. This results in less than 529k parameters in the fine-tuned model.\nIn COMFORT, we exclusively use WMS data obtained from healthy individuals to pre-train the health foundation model.\nHowever, we face limitations due to a lack of available large-scale WMS datasets collected from healthy individuals.\nMeanwhile, our experimental datasets do not provide sufficient WMS data from healthy individuals. Therefore, we use a\nsynthetic data generation tool, called TUTOR, for this purpose [18  ###reference_b18###, 29  ###reference_b29###, 30  ###reference_b30###]. We employ the Gaussian mixture\nmodel estimation method [29  ###reference_b29###, 30  ###reference_b30###] to generate 100,000 synthetic data instances from the WMS data of the healthy\nindividuals in both datasets. We use these synthetic data to pre-train the health foundation model and to prevent bias\nduring fine-tuning.\nFor both pre-training and fine-tuning, we use the Adam optimizer with the learning rate initialized at 0.005 and the batch\nsize set to 128. We pre-train the foundation model for 1,000 epochs or until convergence. For fine-tuning, we train the\nmodel with task-specific datasets for 300 epochs. For fine-tuning, we compare LoRA [24  ###reference_b24###], DoRA [33  ###reference_b33###], and\nCoLA [59  ###reference_b59###]. We set both the rank number  and the constant  to eight for all three PEFT methods. In addition,\nwe set the chain length to three with a fixed rank number for CoLA. We implement COMFORT with PyTorch and perform\nexperiments on an NVIDIA A100 GPU. To accelerate the experiments, we employ the CUDA and cuDNN libraries."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experimental Results",
+            "text": "This section presents experimental results on fine-tuning for two downstream disease detection tasks: DiabDeep and MHDeep.\nBefore fine-tuning, we pre-train the health foundation model on the synthetic healthy individual data, as described in\nSection 4.3  ###reference_###. We pre-train the foundation model with the MDM objective described in\nSection 3.2  ###reference_### until we obtain a loss value lower than 0.001."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Continual Fine-Tuning for Disease Detection",
+            "text": "We compare the performance of LoRA, DoRA, and CoLA with a vanilla full fine-tuning method, where the COMFORT library stores\nthe fully updated weight variances . In addition, we implement two different baselines for comparison. Following\nthe original implementation [61  ###reference_b61###, 19  ###reference_b19###], we recreate the DiabDeep and MHDeep multilayer perceptron (MLP) models with\nsynthetic data pre-training and grow-and-prune neural network synthesis. It is important to note that the synthetic data\nused for training the DiabDeep and MHDeep MLP models are generated from all the data in the training set. On the\nother hand, we build two task-specific BERTTINY models that are trained from scratch with Xavier\ninitialization [15  ###reference_b15###] for the two tasks, respectively. To evaluate COMFORT’s performance, we report the test\naccuracy and F1-score on the learned tasks. The F1-score is computed by defining true positives (negatives) as the\nunhealthy (healthy) data sequences correctly classified as disease-positive (healthy) and false positives (negatives) as\nthe healthy (unhealthy) data sequences misclassified as disease-positive (healthy). In addition, we report the model memory\nconsumption required to detect the two learned tasks.\nTable 3  ###reference_### shows the experimental results after continually fine-tuning for the two downstream tasks, DiabDeep\nand MHDeep. Table 4  ###reference_### provides a breakdown of the model memory consumption required. To detect both\ndiseases, the system needs to store either both DiabDeep and MHDeep MLP models, two task-specific BERTTINY\nmodels, or the COMFORT framework, which includes the health foundation model and COMFORT library. As we can see from\nTable 3  ###reference_###, all Transformer-based models outperform the original MLP models in both test accuracy and F1-score\nfor both tasks. This demonstrates the advantage of Transformer models in processing sequential time-series WMS data over\nconventional MLP models, even though MLP models consume less memory. Among the Transformer models, COMFORT achieves\ncompetitive performance with PEFT methods compared to training task-specific models from scratch and full foundation model\nfine-tuning. Moreover, COMFORT saves more than 34% and 52% in memory consumption with LoRA relative to using two\ntask-specific models and full fine-tuning, respectively.\nOur experimental results demonstrate that COMFORT creates a scalable and adaptive framework for consumer health\ndisease detection tasks using WMS data. The advantage of reduced memory consumption becomes more pronounced as more downstream\ntasks are learned.\nWe simulate a scenario where the health foundation model is continually adapted to 10 distinct downstream disease detection tasks, each involving three-way classification. Fig. 8  ###reference_### shows the projected memory reduction achieved by adopting COMFORT with LoRA for these 10 tasks. The results show that COMFORT paves the way for personalized and proactive healthcare solutions to efficient and effective early-stage disease detection.\n###figure_10###"
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Ablation Study",
+            "text": "We conduct two ablation studies on the COMFORT framework. First, we assess whether the pre-trained health foundation model\nwithin COMFORT reduces the amount of task-specific training data required for fine-tuning. Next, we evaluate the impact of\nusing different rank values in the PEFT algorithms on test accuracy.\nFig. 9  ###reference_### presents the results of the first ablation study: test accuracy versus the amount of task-specific\ntraining data used for fine-tuning. In this ablation study, we only compare the Transformer models. The -axis indicates\nthe percentage of available task-specific training data, while the -axis represents the test accuracy. The results\nshow that COMFORT achieves its highest test accuracy with less task-specific training data, regardless of the fine-tuning\nmethod. For the DiabDeep (MHDeep) task, COMFORT only requires 40% (70%), 50% (60%), 40% (50%), and 70% (30%) of the\ntask-specific training data for fine-tuning when using the full fine-tuning, LoRA, DoRA, and CoLA methods, respectively.\nIn contrast, the task-specific model trained from scratch requires 100% of the task-specific training data to reach its\nmaximum test accuracy on both tasks. This ablation study demonstrates that the health foundation model in COMFORT helps\nreduce the amount of task-specific training data needed for fine-tuning on downstream tasks.\nFig. 10  ###reference_### shows the results of the second ablation study: test accuracy versus different rank values used in the\nPEFT algorithms. The -axis denotes the rank values for the PEFT algorithms, whereas the -axis represents the test\naccuracy. For the DiabDeep task, all three PEFT algorithms achieve their highest test accuracy at a rank value of 8. For\nthe MHDeep task, both LoRA and DoRA achieve their highest test accuracy when their rank values are set to 8, while CoLA\nreaches its highest test accuracy with a rank value of 4.\n###figure_11### ###figure_12### ###figure_13### ###figure_14###"
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Discussions",
+            "text": "The premise behind COMFORT is that collecting WMS data from healthy individuals is more feasible than from diagnosed\npatients. Moreover, we can potentially collect unlimited data from healthy individuals worldwide. Therefore, we propose\nfoundation models for consumer healthcare applications that undergo extensive pre-training on data collected from healthy\nindividuals. This approach mitigates the challenge associated with lack of sufficient patient data needed to train\nfoundation models for general disease detection tasks. Our experimental results validate this premise. They\ndemonstrate the promising potential of extending this approach to other medical data modalities, including medical text and\nimages. The COMFORT framework can then be adapted to other smart healthcare applications, such as medical question\nanswering, AI chatbots, image segmentation, image classification, and disease detection with medical images. We will\nexplore these directions in our future work."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we described COMFORT, a continual fine-tuning framework for foundation models in the consumer healthcare\ndomain. It provides a scalable and adaptive solution to consumer health disease detection tasks using WMS data. We\nproposed a novel approach to pre-training a health foundation model with data collected exclusively from healthy\nindividuals. Subsequently, the foundation model adapts to downstream tasks efficiently using a PEFT algorithm. By storing\nonly the low-rank matrices, COMFORT employs a scalable library for continual fine-tuning and flexible disease detection.\nOur experimental results demonstrate COMFORT’s efficacy while maintaining a low memory overhead relative to the conventional\nmethod that employs multiple task-specific models. Hence, COMFORT offers a promising solution to efficient and effective\nearly-stage disease detection in the consumer healthcare domain.\nAcknowledgments\nThis work was supported by NSF under Grant No. CCF-2203399. We would like to thank Sayeri Lala for developing code to\nprepare some of the datasets (specifically mental health and diabetes) used in this study and for her assistance in\nclarifying details concerning the data format."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T1.11.1.1\" style=\"font-size:90%;\">Table 1</span>: </span><span class=\"ltx_text\" id=\"S4.T1.12.2\" style=\"font-size:90%;\">Sensor Data Collected in the DiabDeep and MHDeep Datasets</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T1.9\" style=\"width:390.3pt;height:299pt;vertical-align:-0.9pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-28.7pt,22.0pt) scale(0.871617655007439,0.871617655007439) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S4.T1.9.9\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.10.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"S4.T1.9.9.10.1.1\">Sensor Feature</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.9.9.10.1.2\">Sampling Rate (Hz)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.9.9.10.1.3\">Sensor Source</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.9.9.10.1.4\">Data Type</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T1.1.1.1.1\">Galvanic Skin Response ()</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.1.2\">4</td>\n<td class=\"ltx_td ltx_border_t\" id=\"S4.T1.1.1.1.3\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S4.T1.1.1.1.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.2.2.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.2.2.2.1\">Skin Temperature ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.2.2.2.2\">4</td>\n<td class=\"ltx_td\" id=\"S4.T1.2.2.2.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.2.2.2.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.3.3.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.3.3.3.1\">Acceleration ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.3.3.3.2\">32</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.3.3.3.3\">Smartwatch</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.3.3.3.4\">Continuous</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.11.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.11.2.1\">Average Heart Rate</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.11.2.2\">1</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.11.2.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.11.2.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.12.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.12.3.1\">Blood Volume Pulse</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.12.3.2\">64</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.12.3.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.12.3.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.13.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T1.9.9.13.4.1\">Humidity</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.9.9.13.4.2\">5</td>\n<td class=\"ltx_td ltx_border_t\" id=\"S4.T1.9.9.13.4.3\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S4.T1.9.9.13.4.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.14.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.14.5.1\">Ambient Illuminance</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.14.5.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.14.5.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.14.5.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.15.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.15.6.1\">Ambient Light Color Spectrum (R, G, B, W)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.15.6.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.15.6.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.15.6.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.4.4.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.4.4.4.1\">Ambient Temperature ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.4.4.4.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.4.4.4.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.4.4.4.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.5.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.5.5.5.1\">Gravity ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.5.5.5.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.5.5.5.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.5.5.5.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.6.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.6.6.6.1\">Angular Velocity ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.6.6.6.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.6.6.6.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.6.6.6.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.7.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.7.7.7.1\">Orientation ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.7.7.7.2\">5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.7.7.7.3\">Smartphone</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.7.7.7.4\">Continuous</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.8.8.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.8.8.8.1\">Acceleration ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.8.8.8.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.8.8.8.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.8.8.8.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.9.1\">Linear Acceleration ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.9.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.9.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.9.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.16.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.16.7.1\">Air Pressure</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.16.7.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.16.7.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.16.7.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.17.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.17.8.1\">Proximity</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.17.8.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.17.8.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.17.8.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.18.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T1.9.9.18.9.1\">Wi-Fi Radiation Strength</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.9.9.18.9.2\">5</td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.18.9.3\"></td>\n<td class=\"ltx_td\" id=\"S4.T1.9.9.18.9.4\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.9.9.19.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S4.T1.9.9.19.10.1\">Magnetic Field Strength</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T1.9.9.19.10.2\">5</td>\n<td class=\"ltx_td ltx_border_bb\" id=\"S4.T1.9.9.19.10.3\"></td>\n<td class=\"ltx_td ltx_border_bb\" id=\"S4.T1.9.9.19.10.4\"></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1: Sensor Data Collected in the DiabDeep and MHDeep Datasets"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T2.2.1.1\" style=\"font-size:90%;\">Table 2</span>: </span><span class=\"ltx_text\" id=\"S4.T2.3.2\" style=\"font-size:90%;\">The DiabDeep and MHDeep Dataset Sizes</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T2.4\" style=\"width:368.6pt;height:121.9pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-33.4pt,11.0pt) scale(0.846659162066898,0.846659162066898) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.4.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T2.4.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T2.4.1.1.1.1.1\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.4.1.1.1.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T2.4.1.1.1.2.1\">Original Size</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.4.1.1.1.3\">After Min-Max</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S4.T2.4.1.1.1.4\">After Data Cleaning</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.4.1.2.2.1\">Normalization and PCA</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.4.1.2.2.2\">with CTRL</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.3.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.3.1.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T2.4.1.3.1.1.1\">DiabDeep</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.3.1.2\">Training Set</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.3.1.3\">[14671, 15, 299]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.3.1.4\">[14671, 15, 128]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.3.1.5\">[14438, 15, 128]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.4.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.4.2.1\">Validation Set</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.4.2.2\">[2098, 15, 299]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.4.2.3\">[2098, 15, 128]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.4.2.4\">[2094, 15, 128]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.5.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.5.3.1\">Test Set</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.5.3.2\">[4188, 15, 299]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.5.3.3\">[4188, 15, 128]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.5.3.4\">[3717, 15, 128]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.6.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.4.1.6.4.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T2.4.1.6.4.1.1\">MHDeep</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.6.4.2\">Training Set</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.6.4.3\">[18955, 15, 299]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.6.4.4\">[18955, 15, 128]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.1.6.4.5\">[18267, 15, 128]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.7.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.7.5.1\">Validation Set</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.7.5.2\">[2707, 15, 299]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.7.5.3\">[2707, 15, 128]</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.4.1.7.5.4\">[2613, 15, 128]</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.4.1.8.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.1.8.6.1\">Test Set</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.1.8.6.2\">[5420, 15, 299]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.1.8.6.3\">[5420, 15, 128]</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T2.4.1.8.6.4\">[5123, 15, 128]</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2: The DiabDeep and MHDeep Dataset Sizes"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T3.2.1.1\" style=\"font-size:90%;\">Table 3</span>: </span><span class=\"ltx_text\" id=\"S5.T3.3.2\" style=\"font-size:90%;\">Continual Fine-Tuning for Disease Detection</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.4\" style=\"width:433.6pt;height:153.5pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-38.8pt,13.6pt) scale(0.848339403586268,0.848339403586268) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T3.4.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.4.1.1.1.1\"><span class=\"ltx_text\" id=\"S5.T3.4.1.1.1.1.1\">Downstream</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.4.1.1.1.2\"><span class=\"ltx_text\" id=\"S5.T3.4.1.1.1.2.1\">Evaluation</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.4.1.1.1.3\">Original</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.4.1.1.1.4\">BERT<sub class=\"ltx_sub\" id=\"S5.T3.4.1.1.1.4.1\">TINY</sub>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"4\" id=\"S5.T3.4.1.1.1.5\">COMFORT</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.2.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.2.2.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T3.4.1.2.2.1.1\">Task</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.2.2.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T3.4.1.2.2.2.1\">Metrics</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.2.2.3\">MLP</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.2.2.4\">Train from</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.2.2.5\">Full</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.2.2.6\">PEFT with</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.2.2.7\">PEFT with</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.2.2.8\">PEFT with</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.3.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.3.1\">Model</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.3.2\">Scratch</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.3.3\">Fine-tuning</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.3.4\">LoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.3.5\">DoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.3.6\">CoLA</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T3.4.1.4.4.1.1\">DiabDeep</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.2\">Test Accuracy</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.3\">0.952</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.4\">0.978</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.5\">0.977</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.6\">0.978</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.7\">0.977</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.4.4.8\">0.976</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.5.5\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.5.1\">F1-score</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.5.2\">0.952</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.5.3\">0.979</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.5.4\">0.979</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.5.5\">0.980</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.5.6\">0.979</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.5.7\">0.976</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.6.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T3.4.1.6.6.1.1\">MHDeep</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.2\">Test Accuracy</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.3\">0.892</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.4\">0.939</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.5\">0.938</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.6\">0.927</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.7\">0.932</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.6.6.8\">0.927</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.7.7\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.7.1\">F1-score</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.7.2\">0.978</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.7.3\">0.998</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.7.4\">0.995</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.7.5\">0.992</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.7.6\">0.991</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.7.7\">0.994</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.4.1.8.8.1\">(To Detect</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.4.1.8.8.2\">Model Memory</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S5.T3.4.1.8.8.3\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T3.4.1.8.8.3.1\">1,331</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S5.T3.4.1.8.8.4\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T3.4.1.8.8.4.1\">4,278</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S5.T3.4.1.8.8.5\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T3.4.1.8.8.5.1\">5,878</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S5.T3.4.1.8.8.6\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T3.4.1.8.8.6.1\">2,806</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S5.T3.4.1.8.8.7\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T3.4.1.8.8.7.1\">2,816</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_tt\" id=\"S5.T3.4.1.8.8.8\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T3.4.1.8.8.8.1\">2,946</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.9.9\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.9.9.1\">DiabDeep &amp;</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.9.9.2\">Consumption</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.10.10\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.4.1.10.10.1\">MHDeep)</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.4.1.10.10.2\">(KB)</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3: Continual Fine-Tuning for Disease Detection"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T4.31.1.1\" style=\"font-size:90%;\">Table 4</span>: </span><span class=\"ltx_text\" id=\"S5.T4.32.2\" style=\"font-size:90%;\">Breakdown of Model Memory Consumption</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T4.29\" style=\"width:433.6pt;height:129.3pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-56.5pt,16.7pt) scale(0.793286238907966,0.793286238907966) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T4.29.29\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T4.29.29.30.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_tt\" id=\"S5.T4.29.29.30.1.1\">(To Detect</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_tt\" id=\"S5.T4.29.29.30.1.2\">Original</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_tt\" id=\"S5.T4.29.29.30.1.3\">BERT<sub class=\"ltx_sub\" id=\"S5.T4.29.29.30.1.3.1\">TINY</sub>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"4\" id=\"S5.T4.29.29.30.1.4\">COMFORT</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.1.1.1.1\">\n &amp;</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.1.1.1.2\">MLP</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.1.1.1.3\">Train from</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.1.1.4\">Full</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.1.1.5\">PEFT with</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.1.1.6\">PEFT with</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.1.1.7\">PEFT with</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.2.2.2.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.2.2.2.2\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.2.2.2.3\">Scratch</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.2.2.4\">Fine-tuning</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.2.2.5\">LoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.2.2.6\">DoRA</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.2.2.7\">CoLA</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.8.8.8\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_t\" id=\"S5.T4.8.8.8.7\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S5.T4.3.3.3.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_t\" id=\"S5.T4.4.4.4.2\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.5.5.5.3\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.6.6.6.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.7.7.7.5\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.8.8.8.6\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.13.13.13\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.13.13.13.6\">Breakdown</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.9.9.9.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T4.9.9.9.1.1\"></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.13.13.13.7\">(2,139)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.10.10.10.2\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.11.11.11.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.12.12.12.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.13.13.13.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.18.18.18\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.18.18.18.6\">of Memory</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.14.14.14.1\"></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.15.15.15.2\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.16.16.16.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.17.17.17.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.18.18.18.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.23.23.23\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.23.23.23.6\">Consumption</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.19.19.19.1\"></th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.20.20.20.2\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.21.21.21.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.22.22.22.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.23.23.23.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.28.28.28\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.28.28.28.6\">(KB)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.24.24.24.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row\" id=\"S5.T4.28.28.28.7\">(2,139)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.25.25.25.2\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.26.26.26.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.27.27.27.4\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.28.28.28.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.29.29.29\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_bb\" id=\"S5.T4.29.29.29.2\"></th>\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_bb\" id=\"S5.T4.29.29.29.3\"></th>\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_bb\" id=\"S5.T4.29.29.29.4\"></th>\n<td class=\"ltx_td ltx_border_bb\" id=\"S5.T4.29.29.29.5\"></td>\n<td class=\"ltx_td ltx_border_bb\" id=\"S5.T4.29.29.29.6\"></td>\n<td class=\"ltx_td ltx_border_bb\" id=\"S5.T4.29.29.29.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.29.29.29.1\">(for )</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 4: Breakdown of Model Memory Consumption"
+        }
+    },
+    "image_paths": {
+        "1(a)": {
+            "figure_path": "2409.09549v1_figure_1(a).png",
+            "caption": "(a) Conventional Disease Detection Methods\nFigure 1: An overview of frameworks for disease detection with WMS data in consumer health: (a) conventional disease detection methods, and (b) COMFORT framework. COMFORT flexibly leverages a library of weight variances to detect various diseases with a single foundation model, whereas conventional methods require a customized model for each disease. W0subscript𝑊0W_{0}italic_W start_POSTSUBSCRIPT 0 end_POSTSUBSCRIPT\nrepresents the pre-trained weights of the foundation model.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li1a.png"
+        },
+        "1(b)": {
+            "figure_path": "2409.09549v1_figure_1(b).png",
+            "caption": "(b) COMFORT Framework\nFigure 1: An overview of frameworks for disease detection with WMS data in consumer health: (a) conventional disease detection methods, and (b) COMFORT framework. COMFORT flexibly leverages a library of weight variances to detect various diseases with a single foundation model, whereas conventional methods require a customized model for each disease. W0subscript𝑊0W_{0}italic_W start_POSTSUBSCRIPT 0 end_POSTSUBSCRIPT\nrepresents the pre-trained weights of the foundation model.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li1b.png"
+        },
+        "2": {
+            "figure_path": "2409.09549v1_figure_2.png",
+            "caption": "Figure 2: The Transformer architecture. This figure is remade from [55].",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li2.png"
+        },
+        "3(a)": {
+            "figure_path": "2409.09549v1_figure_3(a).png",
+            "caption": "(a) Health foundation model pre-training\nFigure 3: An overview of the COMFORT framework: (a) health foundation model pre-training, and (b) continual\nfine-tuning for disease detection. W0subscript𝑊0W_{0}italic_W start_POSTSUBSCRIPT 0 end_POSTSUBSCRIPT represents the foundation model’s pre-trained weights.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li3a.png"
+        },
+        "3(b)": {
+            "figure_path": "2409.09549v1_figure_3(b).png",
+            "caption": "(b) Continual fine-tuning for disease detection\nFigure 3: An overview of the COMFORT framework: (a) health foundation model pre-training, and (b) continual\nfine-tuning for disease detection. W0subscript𝑊0W_{0}italic_W start_POSTSUBSCRIPT 0 end_POSTSUBSCRIPT represents the foundation model’s pre-trained weights.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li3b.png"
+        },
+        "4": {
+            "figure_path": "2409.09549v1_figure_4.png",
+            "caption": "Figure 4: The health foundation model architecture.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li4.png"
+        },
+        "5": {
+            "figure_path": "2409.09549v1_figure_5.png",
+            "caption": "Figure 5: An input data example from a healthy individual. The example data are obtained using a skin temperature\nsensor sampled at 4Hz and a heart rate monitor sampled at 1Hz. (temp.: temperature, avg.: average)",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li5.png"
+        },
+        "6": {
+            "figure_path": "2409.09549v1_figure_6.png",
+            "caption": "Figure 6: The model architecture after fine-tuning on a downstream task.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li6.png"
+        },
+        "7": {
+            "figure_path": "2409.09549v1_figure_7.png",
+            "caption": "Figure 7: Preparation of the training, validation, and test sets.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li7.png"
+        },
+        "8": {
+            "figure_path": "2409.09549v1_figure_8.png",
+            "caption": "Figure 8: Projected memory reduction when using COMFORT with LoRA after learning 10 downstream tasks.",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li8.png"
+        },
+        "9(a)": {
+            "figure_path": "2409.09549v1_figure_9(a).png",
+            "caption": "(a) The DiabDeep Task\nFigure 9: Test accuracy vs. the amount of task-specific training data used for fine-tuning for the (a) DiabDeep and (b) MHDeep tasks. (FFT: Full fine-tuning.) (Best viewed in color.)",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li9a.png"
+        },
+        "9(b)": {
+            "figure_path": "2409.09549v1_figure_9(b).png",
+            "caption": "(b) The MHDeep Task\nFigure 9: Test accuracy vs. the amount of task-specific training data used for fine-tuning for the (a) DiabDeep and (b) MHDeep tasks. (FFT: Full fine-tuning.) (Best viewed in color.)",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li9b.png"
+        },
+        "10(a)": {
+            "figure_path": "2409.09549v1_figure_10(a).png",
+            "caption": "(a) The DiabDeep Task\nFigure 10: Test accuracy vs. different rank values for the PEFT method. (Best viewed in color.)",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li10a.png"
+        },
+        "10(b)": {
+            "figure_path": "2409.09549v1_figure_10(b).png",
+            "caption": "(b) The MHDeep Task\nFigure 10: Test accuracy vs. different rank values for the PEFT method. (Best viewed in color.)",
+            "url": "http://arxiv.org/html/2409.09549v1/extracted/5855479/figures/li10b.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "GPT-4 technical report.",
+                "author": "Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, et al. 2023.",
+                "venue": "arXiv: 2303.08774 (2023).",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Transformers in remote sensing: A survey.",
+                "author": "Abdulaziz Amer Aleissaee, Amandeep Kumar, Rao Muhammad Anwer, Salman Khan, Hisham Cholakkal, Gui-Song Xia, et al. 2023.",
+                "venue": "Remote Sensing 15, 7 (2023).",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Neural machine translation by jointly learning to align and translate.",
+                "author": "Dzmitry Bahdanau, Kyunghyun Cho, and Yoshua Bengio. 2014.",
+                "venue": "arXiv: 1409.0473 (2014).",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Actigraphic registration of motor activity reveals a more structured behavioural pattern in schizophrenia than in major depression.",
+                "author": "Jan O. Berle, Erik R. Hauge, Ketil J. Oedegaard, Fred Holsten, and Ole B. Fasmer. 2010.",
+                "venue": "BMC Research Notes 3 (2010), 1–7.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Generalization in NLI: Ways (not) to go beyond simple heuristics.",
+                "author": "Prajjwal Bhargava, Aleksandr Drozd, and Anna Rogers. 2021.",
+                "venue": "arXiv: 2110.01518 (2021).",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "On the opportunities and risks of foundation models.",
+                "author": "Rishi Bommasani, Drew A. Hudson, Ehsan Adeli, Russ Altman, Simran Arora, Sydney von Arx, et al. 2022.",
+                "venue": "arXiv: 2108.07258 (2022).",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Language models are few-shot learners. In Advances in Neural Information Processing Systems, Vol. 33. 1877–1901.",
+                "author": "Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D. Kaplan, Prafulla Dhariwal, et al. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "TransUNet: Transformers make strong encoders for medical image segmentation.",
+                "author": "Jieneng Chen, Yongyi Lu, Qihang Yu, Xiangde Luo, Ehsan Adeli, Yan Wang, et al. 2021.",
+                "venue": "arXiv: 2102.04306 (2021).",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "TransMed: Transformers advance multi-modal medical image classification.",
+                "author": "Yin Dai, Yifan Gao, and Fayu Liu. 2021.",
+                "venue": "Diagnostics 11, 8 (2021).",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "QLoRA: Efficient finetuning of quantized LLMs. In Advances in Neural Information Processing Systems, Vol. 36. 10088–10115.",
+                "author": "Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, and Luke Zettlemoyer. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "BERT: Pre-training of deep bidirectional transformers for language understanding.",
+                "author": "Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.",
+                "venue": "arXiv: 1810.04805 (2019).",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "An image is worth 16x16 words: Transformers for image recognition at scale.",
+                "author": "Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, et al. 2021.",
+                "venue": "arXiv: 2010.11929 (2021).",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "A wearable wireless sensor system using machine learning classification to detect arrhythmia.",
+                "author": "Aqeel Farooq, Mehdi Seyedmahmoudian, and Alex Stojcevski. 2021.",
+                "venue": "IEEE Sensors Journal 21, 9 (2021), 11109–11116.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Understanding the difficulty of training deep feedforward neural networks. In Proceedings of the Thirteenth International Conference on Artificial Intelligence and Statistics (Proceedings of Machine Learning Research, Vol. 9). 249–256.",
+                "author": "Xavier Glorot and Yoshua Bengio. 2010.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "MedAlpaca – An open-source collection of medical conversational AI models and training data.",
+                "author": "Tianyu Han, Lisa C. Adams, Jens-Michalis Papaioannou, Paul Grundmann, Tom Oberhauser, Alexander Löser, et al. 2023.",
+                "venue": "arXiv: 2304.08247 (2023).",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "CovidDeep: SARS-CoV-2/COVID-19 test based on wearable medical sensors and efficient neural networks.",
+                "author": "Shayan Hassantabar, Novati Stefano, Vishweshwar Ghanakota, Alessandra Ferrari, Gregory N. Nicola, Raffaele Bruno, et al. 2021.",
+                "venue": "IEEE Transactions on Consumer Electronics 67, 4 (2021), 244–256.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "TUTOR: Training neural networks using decision rules as model priors.",
+                "author": "Shayan Hassantabar, Prerit Terway, and Niraj K. Jha. 2023.",
+                "venue": "IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems 42, 2 (2023), 483–496.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "MHDeep: Mental health disorder detection system based on wearable sensors and artificial neural networks.",
+                "author": "Shayan Hassantabar, Joe Zhang, Hongxu Yin, and Niraj K. Jha. 2022.",
+                "venue": "ACM Transactions on Embedded Computing Systems 21, 6, Article 81 (Dec. 2022), 22 pages.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Transformers in medical image analysis.",
+                "author": "Kelei He, Chen Gan, Zhuoyuan Li, Islem Rekik, Zihao Yin, Wen Ji, et al. 2023.",
+                "venue": "Intelligent Medicine 3, 1 (2023), 59–78.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "A survey of large language models for healthcare: From data, technology, and applications to accountability and ethics.",
+                "author": "Kai He, Rui Mao, Qika Lin, Yucheng Ruan, Xiang Lan, Mengling Feng, et al. 2024.",
+                "venue": "arXiv: 2310.05694 (2024).",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "MedAi: A smartwatch-based application framework for the prediction of common diseases using machine learning.",
+                "author": "Shinthi Tasnim Himi, Natasha Tanzila Monalisa, Md Whaiduzzaman, Alistair Barros, and Mohammad Shorif Uddin. 2023.",
+                "venue": "IEEE Access 11 (2023), 12342–12359.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Parameter-efficient transfer learning for NLP. In Proceedings of the 36th International Conference on Machine Learning (Proceedings of Machine Learning Research, Vol. 97). 2790–2799.",
+                "author": "Neil Houlsby, Andrei Giurgiu, Stanislaw Jastrzebski, Bruna Morrone, Quentin De Laroussilhe, Andrea Gesmundo, et al. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "LoRA: Low-rank adaptation of large language models.",
+                "author": "Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, et al. 2021.",
+                "venue": "arXiv: 2106.09685 (2021).",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "COPNER: Contrastive learning with prompt guiding for few-shot named entity recognition. In Proceedings of the 29th International Conference on Computational Linguistics. 2515–2527.",
+                "author": "Yucheng Huang, Kai He, Yige Wang, Xianli Zhang, Tieliang Gong, Rui Mao, et al. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "A comprehensive survey of transformers for computer vision.",
+                "author": "Sonain Jamil, Md. Jalil Piran, and Oh-Jin Kwon. 2023.",
+                "venue": "Drones 7, 5 (2023).",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Transformers in vision: A survey.",
+                "author": "Salman Khan, Muzammal Naseer, Munawar Hayat, Syed Waqas Zamir, Fahad Shahbaz Khan, and Mubarak Shah. 2022.",
+                "venue": "Comput. Surveys 54, 10s, Article 200 (Sep. 2022), 41 pages.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Health-LLM: Large language models for health prediction via wearable sensor data.",
+                "author": "Yubin Kim, Xuhai Xu, Daniel McDuff, Cynthia Breazeal, and Hae Won Park. 2024.",
+                "venue": "arXiv: 2401.06866 (2024).",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "DOCTOR: A multi-disease detection continual learning framework based on wearable medical sensors.",
+                "author": "Chia-Hao Li and Niraj K. Jha. 2024a.",
+                "venue": "ACM Transactions on Embedded Computing Systems 23, 5, Article 81 (Aug. 2024), 33 pages.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "PAGE: Domain-incremental adaptation with past-agnostic generative replay for smart healthcare.",
+                "author": "Chia-Hao Li and Niraj K. Jha. 2024b.",
+                "venue": "arXiv:2403.08197 (2024).",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Prefix-tuning: Optimizing continuous prompts for generation.",
+                "author": "Xiang Lisa Li and Percy Liang. 2021.",
+                "venue": "arXiv: 2101.00190 (2021).",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "ChatDoctor: A medical chat model fine-tuned on a large language model meta-AI (LLaMA) using medical domain knowledge.",
+                "author": "Yunxiang Li, Zihan Li, Kai Zhang, Ruilong Dan, Steve Jiang, and You Zhang. 2023.",
+                "venue": "Cureus 15, 6 (2023).",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "DoRA: Weight-decomposed low-rank adaptation.",
+                "author": "Shih-Yang Liu, Chien-Yi Wang, Hongxu Yin, Pavlo Molchanov, Yu-Chiang Frank Wang, Kwang-Ting Cheng, et al. 2024.",
+                "venue": "arXiv: 2402.09353 (2024).",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "P-tuning v2: Prompt tuning can be comparable to fine-tuning universally across scales and tasks.",
+                "author": "Xiao Liu, Kaixuan Ji, Yicheng Fu, Weng Lam Tam, Zhengxiao Du, Zhilin Yang, and Jie Tang. 2021.",
+                "venue": "arXiv: 2110.07602 (2021).",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "A ConvNet for the 2020s.",
+                "author": "Zhuang Liu, Hanzi Mao, Chao-Yuan Wu, Christoph Feichtenhofer, Trevor Darrell, and Saining Xie. 2022.",
+                "venue": "arXiv: 2201.03545 (2022).",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Towards accurate differential diagnosis with large language models.",
+                "author": "Daniel McDuff, Mike Schaekermann, Tao Tu, Anil Palepu, Amy Wang, Jake Garrison, et al. 2023.",
+                "venue": "arXiv: 2312.00164 (2023).",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Temperature and mental health: Evidence from the spectrum of mental health outcomes.",
+                "author": "Jamie T. Mullins and Corey White. 2019.",
+                "venue": "Journal of Health Economics 68 (2019), 102240.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Transformer based deep intelligent contextual embedding for Twitter sentiment analysis.",
+                "author": "Usman Naseem, Imran Razzak, Katarzyna Musial, and Muhammad Imran. 2020.",
+                "venue": "Future Generation Computer Systems 113 (2020), 58–69.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Transformers in healthcare: A survey.",
+                "author": "Subhash Nerella, Sabyasachi Bandyopadhyay, Jiaqing Zhang, Miguel Contreras, Scott Siegel, Aysegul Bumin, et al. 2023.",
+                "venue": "arXiv: 2307.00067 (2023).",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Transformers in the real world: A survey on NLP applications.",
+                "author": "Narendra Patwardhan, Stefano Marrone, and Carlo Sansone. 2023.",
+                "venue": "Information 14, 4 (2023).",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Branchformer: Parallel MLP-attention architectures to capture local and global context for speech recognition and understanding. In Proceedings of the 39th International Conference on Machine Learning (Proceedings of Machine Learning Research, Vol. 162). 17627–17643.",
+                "author": "Yifan Peng, Siddharth Dalmia, Ian Lane, and Shinji Watanabe. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Adapterhub: A framework for adapting transformers.",
+                "author": "Jonas Pfeiffer, Andreas Rücklé, Clifton Poth, Aishwarya Kamath, Ivan Vulić, Sebastian Ruder, et al. 2020.",
+                "venue": "arXiv: 2007.07779 (2020).",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Learning transferable visual models from natural language supervision.",
+                "author": "Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, et al. 2021.",
+                "venue": "arXiv: 2103.00020 (2021).",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Neural machine translation for Low-resource languages: A survey.",
+                "author": "Surangika Ranathunga, En-Shiun Annie Lee, Marjana Prifti Skenduli, Ravi Shekhar, Mehreen Alam, and Rishemjit Kaur. 2023.",
+                "venue": "Comput. Surveys 55, 11, Article 229 (Feb. 2023), 37 pages.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Transformers in medical imaging: A survey.",
+                "author": "Fahad Shamshad, Salman Khan, Syed Waqas Zamir, Muhammad Haris Khan, Munawar Hayat, Fahad Shahbaz Khan, et al. 2023.",
+                "venue": "Medical Image Analysis 88 (2023), 102802.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Transformer-based neural network for answer selection in question answering.",
+                "author": "Taihua Shao, Yupu Guo, Honghui Chen, and Zepeng Hao. 2019.",
+                "venue": "IEEE Access 7 (2019), 26146–26156.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Detection and classification of early stages of Parkinson’s disease through wearable sensors and machine learning.",
+                "author": "Aleksei Shcherbak, Ekaterina Kovalenko, and Andrey Somov. 2023.",
+                "venue": "IEEE Transactions on Instrumentation and Measurement 72 (2023), 1–9.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Large language models encode clinical knowledge.",
+                "author": "Karan Singhal, Shekoofeh Azizi, Tao Tu, S. Sara Mahdavi, Jason Wei, Hyung Won Chung, et al. 2023a.",
+                "venue": "Nature 620, 7972 (2023), 172–180.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Towards expert-level medical question answering with large language models.",
+                "author": "Karan Singhal, Tao Tu, Juraj Gottweis, Rory Sayres, Ellery Wulczyn, Le Hou, et al. 2023b.",
+                "venue": "arXiv: 2305.09617 (2023).",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Large language models in medicine.",
+                "author": "Arun James Thirunavukarasu, Darren Shu Jeng Ting, Kabilan Elangovan, Laura Gutierrez, Ting Fang Tan, and Daniel Shu Wei Ting. 2023.",
+                "venue": "Nature Medicine 29, 8 (2023), 1930–1940.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Clinical camel: An open expert-level medical language model with dialogue-based knowledge encoding.",
+                "author": "Augustin Toma, Patrick R. Lawler, Jimmy Ba, Rahul G. Krishnan, Barry B. Rubin, and Bo Wang. 2023.",
+                "venue": "arXiv: 2305.12031 (2023).",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "LLaMA: Open and efficient foundation language models.",
+                "author": "Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, et al. 2023a.",
+                "venue": "arXiv: 2302.13971 (2023).",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Llama 2: Open foundation and fine-tuned chat models.",
+                "author": "Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, et al. 2023b.",
+                "venue": "arXiv: 2307.09288 (2023).",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Well-read students learn better: On the importance of pre-training compact models.",
+                "author": "Iulia Turc, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.",
+                "venue": "arXiv: 1908.08962 (2019).",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "Attention is all you need. In Advances in Neural Information Processing Systems, Vol. 30.",
+                "author": "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, and Illia Polosukhin. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Pre-trained language models in biomedical domain: A systematic survey.",
+                "author": "Benyou Wang, Qianqian Xie, Jiahuan Pei, Zhihong Chen, Prayag Tiwari, Zhao Li, et al. 2023a.",
+                "venue": "Comput. Surveys 56, 3, Article 55 (oct 2023), 52 pages.",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "Machine learning assisted wearable wireless device for sleep apnea syndrome diagnosis.",
+                "author": "Shaokui Wang, Weipeng Xuan, Ding Chen, Yexin Gu, Fuhai Liu, Jinkai Chen, Shudong Xia, Shurong Dong, and Jikui Luo. 2023b.",
+                "venue": "Biosensors 13, 4 (2023).",
+                "url": null
+            }
+        },
+        {
+            "57": {
+                "title": "Transformers in time series: A survey.",
+                "author": "Qingsong Wen, Tian Zhou, Chaoli Zhang, Weiqi Chen, Ziqing Ma, Junchi Yan, et al. 2022.",
+                "venue": "arXiv: 2202.07125 (2022).",
+                "url": null
+            }
+        },
+        {
+            "58": {
+                "title": "Chain of LoRA: Efficient fine-tuning of language models via residual learning.",
+                "author": "Wenhan Xia, Chengwei Qin, and Elad Hazan. 2024.",
+                "venue": "arXiv: 2401.04151 (2024).",
+                "url": null
+            }
+        },
+        {
+            "59": {
+                "title": "A health decision support system for disease diagnosis based on wearable medical sensors and machine learning ensembles.",
+                "author": "Hongxu Yin and Niraj K. Jha. 2017.",
+                "venue": "IEEE Transactions on Multi-Scale Computing Systems 3, 4 (2017), 228–241.",
+                "url": null
+            }
+        },
+        {
+            "60": {
+                "title": "DiabDeep: Pervasive diabetes diagnosis based on wearable medical sensors and efficient neural networks.",
+                "author": "Hongxu Yin, Bilal Mukadam, Xiaoliang Dai, and Niraj K. Jha. 2021.",
+                "venue": "IEEE Transactions on Emerging Topics in Computing 9, 3 (2021), 1139–1150.",
+                "url": null
+            }
+        },
+        {
+            "61": {
+                "title": "CTRL: Clustering training losses for label error detection.",
+                "author": "Chang Yue and Niraj K. Jha. 2024.",
+                "venue": "IEEE Transactions on Artificial Intelligence (2024), 1–15.",
+                "url": null
+            }
+        },
+        {
+            "62": {
+                "title": "A comprehensive survey on pretrained foundation models: A history from BERT to ChatGPT.",
+                "author": "Ce Zhou, Qian Li, Chen Li, Jun Yu, Yixin Liu, Guangjing Wang, et al. 2023.",
+                "venue": "arXiv: 2302.09419 (2023).",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.09549v1",
+    "Chart": [
+        "8",
+        "9(a)",
+        "9(b)",
+        "10(a)",
+        "10(b)"
+    ],
+    "extract_figure_info": {
+        "1(a)": {
+            "1": [
+                "Physical and mental illnesses not only negatively impact individual well-being but also adversely impact the global society.",
+                "Therefore, the pursuit of efficient and effective early-stage disease detection has become a crucial research area in the consumer healthcare domain.",
+                "Fortunately, modern advances in machine learning (ML) and wearable medical sensors (WMSs) highlight unprecedented ways to address this challenge.",
+                "WMSs have revolutionized the healthcare field through passive, continuous, non-invasive, and real-time monitoring of physiological signals.",
+                "These devices can collect a wealth of data, including galvanic skin response, heart rate, skin temperature, blood pressure, oxygen saturation, and other vital signs.",
+                "A sophisticated ML model can then be trained on such data to enable efficient and accurate inference for early-stage disease detection.",
+                "The integration of ML and WMSs promises to streamline the disease detection process, making it feasible even in out-of-clinic scenarios [17 , 61 , 19 , 29 , 14 , 30 , 47 , 22 , 57 ].",
+                "On the other hand, Transformers [55 ] are revolutionizing various research fields, such as natural language processing (NLP) [40 , 38 , 44 , 46 ] and computer vision (CV) [27 , 26 , 13 ].",
+                "The unique self-attention mechanism in Transformer models processes complex sequential data in parallel, which significantly reduces training time.",
+                "As a result, numerous intensively pre-trained large language models (LLMs) [8 , 2 , 12 , 52 , 53 ] and large vision models (LVMs) [13 , 43 , 35 ] have been pre-trained as foundation models.",
+                "These models are designed to perform general-purpose tasks and can be fine-tuned for specific downstream applications.",
+                "They are pre-trained on an enormous amount of open-source unlabeled data through self-supervised learning to extract general knowledge from the target domain.",
+                "However, fine-tuning large foundation models for every new task is often impractical and resource-intensive.",
+                "Therefore, various parameter-efficient fine-tuning (PEFT) methods [24 , 33 , 59 , 23 , 42 , 31 ] have been proposed to address this challenge.",
+                "In general, these methods selectively tune a small subset of parameters to reduce the computation burden and time required for fine-tuning.",
+                "Hence, they enable foundation models to efficiently adapt to diverse applications while maintaining scalability.",
+                "Despite the significant success of foundation models in various fields, their capabilities in sensitive domains like smart healthcare remain largely underexplored [28 ].",
+                "Patient health data, including electronic health records, medical images, and physiological signals, are governed by numerous laws and restrictions to ensure data security and patient privacy.",
+                "Consequently, retrieving sufficient general data to pre-train a foundation model for healthcare applications is challenging.",
+                "Several multimodal LLMs, fine-tuned for smart healthcare, have demonstrated promising performance on understanding domain knowledge [21 , 48 , 49 , 16 , 51 , 50 , 36 ].",
+                "However, their primary focus is on developing conversational artificial intelligence (AI) assistants for medical support rather than on early-stage disease detection in consumer health tasks.",
+                "Consumer health disease detection relies heavily on sequential time-series physiological signals collected from WMSs, which differ significantly from static linguistic text data.",
+                "The unique characteristics of WMS data, such as high dimensionality, nonlinear relationships, and continuous nature, require foundation models to comprehend both individual data points and their dynamic patterns over time [28 ].",
+                "Therefore, developing Transformer-based foundation models using physiological data from WMSs for disease detection tasks poses new challenges.",
+                "To address the aforementioned challenge, we propose a framework called COMFORT.",
+                "It introduces a novel approach to developing foundation models tailored to WMS data that can be fine-tuned across various downstream disease detection tasks in the consumer healthcare domain.",
+                "We pre-train a Transformer-based foundation model using a large WMS dataset collected exclusively from healthy individuals.",
+                "We employ a masked data modeling (MDM) objective for pre-training, guiding the foundation model to grasp the essence and dynamic patterns of physiological data from WMSs.",
+                "Subsequently, the foundation model can be efficiently fine-tuned using a PEFT method and disease-specific WMS datasets gathered from patients for downstream disease detection tasks.",
+                "COMFORT adopts a PEFT algorithm based on low-rank adaptation (LoRA) [24 ].",
+                "For our foundation model with a pre-trained weight matrix , LoRA constrains its update by representing the latter with a low-rank decomposition , where , , and the rank for [24 ].",
+                "COMFORT keeps the original pre-trained weights unchanged even after learning new tasks.",
+                "It continually stores only the low-rank decomposition matrices obtained using the PEFT algorithm and the classifiers dedicated to learned tasks.",
+                "This approach allows COMFORT to build a library of distinct low-rank weight matrices and classifiers for all learned diseases, where .",
+                "Using a single foundation model, end users can efficiently and flexibly employ different from the library to detect various diseases.",
+                "As a result, compared to the conventional approach that employs separate models for distinct diseases, COMFORT significantly reduces memory and energy consumption on edge devices.",
+                "Figure 1 illustrates how COMFORT leverages its library to detect various diseases, contrasting it with conventional methods that require multiple models.",
+                "To detect disease , the user can download its corresponding from the library and apply it to the foundation model.",
+                "The model then performs disease detection with model weights and classifier .",
+                "Our results demonstrate COMFORT’s potential for creating a scalable and adaptive framework for consumer health disease detection with WMS data, paving the way for personalized and proactive healthcare solutions.",
+                "The rest of the article is organized as follows.",
+                "Section 2 discusses related works on Transformer-based foundation models, PEFT methods, and Transformer models employed in the healthcare domain.",
+                "Section 3 gives details of our framework.",
+                "Section 4 provides information on the disease datasets used in our experiments and the implementation details.",
+                "Section 5 presents experimental results.",
+                "Section 6 discusses possible future work.",
+                "Finally, Section 7 concludes the article."
+            ]
+        },
+        "1(b)": {
+            "1": [
+                "Physical and mental illnesses not only negatively impact individual well-being but also adversely impact the global society.",
+                "Therefore, the pursuit of efficient and effective early-stage disease detection has become a crucial research area in the consumer healthcare domain.",
+                "Fortunately, modern advances in machine learning (ML) and wearable medical sensors (WMSs) highlight unprecedented ways to address this challenge.",
+                "WMSs have revolutionized the healthcare field through passive, continuous, non-invasive, and real-time monitoring of physiological signals.",
+                "These devices can collect a wealth of data, including galvanic skin response, heart rate, skin temperature, blood pressure, oxygen saturation, and other vital signs.",
+                "A sophisticated ML model can then be trained on such data to enable efficient and accurate inference for early-stage disease detection.",
+                "The integration of ML and WMSs promises to streamline the disease detection process, making it feasible even in out-of-clinic scenarios [17 , 61 , 19 , 29 , 14 , 30 , 47 , 22 , 57 ].",
+                "On the other hand, Transformers [55 ] are revolutionizing various research fields, such as natural language processing (NLP) [40 , 38 , 44 , 46 ] and computer vision (CV) [27 , 26 , 13 ].",
+                "The unique self-attention mechanism in Transformer models processes complex sequential data in parallel, which significantly reduces training time.",
+                "As a result, numerous intensively pre-trained large language models (LLMs) [8 , 2 , 12 , 52 , 53 ] and large vision models (LVMs) [13 , 43 , 35 ] have been pre-trained as foundation models.",
+                "These models are designed to perform general-purpose tasks and can be fine-tuned for specific downstream applications.",
+                "They are pre-trained on an enormous amount of open-source unlabeled data through self-supervised learning to extract general knowledge from the target domain.",
+                "However, fine-tuning large foundation models for every new task is often impractical and resource-intensive.",
+                "Therefore, various parameter-efficient fine-tuning (PEFT) methods [24 , 33 , 59 , 23 , 42 , 31 ] have been proposed to address this challenge.",
+                "In general, these methods selectively tune a small subset of parameters to reduce the computation burden and time required for fine-tuning.",
+                "Hence, they enable foundation models to efficiently adapt to diverse applications while maintaining scalability.",
+                "Despite the significant success of foundation models in various fields, their capabilities in sensitive domains like smart healthcare remain largely underexplored [28 ].",
+                "Patient health data, including electronic health records, medical images, and physiological signals, are governed by numerous laws and restrictions to ensure data security and patient privacy.",
+                "Consequently, retrieving sufficient general data to pre-train a foundation model for healthcare applications is challenging.",
+                "Several multimodal LLMs, fine-tuned for smart healthcare, have demonstrated promising performance on understanding domain knowledge [21 , 48 , 49 , 16 , 51 , 50 , 36 ].",
+                "However, their primary focus is on developing conversational artificial intelligence (AI) assistants for medical support rather than on early-stage disease detection in consumer health tasks.",
+                "Consumer health disease detection relies heavily on sequential time-series physiological signals collected from WMSs, which differ significantly from static linguistic text data.",
+                "The unique characteristics of WMS data, such as high dimensionality, nonlinear relationships, and continuous nature, require foundation models to comprehend both individual data points and their dynamic patterns over time [28 ].",
+                "Therefore, developing Transformer-based foundation models using physiological data from WMSs for disease detection tasks poses new challenges.",
+                "To address the aforementioned challenge, we propose a framework called COMFORT.",
+                "It introduces a novel approach to developing foundation models tailored to WMS data that can be fine-tuned across various downstream disease detection tasks in the consumer healthcare domain.",
+                "We pre-train a Transformer-based foundation model using a large WMS dataset collected exclusively from healthy individuals.",
+                "We employ a masked data modeling (MDM) objective for pre-training, guiding the foundation model to grasp the essence and dynamic patterns of physiological data from WMSs.",
+                "Subsequently, the foundation model can be efficiently fine-tuned using a PEFT method and disease-specific WMS datasets gathered from patients for downstream disease detection tasks.",
+                "COMFORT adopts a PEFT algorithm based on low-rank adaptation (LoRA) [24 ].",
+                "For our foundation model with a pre-trained weight matrix , LoRA constrains its update by representing the latter with a low-rank decomposition , where , , and the rank for [24 ].",
+                "COMFORT keeps the original pre-trained weights unchanged even after learning new tasks.",
+                "It continually stores only the low-rank decomposition matrices obtained using the PEFT algorithm and the classifiers dedicated to learned tasks.",
+                "This approach allows COMFORT to build a library of distinct low-rank weight matrices and classifiers for all learned diseases, where .",
+                "Using a single foundation model, end users can efficiently and flexibly employ different from the library to detect various diseases.",
+                "As a result, compared to the conventional approach that employs separate models for distinct diseases, COMFORT significantly reduces memory and energy consumption on edge devices.",
+                "Figure 1 illustrates how COMFORT leverages its library to detect various diseases, contrasting it with conventional methods that require multiple models.",
+                "To detect disease , the user can download its corresponding from the library and apply it to the foundation model.",
+                "The model then performs disease detection with model weights and classifier .",
+                "Our results demonstrate COMFORT’s potential for creating a scalable and adaptive framework for consumer health disease detection with WMS data, paving the way for personalized and proactive healthcare solutions.",
+                "The rest of the article is organized as follows.",
+                "Section 2 discusses related works on Transformer-based foundation models, PEFT methods, and Transformer models employed in the healthcare domain.",
+                "Section 3 gives details of our framework.",
+                "Section 4 provides information on the disease datasets used in our experiments and the implementation details.",
+                "Section 5 presents experimental results.",
+                "Section 6 discusses possible future work.",
+                "Finally, Section 7 concludes the article."
+            ]
+        },
+        "2": {
+            "2.1": [
+                "A Transformer is a model architecture that relies on the self-attention mechanism [4 ].",
+                "The original Transformer model [55 ] was designed for machine translation tasks.",
+                "Figure 2 shows the Transformer model architecture.",
+                "It generally consists of two main components: the encoder layers and the decoder layers.",
+                "The encoder layers process sequential input data across various time steps in parallel using a multi-head self-attention module.",
+                "They encode input information into contextualized representations.",
+                "The decoder layers then process these encoded representations along with previously produced tokens to generate the corresponding output sequences.",
+                "We refer readers to the literature [55 , 39 ] for a detailed explanation of the operations performed in each module.",
+                "Transformer models exhibit remarkable capabilities in modeling complex linguistic data and text generation.",
+                "Thus, it is extensively used in various NLP tasks [40 ], including sentiment analysis [38 ], machine translation [44 ], question answering [46 ], and information extraction [25 ].",
+                "The self-attention mechanism is highly parallelizable.",
+                "This significantly reduces training time and enables large-scale pre-training.",
+                "As a result, many Transformer-based large language models (LLMs), such as OpenAI’s GPT series [8 , 2 ], Google’s BERT [12 ], and Meta’s LLaMA series [52 , 53 ], are intensively pre-trained on an enormous corpus of text data through self-supervised or semi-supervised learning.",
+                "These pre-trained LLMs are often referred to as foundation models [63 , 7 ] since they are trained on a broad spectrum of unlabeled data, enabling to tackle general tasks like natural language understanding and text generation.",
+                "These foundation models can then be fine-tuned on task-specific data for downstream tasks through transfer learning.",
+                "Transformer models have had a significant impact in other domains as well, such as CV [27 , 26 , 13 ], remote sensing imaging [3 ], speech processing [41 ], and time-series modeling [58 ].",
+                "Furthermore, many LVMs [13 , 43 , 35 ] have emerged as foundation models in the CV domain.",
+                "However, the development of foundation models for sensor data domains, especially in the field of consumer healthcare, remains largely unexplored."
+            ]
+        },
+        "3(a)": {
+            "3.1": [
+                "Inspired by the success of Transformer-based foundation models in NLP and CV, we propose COMFORT that applies the pre-train and fine-tune paradigm to the sensor data domain.",
+                "Figure 3 presents a top-level overview of the framework.",
+                "COMFORT comprises two main components: health foundation model pre-training and continual fine-tuning for disease detection.",
+                "In the pre-training phase, we train a health foundation model on a large dataset collected exclusively from healthy individuals using commercially available WMSs.",
+                "We adopt an MDM self-supervised learning objective to enable the foundation model to understand the WMS data and their dynamically-changing patterns.",
+                "During the continual fine-tuning phase, COMFORT keeps the foundation model’s pre-trained weights frozen.",
+                "It then applies a LoRA-based [24 ] PEFT algorithm to efficiently fine-tune the foundation model for downstream detection tasks with disease-specific WMS datasets gathered from patients.",
+                "Meanwhile, COMFORT maintains a library to store all the low-rank decomposition matrices and corresponding classifier for all learned diseases.",
+                "The COMFORT library allows it to continually tackle new disease detection tasks without compromising the scalability of the foundation model.",
+                "Furthermore, it empowers COMFORT’s adaptivity to detect various diseases by flexibly switching between different triples from the library.",
+                "Hence, COMFORT provides a versatile tool for efficient and effective early-stage disease detection in the consumer healthcare domain."
+            ]
+        },
+        "3(b)": {
+            "3.1": [
+                "Inspired by the success of Transformer-based foundation models in NLP and CV, we propose COMFORT that applies the pre-train and fine-tune paradigm to the sensor data domain.",
+                "Figure 3 presents a top-level overview of the framework.",
+                "COMFORT comprises two main components: health foundation model pre-training and continual fine-tuning for disease detection.",
+                "In the pre-training phase, we train a health foundation model on a large dataset collected exclusively from healthy individuals using commercially available WMSs.",
+                "We adopt an MDM self-supervised learning objective to enable the foundation model to understand the WMS data and their dynamically-changing patterns.",
+                "During the continual fine-tuning phase, COMFORT keeps the foundation model’s pre-trained weights frozen.",
+                "It then applies a LoRA-based [24 ] PEFT algorithm to efficiently fine-tune the foundation model for downstream detection tasks with disease-specific WMS datasets gathered from patients.",
+                "Meanwhile, COMFORT maintains a library to store all the low-rank decomposition matrices and corresponding classifier for all learned diseases.",
+                "The COMFORT library allows it to continually tackle new disease detection tasks without compromising the scalability of the foundation model.",
+                "Furthermore, it empowers COMFORT’s adaptivity to detect various diseases by flexibly switching between different triples from the library.",
+                "Hence, COMFORT provides a versatile tool for efficient and effective early-stage disease detection in the consumer healthcare domain."
+            ]
+        },
+        "4": {
+            "3.2": [
+                "The self-attention mechanism in Transformer models enables capturing of long-range dependencies within sequential data and processing of this temporal information in parallel.",
+                "This makes Transformer models ideal candidates for analyzing sequential time-series physiological signals collected using WMSs.",
+                "The health foundation model in COMFORT is a Transformer model dedicated to disease detection tasks based on WMS data.",
+                "It needs to understand the relationship among input sensor data.",
+                "However, it does not need to generate any generative context except output probabilities for inference, which eliminates the need for the decoder layers.",
+                "Therefore, we adopt an encoder-only Transformer architecture that harnesses bidirectional representations from its self-attention mechanism.",
+                "We choose the BERT [12 ] architecture, a multi-layer bidirectional Transformer encoder, for our health foundation model.",
+                "It is almost identical to the original model [12 ].",
+                "Hence, we follow the method described in [12 ] and [55 ] to build our model.",
+                "We omit an exhaustive background description of the model architecture and operations.",
+                "We refer readers to the literature [12 , 55 ] for details.",
+                "Figure 4 shows the model architecture of our health foundation model.",
+                "Note that we do not need a tokenizer or an input embedding module in our model since the input data obtained from WMSs are already in numerical form.",
+                "Due to data privacy issues and medical regulations, obtaining sufficient patient data to pre-train a foundation model for general disease detection tasks is challenging.",
+                "However, we can potentially collect an unlimited amount of physiological data from healthy individuals around the world.",
+                "Therefore, we propose a novel approach of collecting physiological signals from only healthy individuals to construct a WMS dataset that enables our foundation model to make sense of the sensor data.",
+                "We collect essential vital signs, such as galvanic skin response, skin temperature, average heart rate, and blood volume pulse.",
+                "These physiological data can be easily collected from commercially available WMSs like smartwatches, smart rings, or smart wristbands.",
+                "In addition, we incorporate motion data and ambient environmental information, including acceleration, orientation, and ambient illuminance, for healthy individuals using smartphones.",
+                "These supplementary data have been proven to provide diagnostic insights through user motion and habit tracking [60 , 5 , 37 , 19 ].",
+                "For example, they can aid in monitoring body movement, detecting physical and mental states, and calibrating physiological signal collection.",
+                "We concatenate all WMS and supplementary data from each healthy individual after aligning them using their time stamps.",
+                "Next, we segment the data into multiple 15-second windows, where each 15-second window represents a sequence of 15 consecutive 1-second windows of sensor data.",
+                "Figure 5 shows a toy example of our input data.",
+                "More details of our experimental datasets and data preparation are provided in Sections 4.1 and 4.2 .",
+                "BERT is pre-trained with a masked language modeling (MLM) objective so that it can learn deep bidirectional representations.",
+                "Similarly, we train our health foundation model to learn bidirectional representations of WMS data by pre-training it on an MDM self-supervised task.",
+                "For each epoch, we randomly select five 1-second windows within each 15-second input sequence.",
+                "Within each selected 1-second window, we randomly mask 15% of the WMS data by replacing them with values randomly sampled from a normal distribution.",
+                "We then use the original, unmasked input sequence as the target for our foundation model to enable it to learn to predict the masked values using a mean squared error (MSE) loss criterion.",
+                "Through MDM pre-training on extensive WMS data collected from healthy individuals, we construct a health foundation model that can serve as a robust and adaptable base for various downstream disease detection tasks based on WMS data."
+            ]
+        },
+        "5": {
+            "3.2": [
+                "The self-attention mechanism in Transformer models enables capturing of long-range dependencies within sequential data and processing of this temporal information in parallel.",
+                "This makes Transformer models ideal candidates for analyzing sequential time-series physiological signals collected using WMSs.",
+                "The health foundation model in COMFORT is a Transformer model dedicated to disease detection tasks based on WMS data.",
+                "It needs to understand the relationship among input sensor data.",
+                "However, it does not need to generate any generative context except output probabilities for inference, which eliminates the need for the decoder layers.",
+                "Therefore, we adopt an encoder-only Transformer architecture that harnesses bidirectional representations from its self-attention mechanism.",
+                "We choose the BERT [12 ] architecture, a multi-layer bidirectional Transformer encoder, for our health foundation model.",
+                "It is almost identical to the original model [12 ].",
+                "Hence, we follow the method described in [12 ] and [55 ] to build our model.",
+                "We omit an exhaustive background description of the model architecture and operations.",
+                "We refer readers to the literature [12 , 55 ] for details.",
+                "Figure 4 shows the model architecture of our health foundation model.",
+                "Note that we do not need a tokenizer or an input embedding module in our model since the input data obtained from WMSs are already in numerical form.",
+                "Due to data privacy issues and medical regulations, obtaining sufficient patient data to pre-train a foundation model for general disease detection tasks is challenging.",
+                "However, we can potentially collect an unlimited amount of physiological data from healthy individuals around the world.",
+                "Therefore, we propose a novel approach of collecting physiological signals from only healthy individuals to construct a WMS dataset that enables our foundation model to make sense of the sensor data.",
+                "We collect essential vital signs, such as galvanic skin response, skin temperature, average heart rate, and blood volume pulse.",
+                "These physiological data can be easily collected from commercially available WMSs like smartwatches, smart rings, or smart wristbands.",
+                "In addition, we incorporate motion data and ambient environmental information, including acceleration, orientation, and ambient illuminance, for healthy individuals using smartphones.",
+                "These supplementary data have been proven to provide diagnostic insights through user motion and habit tracking [60 , 5 , 37 , 19 ].",
+                "For example, they can aid in monitoring body movement, detecting physical and mental states, and calibrating physiological signal collection.",
+                "We concatenate all WMS and supplementary data from each healthy individual after aligning them using their time stamps.",
+                "Next, we segment the data into multiple 15-second windows, where each 15-second window represents a sequence of 15 consecutive 1-second windows of sensor data.",
+                "Figure 5 shows a toy example of our input data.",
+                "More details of our experimental datasets and data preparation are provided in Sections 4.1 and 4.2 .",
+                "BERT is pre-trained with a masked language modeling (MLM) objective so that it can learn deep bidirectional representations.",
+                "Similarly, we train our health foundation model to learn bidirectional representations of WMS data by pre-training it on an MDM self-supervised task.",
+                "For each epoch, we randomly select five 1-second windows within each 15-second input sequence.",
+                "Within each selected 1-second window, we randomly mask 15% of the WMS data by replacing them with values randomly sampled from a normal distribution.",
+                "We then use the original, unmasked input sequence as the target for our foundation model to enable it to learn to predict the masked values using a mean squared error (MSE) loss criterion.",
+                "Through MDM pre-training on extensive WMS data collected from healthy individuals, we construct a health foundation model that can serve as a robust and adaptable base for various downstream disease detection tasks based on WMS data."
+            ]
+        },
+        "6": {
+            "3.3": [
+                "COMFORT adapts the health foundation model to downstream disease detection tasks using a PEFT method.",
+                "As mentioned in Section 2.2 , LoRA and its variants, DoRA and CoLA, do not alter the model weights and are easily applicable to models with numerical sensor data inputs.",
+                "Therefore, we select from LoRA, DoRA, and CoLA to implement the PEFT algorithm in COMFORT.",
+                "We compare their performance in our experiments.",
+                "We use the original implementation described in the literature [24 , 33 , 59 ] for these PEFT methods.",
+                "When fine-tuning on a new downstream task , COMFORT keeps the health foundation model’s pre-trained weights frozen.",
+                "As mentioned in Section 2.2 , the forward passes with an input updated by LoRA, DoRA, and CoLa yield: where , , , and .",
+                "We use random Gaussian initialization for and zero for .",
+                "Similar to the original implementation, we then scale by , where is a constant.",
+                "In addition, COMFORT appends a dedicated classifier , comprising a linear module and a softmax layer, to classify disease during fine-tuning.",
+                "Figure 6 illustrates the model architecture after fine-tuning for a downstream task.",
+                "In addition, COMFORT maintains a library in order to continually store the low-rank decomposition matrices and the dedicated classifier for all learned diseases.",
+                "Preserving the low-rank matrices instead of the updated weights or the weight variances reduces memory overhead significantly.",
+                "This strategy enables us to continually fine-tune the health foundation model for various disease detection tasks.",
+                "When deployed in production, a user can flexibly download and choose among the desired from the COMFORT library to detect disease on an edge device with commercially available WMSs.",
+                "Therefore, COMFORT provides a scalable and adaptive framework for personalized and proactive consumer health disease detection with WMSs."
+            ]
+        },
+        "7": {
+            "4.2": [
+                "We preprocess and format both datasets to fit our foundation model for experiments.",
+                "First, we synchronize the sensor data from the smartwatch and smartphone using their timestamps.",
+                "Next, we segment the data streams into 15-second windows with a 15-second shift in between to minimize time correlation between adjacent windows.",
+                "Each 15-second window of data constitutes a data sequence, which we further split into 15 1-second data instances.",
+                "Analogous to NLP, we format each sensor data sequence as a linguistic sequence (sentence) with 15 tokens (words), where each token is encoded as a 1-second data stream of all sensor features.",
+                "Within each 1-second data instance (or token), we flatten and concatenate data from the smartwatch and smartphone.",
+                "This results in a total of 20,957 data sequences in the DiabDeep dataset and 27,082 data sequences in the MHDeep dataset, with each data instance containing 299 features.",
+                "Therefore, the DiabDeep dataset has a [20957, 15, 299] size, whereas the MHDeep dataset has a [27082, 15, 299] size.",
+                "Subsequently, we partition each dataset into three subsets for experiments: training, validation, and test sets.",
+                "We use the first 70%, the next 10%, and the last 20% of each participant’s sequential time-series data to construct the training, validation, and test sets with no time overlap.",
+                "Figure 7 illustrates how we split each dataset for experiments.",
+                "In addition, we perform min-max normalization on both datasets to scale them to the range between 0 and 1.",
+                "This prevents features with a wider range of values from overshadowing those with a narrower range and helps stabilize the training process.",
+                "To mitigate the curse of dimensionality and decrease both training time and model size, we use principal component analysis (PCA) to reduce the dimensionality of both datasets.",
+                "To preserve at least 99% of the total variance while ensuring training efficiency, we reduce the dimensionality to 128 based on our empirical results for both datasets.",
+                "First, we standardize the feature data in the training set and compute the covariance matrix.",
+                "Then, we perform eigendecomposition to find the eigenvectors and eigenvalues of the covariance matrix to identify the principal components.",
+                "Next, we sort the eigenvectors in descending order of their corresponding eigenvalues.",
+                "Finally, we construct a projection matrix to select the top 128 principal components and transform the data along these principal component axes.",
+                "This results in 128-dimensional feature data in our training set.",
+                "We then employ the same PCA parameters in the validation and test sets to transform them into 128-dimensional feature data as well.",
+                "Finally, we perform data cleaning to remove low-quality data instances from both datasets.",
+                "Our data are collected using a WMS worn on the wrist and a smartphone placed in the pocket.",
+                "Consequently, some data might not be of high quality when the devices are not properly attached to the wrist of the participant or when the participant is in motion.",
+                "Thus, data cleaning is important for WMS datasets.",
+                "We use CTRL [62 ] for data cleaning of both datasets.",
+                "CTRL was originally developed to detect label errors.",
+                "However, we have discovered through empirical experience that the paradigm is also effective in identifying incorrect or corrupted data.",
+                "CTRL first trains a neural network with the original dataset and records the training loss curves of all the samples.",
+                "Then, K-means clustering is used to the recorded training losses to cluster the samples into two groups: clean samples (associated with a smaller training loss centroid) and compromised samples (associated with a larger training loss centroid).",
+                "We use CTRL to clean the training, validation, and test sets from both datasets.",
+                "Table 2 lists the dataset sizes obtained after applying our preprocessing procedures."
+            ]
+        },
+        "8": {
+            "5.1": [
+                "We compare the performance of LoRA, DoRA, and CoLA with a vanilla full fine-tuning method, where the COMFORT library stores the fully updated weight variances .",
+                "In addition, we implement two different baselines for comparison.",
+                "Following the original implementation [61 , 19 ], we recreate the DiabDeep and MHDeep multilayer perceptron (MLP) models with synthetic data pre-training and grow-and-prune neural network synthesis.",
+                "It is important to note that the synthetic data used for training the DiabDeep and MHDeep MLP models are generated from all the data in the training set.",
+                "On the other hand, we build two task-specific BERTTINY models that are trained from scratch with Xavier initialization [15 ] for the two tasks, respectively.",
+                "To evaluate COMFORT’s performance, we report the test accuracy and F1-score on the learned tasks.",
+                "The F1-score is computed by defining true positives (negatives) as the unhealthy (healthy) data sequences correctly classified as disease-positive (healthy) and false positives (negatives) as the healthy (unhealthy) data sequences misclassified as disease-positive (healthy).",
+                "In addition, we report the model memory consumption required to detect the two learned tasks.",
+                "Table 3 shows the experimental results after continually fine-tuning for the two downstream tasks, DiabDeep and MHDeep.",
+                "Table 4 provides a breakdown of the model memory consumption required.",
+                "To detect both diseases, the system needs to store either both DiabDeep and MHDeep MLP models, two task-specific BERTTINY models, or the COMFORT framework, which includes the health foundation model and COMFORT library.",
+                "As we can see from Table 3 , all Transformer-based models outperform the original MLP models in both test accuracy and F1-score for both tasks.",
+                "This demonstrates the advantage of Transformer models in processing sequential time-series WMS data over conventional MLP models, even though MLP models consume less memory.",
+                "Among the Transformer models, COMFORT achieves competitive performance with PEFT methods compared to training task-specific models from scratch and full foundation model fine-tuning.",
+                "Moreover, COMFORT saves more than 34% and 52% in memory consumption with LoRA relative to using two task-specific models and full fine-tuning, respectively.",
+                "Our experimental results demonstrate that COMFORT creates a scalable and adaptive framework for consumer health disease detection tasks using WMS data.",
+                "The advantage of reduced memory consumption becomes more pronounced as more downstream tasks are learned.",
+                "We simulate a scenario where the health foundation model is continually adapted to 10 distinct downstream disease detection tasks, each involving three-way classification.",
+                "Figure 8 shows the projected memory reduction achieved by adopting COMFORT with LoRA for these 10 tasks.",
+                "The results show that COMFORT paves the way for personalized and proactive healthcare solutions to efficient and effective early-stage disease detection."
+            ]
+        },
+        "9(a)": {
+            "5.2": [
+                "We conduct two ablation studies on the COMFORT framework.",
+                "First, we assess whether the pre-trained health foundation model within COMFORT reduces the amount of task-specific training data required for fine-tuning.",
+                "Next, we evaluate the impact of using different rank values in the PEFT algorithms on test accuracy.",
+                "Figure 9 presents the results of the first ablation study: test accuracy versus the amount of task-specific training data used for fine-tuning.",
+                "In this ablation study, we only compare the Transformer models.",
+                "The -axis indicates the percentage of available task-specific training data, while the -axis represents the test accuracy.",
+                "The results show that COMFORT achieves its highest test accuracy with less task-specific training data, regardless of the fine-tuning method.",
+                "For the DiabDeep (MHDeep) task, COMFORT only requires 40% (70%), 50% (60%), 40% (50%), and 70% (30%) of the task-specific training data for fine-tuning when using the full fine-tuning, LoRA, DoRA, and CoLA methods, respectively.",
+                "In contrast, the task-specific model trained from scratch requires 100% of the task-specific training data to reach its maximum test accuracy on both tasks.",
+                "This ablation study demonstrates that the health foundation model in COMFORT helps reduce the amount of task-specific training data needed for fine-tuning on downstream tasks.",
+                "Figure 10 shows the results of the second ablation study: test accuracy versus different rank values used in the PEFT algorithms.",
+                "The -axis denotes the rank values for the PEFT algorithms, whereas the -axis represents the test accuracy.",
+                "For the DiabDeep task, all three PEFT algorithms achieve their highest test accuracy at a rank value of 8.",
+                "For the MHDeep task, both LoRA and DoRA achieve their highest test accuracy when their rank values are set to 8, while CoLA reaches its highest test accuracy with a rank value of 4."
+            ]
+        },
+        "9(b)": {
+            "5.2": [
+                "We conduct two ablation studies on the COMFORT framework.",
+                "First, we assess whether the pre-trained health foundation model within COMFORT reduces the amount of task-specific training data required for fine-tuning.",
+                "Next, we evaluate the impact of using different rank values in the PEFT algorithms on test accuracy.",
+                "Figure 9 presents the results of the first ablation study: test accuracy versus the amount of task-specific training data used for fine-tuning.",
+                "In this ablation study, we only compare the Transformer models.",
+                "The -axis indicates the percentage of available task-specific training data, while the -axis represents the test accuracy.",
+                "The results show that COMFORT achieves its highest test accuracy with less task-specific training data, regardless of the fine-tuning method.",
+                "For the DiabDeep (MHDeep) task, COMFORT only requires 40% (70%), 50% (60%), 40% (50%), and 70% (30%) of the task-specific training data for fine-tuning when using the full fine-tuning, LoRA, DoRA, and CoLA methods, respectively.",
+                "In contrast, the task-specific model trained from scratch requires 100% of the task-specific training data to reach its maximum test accuracy on both tasks.",
+                "This ablation study demonstrates that the health foundation model in COMFORT helps reduce the amount of task-specific training data needed for fine-tuning on downstream tasks.",
+                "Figure 10 shows the results of the second ablation study: test accuracy versus different rank values used in the PEFT algorithms.",
+                "The -axis denotes the rank values for the PEFT algorithms, whereas the -axis represents the test accuracy.",
+                "For the DiabDeep task, all three PEFT algorithms achieve their highest test accuracy at a rank value of 8.",
+                "For the MHDeep task, both LoRA and DoRA achieve their highest test accuracy when their rank values are set to 8, while CoLA reaches its highest test accuracy with a rank value of 4."
+            ]
+        },
+        "10(a)": {
+            "5.2": [
+                "We conduct two ablation studies on the COMFORT framework.",
+                "First, we assess whether the pre-trained health foundation model within COMFORT reduces the amount of task-specific training data required for fine-tuning.",
+                "Next, we evaluate the impact of using different rank values in the PEFT algorithms on test accuracy.",
+                "Figure 9 presents the results of the first ablation study: test accuracy versus the amount of task-specific training data used for fine-tuning.",
+                "In this ablation study, we only compare the Transformer models.",
+                "The -axis indicates the percentage of available task-specific training data, while the -axis represents the test accuracy.",
+                "The results show that COMFORT achieves its highest test accuracy with less task-specific training data, regardless of the fine-tuning method.",
+                "For the DiabDeep (MHDeep) task, COMFORT only requires 40% (70%), 50% (60%), 40% (50%), and 70% (30%) of the task-specific training data for fine-tuning when using the full fine-tuning, LoRA, DoRA, and CoLA methods, respectively.",
+                "In contrast, the task-specific model trained from scratch requires 100% of the task-specific training data to reach its maximum test accuracy on both tasks.",
+                "This ablation study demonstrates that the health foundation model in COMFORT helps reduce the amount of task-specific training data needed for fine-tuning on downstream tasks.",
+                "Figure 10 shows the results of the second ablation study: test accuracy versus different rank values used in the PEFT algorithms.",
+                "The -axis denotes the rank values for the PEFT algorithms, whereas the -axis represents the test accuracy.",
+                "For the DiabDeep task, all three PEFT algorithms achieve their highest test accuracy at a rank value of 8.",
+                "For the MHDeep task, both LoRA and DoRA achieve their highest test accuracy when their rank values are set to 8, while CoLA reaches its highest test accuracy with a rank value of 4."
+            ]
+        },
+        "10(b)": {
+            "5.2": [
+                "We conduct two ablation studies on the COMFORT framework.",
+                "First, we assess whether the pre-trained health foundation model within COMFORT reduces the amount of task-specific training data required for fine-tuning.",
+                "Next, we evaluate the impact of using different rank values in the PEFT algorithms on test accuracy.",
+                "Figure 9 presents the results of the first ablation study: test accuracy versus the amount of task-specific training data used for fine-tuning.",
+                "In this ablation study, we only compare the Transformer models.",
+                "The -axis indicates the percentage of available task-specific training data, while the -axis represents the test accuracy.",
+                "The results show that COMFORT achieves its highest test accuracy with less task-specific training data, regardless of the fine-tuning method.",
+                "For the DiabDeep (MHDeep) task, COMFORT only requires 40% (70%), 50% (60%), 40% (50%), and 70% (30%) of the task-specific training data for fine-tuning when using the full fine-tuning, LoRA, DoRA, and CoLA methods, respectively.",
+                "In contrast, the task-specific model trained from scratch requires 100% of the task-specific training data to reach its maximum test accuracy on both tasks.",
+                "This ablation study demonstrates that the health foundation model in COMFORT helps reduce the amount of task-specific training data needed for fine-tuning on downstream tasks.",
+                "Figure 10 shows the results of the second ablation study: test accuracy versus different rank values used in the PEFT algorithms.",
+                "The -axis denotes the rank values for the PEFT algorithms, whereas the -axis represents the test accuracy.",
+                "For the DiabDeep task, all three PEFT algorithms achieve their highest test accuracy at a rank value of 8.",
+                "For the MHDeep task, both LoRA and DoRA achieve their highest test accuracy when their rank values are set to 8, while CoLA reaches its highest test accuracy with a rank value of 4."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1": [
+                "The datasets we use in our experiments are from prior studies: DiabDeep [61 ] and MHDeep [19 ].",
+                "The data collection and experimental procedures for both datasets were approved by the Institutional Review Board of Princeton University.",
+                "The efficacy of both the datasets has been established in the literature [61 , 19 ].",
+                "In both datasets, we collect distinct physiological signals from participants with a commercially available WMS, an Empatica E4 smartwatch.",
+                "In addition, we collect motion data and ambient environmental information from participants using a Samsung Galaxy S4 smartphone.",
+                "These supplementary data have been demonstrated to provide diagnostic insights based on user motion and habit tracking in the literature [61 , 19 ].",
+                "Table 1 lists the sensor features collected in these datasets and their respective sampling rates, sources, and data types.",
+                "The DiabDeep dataset consists of sensor data collected from 52 participants, including 14 diagnosed with Type-I diabetes, 13 diagnosed with Type-II diabetes, and 25 non-diabetic individuals.",
+                "None of the participants report mental, cardiac, or endocrine disorders.",
+                "The MHDeep dataset comprises data collected from 72 adult participants at the Hackensack Meridian Health Carrier Clinic in Belle Mead, New Jersey.",
+                "These participants were diagnosed by medical professionals at the clinic.",
+                "The dataset includes 23 participants with bipolar disorder, 10 with major depressive disorder, 16 with schizoaffective disorder, and 23 without any mental health disorder.",
+                "For both datasets, participants are instructed to wear the Empatica E4 smartwatch on the wrist of their non-dominant hand and place the Samsung Galaxy S4 smartphone in the opposite front pocket.",
+                "The data collection process lasts between 1.0 and 1.5 hours per participant, during which time participants are allowed to move around freely with the devices."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "We preprocess and format both datasets to fit our foundation model for experiments.",
+                "First, we synchronize the sensor data from the smartwatch and smartphone using their timestamps.",
+                "Next, we segment the data streams into 15-second windows with a 15-second shift in between to minimize time correlation between adjacent windows.",
+                "Each 15-second window of data constitutes a data sequence, which we further split into 15 1-second data instances.",
+                "Analogous to NLP, we format each sensor data sequence as a linguistic sequence (sentence) with 15 tokens (words), where each token is encoded as a 1-second data stream of all sensor features.",
+                "Within each 1-second data instance (or token), we flatten and concatenate data from the smartwatch and smartphone.",
+                "This results in a total of 20,957 data sequences in the DiabDeep dataset and 27,082 data sequences in the MHDeep dataset, with each data instance containing 299 features.",
+                "Therefore, the DiabDeep dataset has a [20957, 15, 299] size, whereas the MHDeep dataset has a [27082, 15, 299] size.",
+                "Subsequently, we partition each dataset into three subsets for experiments: training, validation, and test sets.",
+                "We use the first 70%, the next 10%, and the last 20% of each participant’s sequential time-series data to construct the training, validation, and test sets with no time overlap.",
+                "Figure 7 illustrates how we split each dataset for experiments.",
+                "In addition, we perform min-max normalization on both datasets to scale them to the range between 0 and 1.",
+                "This prevents features with a wider range of values from overshadowing those with a narrower range and helps stabilize the training process.",
+                "To mitigate the curse of dimensionality and decrease both training time and model size, we use principal component analysis (PCA) to reduce the dimensionality of both datasets.",
+                "To preserve at least 99% of the total variance while ensuring training efficiency, we reduce the dimensionality to 128 based on our empirical results for both datasets.",
+                "First, we standardize the feature data in the training set and compute the covariance matrix.",
+                "Then, we perform eigendecomposition to find the eigenvectors and eigenvalues of the covariance matrix to identify the principal components.",
+                "Next, we sort the eigenvectors in descending order of their corresponding eigenvalues.",
+                "Finally, we construct a projection matrix to select the top 128 principal components and transform the data along these principal component axes.",
+                "This results in 128-dimensional feature data in our training set.",
+                "We then employ the same PCA parameters in the validation and test sets to transform them into 128-dimensional feature data as well.",
+                "Finally, we perform data cleaning to remove low-quality data instances from both datasets.",
+                "Our data are collected using a WMS worn on the wrist and a smartphone placed in the pocket.",
+                "Consequently, some data might not be of high quality when the devices are not properly attached to the wrist of the participant or when the participant is in motion.",
+                "Thus, data cleaning is important for WMS datasets.",
+                "We use CTRL [62 ] for data cleaning of both datasets.",
+                "CTRL was originally developed to detect label errors.",
+                "However, we have discovered through empirical experience that the paradigm is also effective in identifying incorrect or corrupted data.",
+                "CTRL first trains a neural network with the original dataset and records the training loss curves of all the samples.",
+                "Then, K-means clustering is used to the recorded training losses to cluster the samples into two groups: clean samples (associated with a smaller training loss centroid) and compromised samples (associated with a larger training loss centroid).",
+                "We use CTRL to clean the training, validation, and test sets from both datasets.",
+                "Table 2 lists the dataset sizes obtained after applying our preprocessing procedures."
+            ]
+        },
+        "3": {
+            "5.1": [
+                "We compare the performance of LoRA, DoRA, and CoLA with a vanilla full fine-tuning method, where the COMFORT library stores the fully updated weight variances .",
+                "In addition, we implement two different baselines for comparison.",
+                "Following the original implementation [61 , 19 ], we recreate the DiabDeep and MHDeep multilayer perceptron (MLP) models with synthetic data pre-training and grow-and-prune neural network synthesis.",
+                "It is important to note that the synthetic data used for training the DiabDeep and MHDeep MLP models are generated from all the data in the training set.",
+                "On the other hand, we build two task-specific BERTTINY models that are trained from scratch with Xavier initialization [15 ] for the two tasks, respectively.",
+                "To evaluate COMFORT’s performance, we report the test accuracy and F1-score on the learned tasks.",
+                "The F1-score is computed by defining true positives (negatives) as the unhealthy (healthy) data sequences correctly classified as disease-positive (healthy) and false positives (negatives) as the healthy (unhealthy) data sequences misclassified as disease-positive (healthy).",
+                "In addition, we report the model memory consumption required to detect the two learned tasks.",
+                "Table 3 shows the experimental results after continually fine-tuning for the two downstream tasks, DiabDeep and MHDeep.",
+                "Table 4 provides a breakdown of the model memory consumption required.",
+                "To detect both diseases, the system needs to store either both DiabDeep and MHDeep MLP models, two task-specific BERTTINY models, or the COMFORT framework, which includes the health foundation model and COMFORT library.",
+                "As we can see from Table 3 , all Transformer-based models outperform the original MLP models in both test accuracy and F1-score for both tasks.",
+                "This demonstrates the advantage of Transformer models in processing sequential time-series WMS data over conventional MLP models, even though MLP models consume less memory.",
+                "Among the Transformer models, COMFORT achieves competitive performance with PEFT methods compared to training task-specific models from scratch and full foundation model fine-tuning.",
+                "Moreover, COMFORT saves more than 34% and 52% in memory consumption with LoRA relative to using two task-specific models and full fine-tuning, respectively.",
+                "Our experimental results demonstrate that COMFORT creates a scalable and adaptive framework for consumer health disease detection tasks using WMS data.",
+                "The advantage of reduced memory consumption becomes more pronounced as more downstream tasks are learned.",
+                "We simulate a scenario where the health foundation model is continually adapted to 10 distinct downstream disease detection tasks, each involving three-way classification.",
+                "Figure 8 shows the projected memory reduction achieved by adopting COMFORT with LoRA for these 10 tasks.",
+                "The results show that COMFORT paves the way for personalized and proactive healthcare solutions to efficient and effective early-stage disease detection."
+            ]
+        },
+        "4": {
+            "5.1": [
+                "We compare the performance of LoRA, DoRA, and CoLA with a vanilla full fine-tuning method, where the COMFORT library stores the fully updated weight variances .",
+                "In addition, we implement two different baselines for comparison.",
+                "Following the original implementation [61 , 19 ], we recreate the DiabDeep and MHDeep multilayer perceptron (MLP) models with synthetic data pre-training and grow-and-prune neural network synthesis.",
+                "It is important to note that the synthetic data used for training the DiabDeep and MHDeep MLP models are generated from all the data in the training set.",
+                "On the other hand, we build two task-specific BERTTINY models that are trained from scratch with Xavier initialization [15 ] for the two tasks, respectively.",
+                "To evaluate COMFORT’s performance, we report the test accuracy and F1-score on the learned tasks.",
+                "The F1-score is computed by defining true positives (negatives) as the unhealthy (healthy) data sequences correctly classified as disease-positive (healthy) and false positives (negatives) as the healthy (unhealthy) data sequences misclassified as disease-positive (healthy).",
+                "In addition, we report the model memory consumption required to detect the two learned tasks.",
+                "Table 3 shows the experimental results after continually fine-tuning for the two downstream tasks, DiabDeep and MHDeep.",
+                "Table 4 provides a breakdown of the model memory consumption required.",
+                "To detect both diseases, the system needs to store either both DiabDeep and MHDeep MLP models, two task-specific BERTTINY models, or the COMFORT framework, which includes the health foundation model and COMFORT library.",
+                "As we can see from Table 3 , all Transformer-based models outperform the original MLP models in both test accuracy and F1-score for both tasks.",
+                "This demonstrates the advantage of Transformer models in processing sequential time-series WMS data over conventional MLP models, even though MLP models consume less memory.",
+                "Among the Transformer models, COMFORT achieves competitive performance with PEFT methods compared to training task-specific models from scratch and full foundation model fine-tuning.",
+                "Moreover, COMFORT saves more than 34% and 52% in memory consumption with LoRA relative to using two task-specific models and full fine-tuning, respectively.",
+                "Our experimental results demonstrate that COMFORT creates a scalable and adaptive framework for consumer health disease detection tasks using WMS data.",
+                "The advantage of reduced memory consumption becomes more pronounced as more downstream tasks are learned.",
+                "We simulate a scenario where the health foundation model is continually adapted to 10 distinct downstream disease detection tasks, each involving three-way classification.",
+                "Figure 8 shows the projected memory reduction achieved by adopting COMFORT with LoRA for these 10 tasks.",
+                "The results show that COMFORT paves the way for personalized and proactive healthcare solutions to efficient and effective early-stage disease detection."
+            ]
+        }
+    },
+    "image_result": {
+        "8": {
+            "5.1": {
+                "related_sentences_ids": [
+                    17,
+                    18
+                ]
+            }
+        },
+        "9(a)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    3,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "9(b)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    3,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "10(a)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    10,
+                    11,
+                    12,
+                    13
+                ]
+            }
+        },
+        "10(b)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    10,
+                    11,
+                    12,
+                    13
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1": {
+                "related_sentences_ids": [
+                    6
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    34
+                ]
+            }
+        },
+        "3": {
+            "5.1": {
+                "related_sentences_ids": [
+                    8,
+                    12,
+                    13,
+                    14,
+                    15
+                ]
+            }
+        },
+        "4": {
+            "5.1": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18
+                ]
+            }
+        }
+    }
+}

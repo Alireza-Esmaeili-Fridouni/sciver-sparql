@@ -1,0 +1,708 @@
+{
+    "title": "Cross-Domain Latent Factors Sharing via Implicit Matrix Factorization",
+    "abstract": "Data sparsity has been one of the long-standing problems for recommender systems. One of the solutions to mitigate this issue is to exploit knowledge available in other source domains. However, many cross-domain recommender systems introduce a complex architecture that makes them less scalable in practice. On the other hand, matrix factorization methods are still considered to be strong baselines for single-domain recommendations. In this paper, we introduce the CDIMF, a model that extends the standard implicit matrix factorization with ALS to cross-domain scenarios. We apply the Alternating Direction Method of Multipliers to learn shared latent factors for overlapped users while factorizing the interaction matrix. In a dual-domain setting, experiments on industrial datasets demonstrate a competing performance of CDIMF for both cold-start and warm-start. The proposed model can outperform most other recent cross-domain and single-domain models. We also provide the code to reproduce experiments on GitHub. 111https://github.com/aa-samra/cd-imf",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "In recent decades, recommender systems (RSs) have become increasingly popular in many online markets and social media platforms. They generate personalized suggestions for new content for users, providing them with a more engaging experience. Among recommendation algorithms, both Matrix Factorization (MF) and Neural Network approaches remain applicable in the industry. Recent studies have shown that MF algorithms are fairly strong baselines, outperforming many neural network algorithms (Ferrari Dacrema et al., 2019  ###reference_b9###). The use of MF algorithms is determined by their ease of use and speed of inference. However, such algorithms are not free of drawbacks. Data sparsity (Li et al., 2009  ###reference_b19###) and the cold start (Zhu et al., 2021a  ###reference_b42###) are the common sources of problems that easily impede learning proper user and item representations and severely influence recommendation accuracy.\nLarge tech companies such as Amazon, Google, Facebook, and many others are actively developing their ecosystems which consist of groups of interconnected companies (Kim et al., 2010  ###reference_b17###). These companies complement each other trying to cover users’ interests in all item niches. To compete in the market, ecosystems include new organizations covering niches that have not yet been occupied. This renders the cold-start issue, i.e., the complete lack of user-item interactions, or sparsity issue due to a limited number of users with a narrow interactions history. These issues combined form one of the most challenging problems facing RSs in different companies, related to insufficient transactional and feedback data required for accurate inference of users’ similarities (Idrissi and Zellou, 2020  ###reference_b15###).\nCross-domain recommendation (CDR) was proposed some years ago (Zhu et al., 2021b  ###reference_b41###) to retain and expand the user base. The recommendation systems organizations can use data from other domains, such as related companies from the same ecosystem with a more extended history. Cross-domain recommender systems (CDRS) aim to increase the quality of recommendations by exploiting knowledge from multiple source domains (Cantador et al., 2015  ###reference_b3###). This type of recommender system can help either when one domain is rich in information and the other has more sparse data (single target CDR) or when they are equally sparse (dual target CDR) (Zhu et al., 2021b  ###reference_b41###). In this setting, it is assumed that there is a shared set of users between related domains. However, some privacy restrictions exist for sharing user data across multiple domains in such scenarios.\nPrivacy concerns set a new challenge for cross-domain recommender systems. Cross-domain information transfer must occur without explicitly exposing users’ history to the other domains. The shared information must be safe to transmit over insecure channels so that user data can not be extracted.\nWe also considered this requirement in our method, and propose to exchange a mixture of two different matrices between domains, making restoring the original data difficult.\nOn the other hand, a significant drawback of modern CDR methods is the requirement for resources and the complexity of implementation. Thus, we propose CDIMF; a cross-domain variant of the alternating least-squares (ALS) (Hu et al., 2008  ###reference_b14###) which is well-known for its simple implementation and fast convergence.\nOur main contributions to this work can be summarized as follows:\nWe proposed the Cross-Domain Implicit Matrix Factorization (CDIMF) model for cross-domain recommendations based on the ALS model.\nThe proposed algorithm outperformed state-of-the-art approaches on different pairs of datasets.\nThe new approach can be used for the warm-start scenario, as well as for the cold-start scenario.\nThe structure of the paper is organized as follows. In Section 2  ###reference_###, we articulate the problem statement we aim to address. Section 3  ###reference_### contextualizes our work within the existing body of research on CDR. Our proposed model is introduced in Section 4  ###reference_### while the experimental framework, including methodology and setup, is elucidated in Section 5  ###reference_###. Section 6  ###reference_### presents the empirical results, including comparisons with existing models and an analysis of our model’s performance. Finally, Section 7  ###reference_### provides a comprehensive discussion of our findings, conclusions drawn, and prospects for future research."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Problem Statement",
+            "text": "One of the famous models to predict user feedback is to learn latent factors for users and items. Let’s consider the basic matrix factorization problem:\nwhere:\nIn this notation,  is the user-item interaction matrix,  and  are the latent factors of size  for users from the set  and items from the set , respectively. The weighting matrix  is usually used to add different levels of importance to the errors  in the loss function. We add the norms of the latent factors to the objective function for regularization. The hyperparameter  controls the regularization effect globally, and  are diagonal matrices used to regularize each user/item embedding individually. More details about our selection for values of , and  are in Section 4.3  ###reference_###.\nWe aim to extend the formula (2  ###reference_###) to the case of  domains, the minimization problem would be:\nwhere the subscript  refers to the corresponding matrices on each domain. In cross-domain scenarios, having a set of overlapped users between domains can unveil hidden correlations that can help to learn a better recommendation model. For this purpose, we introduce equality constraints for all user factors across domains\nThe parameters of this objective function  are distributed over the  domains, and that function can be jointly minimized. We hypothesize that the equality constraints would help with information sharing between domains by making the factorization process on each domain aware of the pattern in the others."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Related Work",
+            "text": "Implicit Matrix factorization (IMF) model with alternating least-squares (ALS) algorithm (Hu et al., 2008  ###reference_b14###) has been a widely popular recommendation model in academic research (Chen et al., 2020  ###reference_b7###),  (He et al., 2016  ###reference_b12###). It has also been a workhorse model in many industrial applications due to its simplicity, scalability, and strong performance (et al., 2023  ###reference_b8###). Despite the invention of more powerful deep-learning models, IMF has proven to be a strong baseline model for collaborative filtering recommender systems, provided hyper-parameters are properly tuned (Rendle et al., 2021  ###reference_b28###). However, it implies that all the user data is located on one server (or cluster) and that data is coming from a single domain. Our algorithm addresses these ALS issues. It allows each data provider to keep the user data private and exchange only perturbed user embedding representations. Moreover, by putting different weights on different data domains, the model extends to the CDR setup.\nThe Alternating Direction Method of Multipliers (ADMM) has been successfully applied in recommender systems design before. For instance,  (Steck et al., 2020  ###reference_b32###) considers ADMM as a convenient optimization algorithm for the SLIM (Ning and Karypis, 2011  ###reference_b23###) model which is a sparse linear autoencoder for collaborative filtering. Research in  (Yu et al., 2014  ###reference_b37###),  (Xue et al., 2019  ###reference_b35###),  (Zhang et al., 2022  ###reference_b39###) apply ADMM to optimize IMF objective function in a high-performance computing environment. Hence, their goal is to address the large-scale problem and to shorten the model training time. Furthermore,  (Xue et al., 2019  ###reference_b35###),  (Zhang et al., 2022  ###reference_b39###) utilize the differential privacy technique to prevent uncovering user identities. However, the model is still trained on a centralized cluster, which implies access to the entire dataset. Overall, previous usage of ADMM is unrelated to cross-domain setup and restrictions on sharing user interaction data.\nA recent overview of CDRS is provided in (Zang et al., 2022  ###reference_b38###). The proposed taxonomy of methods consists of two levels. The first level comprises various degrees of user data overlap between domains. The second level considers different recommendation tasks that can be posed on CDRS. On the first taxonomy level, our formulation is applicable when there is no item overlap and full user overlap between domains. Following the second level, our formulation can be considered as both intra-domain and inter-domain formulation. Also, it is a multi-target system since recommendations can be made for all involved domains.\nBefore the deep learning era, CDRS was mostly based on linear matrix factorization models. For example, work (Pan et al., 2010  ###reference_b24###) proposes an IMF model to learn user and item embeddings on the source domain. Target domain embeddings are found to be close to the source embeddings in a Frobenious norm sense. In the article (Man et al., 2017  ###reference_b22###) a linear (also nonlinear) mapping function between source and target domain embeddings is proposed. In contrast, our algorithm does not separate source and target domains thereby being a multi-target algorithm. Collective matrix factorization (CMF) based algorithms (Singh and Gordon, 2008  ###reference_b31###), (Zhao et al., 2018  ###reference_b40###), (Zang et al., 2022  ###reference_b38###) has been also applied to the CDR problem. In contrast to our approach, Stochastic Gradient Descent is typically used for solving the CMF optimization problem. Our algorithm is an extension of the ALS algorithm which makes it familiar to the broad academia and industry communities. It is capable of reproducing the exact single-domain ALS solution when hyperparameters are set properly.\nA vast amount of deep learning models have been proposed for CDR (Zang et al., 2022  ###reference_b38###).\nMotivated by the recent work of Cao et al. (Cao et al., 2023  ###reference_b4###), who proposed a universal CDR model, we aim to develop a model that can be applied to multiple CDR scenarios. Unlike UniCDR, which adopts a neural contrastive learning approach, we will extend a standard MF model to the cross-domain setting to inherit the advantages of simplicity and computational efficiency."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Proposed Model",
+            "text": "To achieve knowledge transfer across domains, we aim to make the factors of the shared users equal over all domains at the end of training. A famous method to train a distributed model with shared parameters is applying the Alternating Direction Method of Multipliers (ADMM). It is an algorithm that is used to solve convex optimization problems. It works by breaking the problem into smaller subproblems that can be solved on separate sides (Boyd et al., 2010  ###reference_b2###). ADMM sharing optimization problem is:\nThis problem is called Global Variable Consensus with Regularization (Boyd et al., 2010  ###reference_b2###). It is about minimizing the functions  located on different sides while trying to keep the values of  as close as possible to the shared variable . Iterations for solving this problem are defined as follows:\nIn these equations,  is the iteration number,  is the dual variable related to the equality constraint , and  is the penalty parameter that controls how strong the local variable  is attracted to the global  in every iteration.\nOur proposed approach is to get common user factors over domains while factorizing interaction matrices. Then, we rewrite the optimization problem (10  ###reference_###) as:"
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Update Iterations for CDIMF",
+            "text": "Let us write the Augmented Lagrangian for the optimization problem (9  ###reference_###)\nAs mentioned before,  is a penalty parameter. Experiments (Section 6.2.1  ###reference_.SSS1###) will demonstrate that this parameter controls the speed of information sharing. Similarly, variables  are the dual variables for the equality constraints . The iterations for solving the federated matrix factorization problem using ADMM, are:\nHere,  is the total number of domains, and  is the proximal operator of the regularization function . We can also consider  as a regularization term for the shared variable , and several regularization patterns can be used in the aggregation step (12  ###reference_###). Finally, these brackets  denotes the mean of the corresponding variable over all the domains."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Proximal Operator Options",
+            "text": "The proximal operator (Parikh et al., 2014  ###reference_b25###) for a function  is given by the formula:\nThis operator solves a double-target optimization problem. It minimizes the function  while trying to keep  as close as possible to some value , and the parameter  controls this trade-off.\nIn this paper, we consider two simple cases of proximal operators to use in the step (12  ###reference_###) of the ADMM iterations, and here we list these options:"
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1. Identity Operator",
+            "text": "For the case of , the proximal operator will be:\nThis is a straightforward option that was used in many previous works (Yan et al., 2019  ###reference_b36###; Wang et al., 2022  ###reference_b33###; Quoc et al., 2021  ###reference_b26###)."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2. L2 Regularization",
+            "text": "For , which is the squared Frobenius norm, the proximal operator is:\nSolving this unconstrained problem is easy, . Then,\nHowever, more options can be used in this step, like projection to a specific set of matrices, or volume maximization. These options are left for future research."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "4.3. Details of the used ALS solver",
+            "text": "We adapt the solver proposed by Rendle et al. (Rendle et al., 2021  ###reference_b28###) to solve the optimization problem in step 4. of the Algorithm (1  ###reference_###). We chose that notation of ALS since it helps to guide the hyperparameter search iteratively rather than jointly. Rendle et al. used the following objective function for the ALS problem:\nWhere  are the latent factors for the user  and the item , respectively. The loss objective in (18  ###reference_###) consists of 3 terms; the first term  is the squared error between the predicted score and the observed interaction for all the pairs (user/item) in the dataset . The next term  is computed for all pairs in  and represents the difference of the predicted score from 0. This loss helps the model not to learn a naive predictor . The hyperparameter  controls the contribution of  in the total loss function. The last term is the regularization term , which is controlled by the global regularization parameter .\nThe scheme of individual regularization weights depends on the number of observed interactions for a specific user  or item  and on the size of the users set  and items set . The scheme is controlled by the frequency-scaled regularization parameter . This parameter takes values from the range . For , all user and item factors will be regularized equally. The larger  is, the more variance there will be in the regularization effect between popular and unpopular items/users.\nThe following substitutions are required to adapt this model to our notation (2  ###reference_###):"
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "4.4. Derivation of equations for the iterations of the ALS solver",
+            "text": "We will derive the solution of a general form that can be adapted to solve multiple steps of the CDIMF algorithm with proper substitutions. The generic formula is:\nThis problem is convex with respect to , so the optimal  is the solution of , then:\nwhere  is the element-wise square. We can solve the problem for a single column in , let us denote  for each row of matrices . We also use  for a row of  respectively, and  is a scalar since  is a diagonal matrix.\nTranspose:\nSolving this linear system updates a single user/item factor. Note that the problem (27  ###reference_###) for each factor is independent of the other factors, and this feature allows great possibility for parallelism.\nWith a very similar derivation, we can get a similar formula to update . So, here we list substitutions for solving different problems in the steps of the algorithm (1  ###reference_###):\nFor shared users:\nFor non-shared users:\nFor items:  and  will represent the corresponding columns of the matrices\nWe remind readers that  are local users’ factors,  are items’ factors,  are global users’ factors, and  are dual variables related to the equality constraints."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "4.5. Algorithm and Complexity",
+            "text": "The pseudocode of the algorithm running on each side (domain) is presented in Algorithm (1  ###reference_###). In this algorithm, the matrices of user and item factors are initialized with random values from a normal distribution of standard deviation . This hyperparameter is recommended to be normalized by , where  is the embedding size of the factors. It helps to control the values of the dot products of factors at the beginning of training (Rendle et al., 2021  ###reference_b28###).\nThe complexity of one epoch for the step of updating local variables is the same as for standard ALS for a sparse matrix. It is , where  are the size of observed training set, the number of users, and the number of items, respectively. For the proposed options for the proximal operator, the update of the global variable  is just the average of  multiplied by a scalar. Thus, its complexity is , where  is the number of domains.\nAs illustrated in Section 4.4  ###reference_###, the task of updating individual user/item factors is embarrassingly parallel. In other words, each column of factors’ matrices  can be computed in parallel without dependency on the others. Exploiting this feature in implementation in addition to the sparse nature of the interaction matrices can achieve significant speedup in practice (Samra, 2024  ###reference_b30###)."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Experimental Setup",
+            "text": "In this section, we illustrate the methodology we followed in our experiments. First, we provide details about the datasets used and the preprocessing procedure. Then, we describe the evaluation method and metrics, and finally, we list the baselines we used to compare our model with. The code to reproduce experiments is provided in the corresponding GitHub repository 222https://github.com/aa-samra/cd-imf  ###reference_###."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "5.1. Datasets",
+            "text": "Following many previous CDR works, we conduct experiments under the public Amazon dataset333https://jmcauley.ucsd.edu/data/amazon/index_2014.html  ###reference_x_2014.html### for a fair comparison. We used preprocessed versions of these datasets provided by (Cao et al., 2023  ###reference_b4###), and these datasets were also used by (Liu et al., 2020  ###reference_b21###; Cao et al., 2022a  ###reference_b5###, b  ###reference_b6###). However, we provided a preprocessing pipeline for further experiments.\nIn our experiments, we tested our models in two cross-domain scenarios: the dual-intra-users and the dual-inter-users.\nFor the first scenario, we aim to increase recommendation quality for users inside the domain (warm-start problem). We first filtered out unshared users to create the dataset train/test splits. Then, one item is sampled from each user history to form the test set (this method is known as leave-one-out) as shown in Figure 1  ###reference_### (a).\nIn the second scenario, we aim to recommend items for users ”migrating” from one domain to another. It is a cold-start problem from the point of view of the destination domain, as users do not have a history there. To emulate this scenario, we sampled the complete history of two disjoint sets of shared users from each domain, as shown in Figure 1  ###reference_### (b). In the cold start scenario, note that test users in one domain are considered unshared in the other since their history is sampled out. Thus, the set of users with the shared factors will be smaller than the actual intersection of users of datasets.\nAs mentioned in (Liu et al., 2020  ###reference_b21###), the density of the preprocessed data was increased by filtering out users of less than 5 interactions and items with less than 10 interactions. For the warm start scenario, there are two pairs of datasets: Sport & Cloth and Phone & Electronics. There are also two pairs of datasets of the cold start case. These datasets are Sport & Cloth (with different preprocessing and splitting patterns) and Games & Video. Some statistics about the size of datasets are shown in Table 1  ###reference_###.\n###figure_1### [Splitting of datasets]Splitting of datasets"
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "5.2. Evaluation Method and Metrics",
+            "text": "Sampled metrics are getting increasingly popular in many research works. They provide faster computations as relevant items are ranked against a random sample of negative items, not the entire catalog. However, they may be biased when comparing different models (Krichene and Rendle, 2020  ###reference_b18###). However, with a sufficiently large sample size, we claim to have an unbiased estimation of model performance. In the following experiments, we sampled 999 negative items for each item in the test set. Then, we rank this item list and evaluate the top 10 recommended items with the two famous metrics: NDCG (Normalized Discounted Cumulative Gain) and HR (Hit Ratio).\nWe used a separate validation set to tune the hyperparameters. In the preprocessed datasets  ###reference_YiFU6GCVj681GKYUY2d_BJFln1-8gL### provided by (Cao et al., 2023  ###reference_b4###), there are separate files for validation sets for each domain in the warm-start scenario, but not for the cold-start. Thus, for the latter scenario, we split the provided training set into training and validation sets. We also used the leave_one_out method to make this validation set, where one item is sampled out of each user history. For final testing, we used the provided test sets."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "5.3. Baselines",
+            "text": "We first compare with BPRMF (Rendle et al., 2012  ###reference_b27###), NeuMF (He et al., 2017  ###reference_b11###). These are typical baseline methods for industry because of the straightforward idea and simple architecture.\nThe latest graph-based methods were included in the comparison: NGCF (Wang et al., 2019  ###reference_b34###) and LightGCN (He et al., 2020  ###reference_b10###). These models aggregate the high-order neighbor information for the user/item. For single-domain methods, all domain interaction data were mixed as one domain to train them.\nHowever, CDIMF is a cross-domain variant of ALS (Rendle et al., 2021  ###reference_b28###). Thus in both scenarios, we report the results of a single ALS model trained on the joined datasets. We joined the training dataframes so the resulting dataframe has a number of users equal to the size of the union of user sets and a number of items equal to the sum of the numbers of items in both domains since the item sets are disjoint. This baseline aims to show the performance of full cross-domain sharing with no privacy restrictions.\nFor the warm-start specifically, we report another baseline. It is the ALS trained on each domain separately. This setting is equivalent to running the CDIMF code with sharing parameter . It would help understand whether sharing knowledge across domains has a positive or negative impact on recommendation quality compared to the single domain case. In the cold start, there is no point in comparing with ALS on separate datasets since user factors on each domain would be learned independently, and transferring these factors to other domains will result in systematically wrong recommendations.\nFor this scenario, we compare with MLP-based models like CoNet (Hu et al., 2018  ###reference_b13###) and DDTCDR (Li and Tuzhilin, 2019  ###reference_b20###). These models assign an encoder for each domain and learn different dual transferring modules between source and target domains. In addition, recent GNN-based models like Bi-TGCF (Liu et al., 2020  ###reference_b21###) and DisenCDR (Cao et al., 2022a  ###reference_b5###) are included in the comparison. We also compare with UniCDR (Cao et al., 2023  ###reference_b4###), a model that follows a contrastive learning approach and scores good metrics.\nFor this category of CDR methods, the models SSCDR (Kang et al., 2019  ###reference_b16###), TMCDR (Zhu et al., 2021a  ###reference_b42###), and SA-VAE (Salah et al., 2021  ###reference_b29###) mainly rely on the learning embedding and then mapping them. They train an alignment function to project the user embeddings from the source domain to the target domain. Besides, CDRIB (Cao et al., 2022b  ###reference_b6###) depends on the variational information bottleneck principle to learn an unbiased representation to encode the domain invariant information. We also compare with UniCDR (Cao et al., 2023  ###reference_b4###) as it is a model designed to work in both cold-start and warm-start settings."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "6. Results",
+            "text": "We report the results of our experiments in this section. The first set of experiments aims to compare the proposed model with the baselines, and the second group of experiments explores the behavior of CDIMF and the effect of different hyperparameters on it."
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "6.1. Performance Comparison",
+            "text": "Table 2  ###reference_### reports the performance metrics of the proposed model and the compared models for warm start. CDIMF demonstrates significant improvement in most experiments for this scenario. However, these advancements are more noticeable in some experiments than in others. Although CDIMF fails to score the top HR@10 on some datasets, it scores the best NDCG@10. The latter metric is more critical and less noisy than the Hit Rate since it provides a more comprehensive evaluation of the overall quality of recommendations and how well relevant items are positioned in the list. The results of the ALS model trained on separate datasets demonstrate that sharing cross-domain knowledge does not guarantee better performance in some experiments. One example is in Table 2  ###reference_###, where ALS achieved the highest metrics for the Phone domain in the second experiment.\nTable 3  ###reference_### shows the performance metrics of the CDIMF and the compared models for the cold start scenario. CDIMF shows a significant increase in metrics in most experiments in this scenario as well. However, these improvements are less significant than in warm-start experiments. We also can notice that the ALS on the joined dataset score less than the top performing baselines in the Game-Video experiment, even less than the CDIMF, unlike other experiments. That may reflect that this pair of datasets in particular contains patterns that can’t be learned using models based on simple matrix factorization.\nOne general observation that can be concluded from both tables is that CDIMF scores are slightly lower than the ALS model trained on the mixed dataset, e.g., incorporated data from both domains into a single dataset. These correlated scores support our claim that CDIMF is a cross-domain variant of ALS. Unlike ALS on the joint datasets, CDIMF does not share explicit user data between domains.\nThe last point to mention is that basic single-domain methods trained on each domain dataset separately show competing performance to cross-domain models in some experiments. This observation raises the question of whether sharing cross-domain knowledge is always useful for all pairs of domains. This question may establish an interesting research topic about the ”compatibility” of datasets and how to estimate the expected benefit of cross-domain knowledge sharing."
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "6.2. Hyperparameters Discussion",
+            "text": "Apart from the hyperparameters of the ALS solver described in Section 4.3  ###reference_###, CDIMF has three characteristic hyperparameters: the sharing (penalty) parameter, the proximal operator, and the aggregation period. We conducted several experiments to understand the effect of each hyperparameter on the behavior of CDIMF."
+        },
+        {
+            "section_id": "6.2.1",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.1. The effect of sharing parameter",
+            "text": "###figure_2### [Metric changes for values of sharing parameter]Metric changes for values of sharing parameter\nIn Figure 2  ###reference_###, we can see that the sharing factor  plays a role in the learning rate of CDIMF as it controls the learning speed. For  the iteration in (11  ###reference_###) would be:\nwhich is simply a single-domain ALS. The model learns cross-domain knowledge more rapidly as the sharing parameter increases. The model starts to diverge for higher values of , leading to the learning of divergent item factors. This results in a few items with the largest norms, which score larger dot products with any user factor. Therefore, these items are usually recommended. This explains why the coverage drops dramatically to a near-zero value when divergence occurs."
+        },
+        {
+            "section_id": "6.2.2",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.2. The effect of proximal operator",
+            "text": "###figure_3### [Effect of L2 regularization]Effect of L2 regularization\nIn this paper, we considered two simple options for the proximal operator in (12  ###reference_###); the identity function and the L2 regularization. Figure 3  ###reference_### demonstrates the effect of L2 regularization on the CDIMF models. Although choosing the optimal value for the regularization parameter  can enhance the performance slightly over the case of no regularizer, reported changes are relatively small. Finding the best value of  increases the time of hyperparameter tuning without significant improvement. Thus, all numbers in Tables 2  ###reference_### and 3  ###reference_### are for the CDIMF with identity operator."
+        },
+        {
+            "section_id": "6.2.3",
+            "parent_section_id": "6.2",
+            "section_name": "6.2.3. The effect of aggregation period",
+            "text": "The typical ADMM iterations assume having the optimal solution locally (11  ###reference_###) before updating the common variable (12  ###reference_###), experiments show that sharing a sub-optimal solution (resulting from a single ALS epoch) frequently is better. However, the communication load would increase in this situation. Figure 4  ###reference_### shows that the more frequent aggregations are, the faster performance growth is. This finding may allow asynchronous updates of the global variable. Supposing that the global variable  was not updated in some epochs due to communication issues, a local ALS iteration could be run using the old version of  and still achieve decent, yet lower, improvement."
+        },
+        {
+            "section_id": "6.3",
+            "parent_section_id": "6",
+            "section_name": "6.3. Privacy Considerations",
+            "text": "The variable shared by the node in each domain is , which is a mixture of the local factors of the users and the dual variable related to the equality constraint . We hypothesize that the explicit user history in a particular domain cannot be extracted unless the item factors of that domain are exposed. Thus, communication could be held over an insecure channel as long as the domains’ servers are well protected. However, further investigation of the possible reconstruction attacks is needed in this aspect.\n###figure_4### [Metric changes by epochs]Metric changes by epochs"
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "7. Conclusion",
+            "text": "In this paper, we introduced CDIMF, a model that upgrades the conventional ALS method to the cross-domain context. Our experimental results demonstrate that CDIMF outperforms other state-of-the-art CDR methods in most cases, often surpassing even more elaborate neural network-based approaches. Consequently, among the key advantages of our CDIMF approach are competitive performance and superior computational efficiency inherited from ALS, which makes it plausible for practical use cases.\nCDIMF model has been tested in the dual domain case for both warm-start and cold-start problems. Moreover, the extension to the multi-domain case can be achieved with minor adjustments. The task here is to deal with cases of users who have a history in more than one, but not all, domains. Further experiments should be conducted to evaluate possible solutions for this non-homogenous setting. The CDIMF model also has the advantage of notation symmetricity, and it can extend to item-overlapping scenarios by swapping the notations."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1. </span>Dataset statistics</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T1.1\" style=\"width:433.6pt;height:166.6pt;vertical-align:-0.9pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-18.7pt,7.2pt) scale(0.920526978868259,0.920526978868259) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T1.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.1.1.1.1.1.1\">Scenario</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.1.1.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.1.1.1.1.2.1\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S5.T1.1.1.1.1.3\">Train set</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T1.1.1.1.1.4\">Test set</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S5.T1.1.1.1.1.5\"></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.1\">#users</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.2\">#items</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.3\">#ratings</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.4\">#shared</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.5\">#users</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.6\">#items</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.7\">#ratings</th>\n<th class=\"ltx_td ltx_th ltx_th_column\" id=\"S5.T1.1.1.2.2.8\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.3.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S5.T1.1.1.3.1.1.1\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S5.T1.1.1.3.1.1.1.1\">\n<span class=\"ltx_tr\" id=\"S5.T1.1.1.3.1.1.1.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T1.1.1.3.1.1.1.1.1.1\">intra-domain</span></span>\n<span class=\"ltx_tr\" id=\"S5.T1.1.1.3.1.1.1.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T1.1.1.3.1.1.1.1.2.1\">(warm-start)</span></span>\n</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.2\">Sport</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.3\">9928</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.4\">30796</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.5\">92612</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.6\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.1.1.3.1.6.1\">9928</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.7\">8326</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.8\">5734</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.9\">8326</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.3.1.10\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.1\">Cloth</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.2\">9928</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.3\">39008</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.4\">87829</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.5\">7540</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.6\">5495</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.7\">7540</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.4.2.8\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.5.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.1\">Phone</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.2\">3325</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.3\">17709</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.4\">50407</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.5\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.1.1.5.3.5.1\">3325</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.6\">2559</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.7\">1795</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.5.3.8\">2559</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.5.3.9\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.6.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.1\">Electronics</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.2\">3325</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.3\">38706</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.4\">115554</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.5\">2560</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.6\">2099</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.7\">2559</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.6.4.8\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.7.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.1\" rowspan=\"4\"><span class=\"ltx_text\" id=\"S5.T1.1.1.7.5.1.1\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S5.T1.1.1.7.5.1.1.1\">\n<span class=\"ltx_tr\" id=\"S5.T1.1.1.7.5.1.1.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T1.1.1.7.5.1.1.1.1.1\">inter-domain</span></span>\n<span class=\"ltx_tr\" id=\"S5.T1.1.1.7.5.1.1.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S5.T1.1.1.7.5.1.1.1.2.1\">(cold-start)</span></span>\n</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.2\">Sport</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.3\">26346</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.4\">12655</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.5\">163291</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.6\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.1.1.7.5.6.1\">25356</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.7\">897</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.8\">2698</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.7.5.9\">3546</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.7.5.10\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.8.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.1\">Cloth</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.2\">40839</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.3\">17943</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.4\">187880</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.5\">907</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.6\">2519</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.7\">3085</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.8.6.8\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.9.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.1\">Video</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.2\">19240</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.3\">8751</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.4\">156091</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.5\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.1.1.9.7.5.1\">19014</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.6\">216</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.7\">1157</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.9.7.8\">1458</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.9.7.9\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.10.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.10.8.1\">Games</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.10.8.2\">24799</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.10.8.3\">12319</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.10.8.4\">155036</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.10.8.5\">212</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.10.8.6\">1138</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.1.1.10.8.7\">1304</td>\n<td class=\"ltx_td\" id=\"S5.T1.1.1.10.8.8\"></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1. Dataset statistics"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 2. </span>Performance comparison of our proposed model on dual-intra-domain (warm start) recommendations.The asterisk sign indicates that the single-domain method trained separately on local data outperformed all cross-domain methods.</figcaption>\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S6.T2.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T2.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" colspan=\"2\" id=\"S6.T2.1.1.1.1\">Datasets</th>\n<td class=\"ltx_td ltx_align_center\" colspan=\"2\" id=\"S6.T2.1.1.1.2\">Sport</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" colspan=\"2\" id=\"S6.T2.1.1.1.3\">Cloth</td>\n<td class=\"ltx_td ltx_align_center\" colspan=\"2\" id=\"S6.T2.1.1.1.4\">Electronic</td>\n<td class=\"ltx_td ltx_align_center\" colspan=\"2\" id=\"S6.T2.1.1.1.5\">Phone</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" colspan=\"2\" id=\"S6.T2.1.2.2.1\">Metrics@10</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.2.2.2\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.2.2.3\">NDCG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.2.2.4\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T2.1.2.2.5\">NDCG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.2.2.6\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.2.2.7\">NDCG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.2.2.8\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.2.2.9\">NDCG</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T2.1.3.3.1\" rowspan=\"5\"><span class=\"ltx_text\" id=\"S6.T2.1.3.3.1.1\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S6.T2.1.3.3.1.1.1\">\n<span class=\"ltx_tr\" id=\"S6.T2.1.3.3.1.1.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T2.1.3.3.1.1.1.1.1\">Single-domain</span></span>\n<span class=\"ltx_tr\" id=\"S6.T2.1.3.3.1.1.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T2.1.3.3.1.1.1.2.1\">methods</span></span>\n</span></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T2.1.3.3.2\">BPRMF</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.3.3.3\">10.43</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.3.3.4\">5.41</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.3.3.5\">11.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T2.1.3.3.6\">6.25</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.3.3.7\">15.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.3.3.8\">9.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.3.3.9\">16.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.3.3.10\">8.53</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.4.4.1\">NeuMF</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.4.4.2\">10.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.4.4.3\">5.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.4.4.4\">11.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.4.4.5\">6.02</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.4.4.6\">16.17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.4.4.7\">9.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.4.4.8\">15.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.4.4.9\">8.02</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.5.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.5.5.1\">LightGCN</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.5.5.2\">13.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.5.5.3\">6.94</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.5.5.4\">13.58</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.5.5.5\">7.29</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.5.5.6\">19.17</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.5.5.7\">10.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.5.5.8\">23.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.5.5.9\">12.72</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.6.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.6.6.1\">ALS (separate)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.6.6.2\">16.67</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.6.6.3\">10.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.6.6.4\">13.9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.6.6.5\">8.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.6.6.6\">22.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.6.6.7\">14.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.6.6.8\">29.54*</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.6.6.9\">18.74*</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.7.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.7.7.1\">ALS (joined)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.7.7.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.2.1\">25.69</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.7.7.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.3.1\">18.44</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.7.7.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.4.1\">22.15</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.7.7.5\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.5.1\">16.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.7.7.6\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.6.1\">21.37</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.7.7.7\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.7.1\">14.91</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.7.7.8\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.8.1\">32.51</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.7.7.9\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T2.1.7.7.9.1\">22.64</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.8.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T2.1.8.8.1\" rowspan=\"5\"><span class=\"ltx_text\" id=\"S6.T2.1.8.8.1.1\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S6.T2.1.8.8.1.1.1\">\n<span class=\"ltx_tr\" id=\"S6.T2.1.8.8.1.1.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T2.1.8.8.1.1.1.1.1\">Cross-domain</span></span>\n<span class=\"ltx_tr\" id=\"S6.T2.1.8.8.1.1.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T2.1.8.8.1.1.1.2.1\">methods</span></span>\n</span></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T2.1.8.8.2\">CoNet</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.8.8.3\">12.09</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.8.8.4\">6.41</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.8.8.5\">12.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T2.1.8.8.6\">6.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.8.8.7\">17.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.8.8.8\">9.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.8.8.9\">17.66</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.8.8.10\">9.30</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.9.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.9.9.1\">DDTCDR</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.9.9.2\">11.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.9.9.3\">6.37</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.9.9.4\">12.54</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.9.9.5\">7.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.9.9.6\">18.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.9.9.7\">11.08</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.9.9.8\">17.23</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.9.9.9\">8.58</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.10.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.10.10.1\">Bi-TGCF</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.10.10.2\">14.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.10.10.3\">7.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.10.10.4\">14.68</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.10.10.5\">7.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.10.10.6\">22.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.10.10.7\">12.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.10.10.8\">25.71</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.10.10.9\">13.93</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.11.11\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.11.11.1\">DisenCDR</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.11.11.2\">17.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.11.11.3\">9.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.11.11.4\">16.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.11.11.5\">9.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.11.11.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.11.11.6.1\">24.57</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.11.11.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.11.11.7.1\">14.51</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.11.11.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.11.11.8.1\">28.76</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.11.11.9\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.11.11.9.1\">16.13</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.12.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T2.1.12.12.1\">UniCDR</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.12.12.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.12.12.2.1\">18.37</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.12.12.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.12.12.3.1\">10.98</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.12.12.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.12.12.4.1\">17.85</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T2.1.12.12.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.12.12.5.1\">11.20</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.12.12.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.12.12.6.1\">22.92</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.12.12.7\">13.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.12.12.8\">24.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.1.12.12.9\">13.77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.1.13.13\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T2.1.13.13.1\"><span class=\"ltx_text\" id=\"S6.T2.1.13.13.1.1\">Our method</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T2.1.13.13.2\">CDIMF</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.13.13.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.13.13.3.1\">23.85</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.13.13.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.13.13.4.1\">17.12</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.13.13.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.13.13.5.1\">20.74</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T2.1.13.13.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.13.13.6.1\">15.11</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.13.13.7\">22.66</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.13.13.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.13.13.8.1\">14.65</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.13.13.9\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T2.1.13.13.9.1\">28.57</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.13.13.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.1.13.13.10.1\">18.3</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2. Performance comparison of our proposed model on dual-intra-domain (warm start) recommendations.The asterisk sign indicates that the single-domain method trained separately on local data outperformed all cross-domain methods."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 3. </span>Performance comparison of our proposed model on dual-inter-domain (cold start) recommendations</figcaption>\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S6.T3.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T3.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" colspan=\"2\" id=\"S6.T3.1.1.1.1\">Datasets</th>\n<td class=\"ltx_td ltx_align_center\" colspan=\"2\" id=\"S6.T3.1.1.1.2\">Sport</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" colspan=\"2\" id=\"S6.T3.1.1.1.3\">Cloth</td>\n<td class=\"ltx_td ltx_align_center\" colspan=\"2\" id=\"S6.T3.1.1.1.4\">Game</td>\n<td class=\"ltx_td ltx_align_center\" colspan=\"2\" id=\"S6.T3.1.1.1.5\">Video</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" colspan=\"2\" id=\"S6.T3.1.2.2.1\">Metrics@10</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.2.2.2\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.2.2.3\">NDCG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.2.2.4\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T3.1.2.2.5\">NDCG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.2.2.6\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.2.2.7\">NDCG</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.2.2.8\">HR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.2.2.9\">NDCG</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T3.1.3.3.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S6.T3.1.3.3.1.1\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S6.T3.1.3.3.1.1.1\">\n<span class=\"ltx_tr\" id=\"S6.T3.1.3.3.1.1.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T3.1.3.3.1.1.1.1.1\">Single-domain</span></span>\n<span class=\"ltx_tr\" id=\"S6.T3.1.3.3.1.1.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T3.1.3.3.1.1.1.2.1\">methods</span></span>\n</span></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T3.1.3.3.2\">BPRMF</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.3.3.3\">5.75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.3.3.4\">3.16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.3.3.5\">6.75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T3.1.3.3.6\">3.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.3.3.7\">3.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.3.3.8\">1.89</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.3.3.9\">4.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.3.3.10\">2.36</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T3.1.4.4.1\">NGCF</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.4.4.2\">7.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.4.4.3\">3.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.4.4.4\">7.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T3.1.4.4.5\">3.48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.4.4.6\">5.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.4.4.7\">2.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.4.4.8\">7.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.4.4.9\">3.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.5.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T3.1.5.5.1\">ALS (joined)</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.5.5.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.2.1\">15.01</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.5.5.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.3.1\">10.61</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.5.5.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.4.1\">13.68</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T3.1.5.5.5\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.5.1\">9.36</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.5.5.6\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.6.1\">7.44</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.5.5.7\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.7.1\">3.83</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.5.5.8\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.8.1\">8.16</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.5.5.9\"><span class=\"ltx_text ltx_font_italic\" id=\"S6.T3.1.5.5.9.1\">4.64</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.6.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T3.1.6.6.1\" rowspan=\"5\"><span class=\"ltx_text\" id=\"S6.T3.1.6.6.1.1\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S6.T3.1.6.6.1.1.1\">\n<span class=\"ltx_tr\" id=\"S6.T3.1.6.6.1.1.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T3.1.6.6.1.1.1.1.1\">Cross-domain</span></span>\n<span class=\"ltx_tr\" id=\"S6.T3.1.6.6.1.1.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S6.T3.1.6.6.1.1.1.2.1\">methods</span></span>\n</span></span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T3.1.6.6.2\">SSCDR(CML)</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.6.6.3\">7.27</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.6.6.4\">3.75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.6.6.5\">6.12</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T3.1.6.6.6\">3.06</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.6.6.7\">3.48</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.6.6.8\">1.59</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.6.6.9\">5.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.6.6.10\">2.61</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.7.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T3.1.7.7.1\">TMCDR</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.7.7.2\">7.18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.7.7.3\">3.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.7.7.4\">8.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T3.1.7.7.5\">5.05</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.7.7.6\">5.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.7.7.7\">2.58</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.7.7.8\">8.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.7.7.9\">4.41</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.8.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T3.1.8.8.1\">SA-VAE</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.8.8.2\">7.51</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.8.8.3\">3.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.8.8.4\">7.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T3.1.8.8.5\">4.59</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.8.8.6\">5.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.8.8.7\">2.78</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.8.8.8\">7.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.8.8.9\">3.71</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.9.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T3.1.9.9.1\">CDRIB</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.9.9.2\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T3.1.9.9.2.1\">12.04</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.9.9.3\">6.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.9.9.4\">12.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T3.1.9.9.5\">6.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.9.9.6\">8.51</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.9.9.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T3.1.9.9.7.1\">4.58</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.9.9.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.9.9.8.1\">13.17</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.9.9.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.9.9.9.1\">6.49</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.10.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S6.T3.1.10.10.1\">UniCDR</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.10.10.2\">11.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.10.10.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T3.1.10.10.3.1\">7.04</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.10.10.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T3.1.10.10.4.1\">12.48</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S6.T3.1.10.10.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T3.1.10.10.5.1\">7.52</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.10.10.6\">8.78</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.10.10.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.10.10.7.1\">4.63</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.10.10.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T3.1.10.10.8.1\">10.74</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T3.1.10.10.9\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S6.T3.1.10.10.9.1\">5.89</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.1.11.11\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T3.1.11.11.1\">Our method</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S6.T3.1.11.11.2\">CDIMF</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.11.11.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.11.11.3.1\">14.52</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.11.11.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.11.11.4.1\">9.51</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.11.11.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.11.11.5.1\">13.35</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S6.T3.1.11.11.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.11.11.6.1\">9.45</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.11.11.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.1.11.11.7.1\">9.19</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.11.11.8\">4.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.11.11.9\">8.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T3.1.11.11.10\">4.36</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3. Performance comparison of our proposed model on dual-inter-domain (cold start) recommendations"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.15568v1_figure_1.png",
+            "caption": "Figure 1. Train/test data splits for (a) intra-domain recommendation scheme (warm start) and (b) inter-domain recommendation scheme (cold start); circles refer to training interactions, and squares refer to test interactions. Arrows refer to latent factors transfer for testing",
+            "url": "http://arxiv.org/html/2409.15568v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.15568v1_figure_2.png",
+            "caption": "Figure 2. HR@10, NDCG@10, and coverage changes in the warm start problem for several values of sharing parameter ρ𝜌\\rhoitalic_ρ. For ρ=0𝜌0\\rho=0italic_ρ = 0, a single domain ALS is running on each side.",
+            "url": "http://arxiv.org/html/2409.15568v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.15568v1_figure_3.png",
+            "caption": "Figure 3. The effect of L2 regularization on performance of CDIMF. Scenario: warm start, dataset: Cloth&Sport",
+            "url": "http://arxiv.org/html/2409.15568v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2409.15568v1_figure_4.png",
+            "caption": "Figure 4. HR@10 and NDCG@10 changes in the warm start problem for several values of aggregation period (AP), squares refer to epochs of shared variable update",
+            "url": "http://arxiv.org/html/2409.15568v1/x4.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Distributed optimization and statistical learning via the alternating direction method of multipliers.",
+                "author": "Stephen Boyd, Neal Parikh, Eric Chu, Borja Peleato, and Jonathan Eckstein. 2010.",
+                "venue": ", 122 pages.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Cross-domain recommender systems.",
+                "author": "Iván Cantador, Ignacio Fernández-Tobías, Shlomo Berkovsky, and Paolo Cremonesi. 2015.",
+                "venue": "Springer US, 919–959.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Towards Universal Cross-Domain Recommendation.",
+                "author": "Jiangxia Cao, Shaoshuai Li, Bowen Yu, Xiaobo Guo, Tingwen Liu, and Bin Wang. 2023.",
+                "venue": "WSDM 2023 - Proceedings of the 16th ACM International Conference on Web Search and Data Mining, 78–86.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Disencdr: Learning disentangled representations for cross-domain recommendation. In Proceedings of the 45th International ACM SIGIR conference on research and development in information retrieval. 267–277.",
+                "author": "Jiangxia Cao, Xixun Lin, Xin Cong, Jing Ya, Tingwen Liu, and Bin Wang. 2022a.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Cross-domain recommendation to cold-start users via variational information bottleneck. In 2022 IEEE 38th International Conference on Data Engineering (ICDE). IEEE, 2209–2223.",
+                "author": "Jiangxia Cao, Jiawei Sheng, Xin Cong, Tingwen Liu, and Bin Wang. 2022b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Fast Adaptively Weighted Matrix Factorization for Recommendation with Implicit Feedback.",
+                "author": "Jiawei Chen, Can Wang, Sheng Zhou, Qihao Shi, Jingbang Chen, Yan Feng, and Chun Chen. 2020.",
+                "venue": "Proceedings of the AAAI Conference on Artificial Intelligence 34 (04 2020), 3470–3477.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Fast Python Collaborative Filtering for Implicit Datasets.",
+                "author": "Ben Frederickson et al. 2023.",
+                "venue": "https://github.com/benfred/implicit",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Are we really making much progress? A worrying analysis of recent neural recommendation approaches. In Proceedings of the 13th ACM Conference on Recommender Systems (Copenhagen, Denmark) (RecSys ’19). Association for Computing Machinery, New York, NY, USA, 101–109.",
+                "author": "Maurizio Ferrari Dacrema, Paolo Cremonesi, and Dietmar Jannach. 2019.",
+                "venue": "https://doi.org/10.1145/3298689.3347058",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Lightgcn: Simplifying and powering graph convolution network for recommendation. In Proceedings of the 43rd International ACM SIGIR conference on research and development in Information Retrieval. 639–648.",
+                "author": "Xiangnan He, Kuan Deng, Xiang Wang, Yan Li, Yongdong Zhang, and Meng Wang. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Neural collaborative filtering. In Proceedings of the 26th international conference on world wide web. 173–182.",
+                "author": "Xiangnan He, Lizi Liao, Hanwang Zhang, Liqiang Nie, Xia Hu, and Tat-Seng Chua. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Fast matrix factorization for online recommendation with implicit feedback.",
+                "author": "Xiangnan He, Hanwang Zhang, Min Yen Kan, and Tat Seng Chua. 2016.",
+                "venue": "SIGIR 2016 - Proceedings of the 39th International ACM SIGIR Conference on Research and Development in Information Retrieval, 549–558.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Conet: Collaborative cross networks for cross-domain recommendation. In Proceedings of the 27th ACM international conference on information and knowledge management. 667–676.",
+                "author": "Guangneng Hu, Yu Zhang, and Qiang Yang. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Collaborative Filtering for Implicit Feedback Datasets.",
+                "author": "Yifan Hu, Yehuda Koren, and Chris Volinsky. 2008.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "A systematic literature review of sparsity issues in recommender systems.",
+                "author": "Nouhaila Idrissi and Ahmed Zellou. 2020.",
+                "venue": "Social Network Analysis and Mining 10 (12 2020).",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Semi-supervised learning for cross-domain recommendation to cold-start users. In Proceedings of the 28th ACM international conference on information and knowledge management. 1563–1572.",
+                "author": "SeongKu Kang, Junyoung Hwang, Dongha Lee, and Hwanjo Yu. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "The role of IT in business ecosystems.",
+                "author": "Hyeyoung Kim, Jae-Nam Lee, and Jaemin Han. 2010.",
+                "venue": "Commun. ACM 53, 5 (may 2010), 151–156.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "On sampled metrics for item recommendation. In Proceedings of the 26th ACM SIGKDD international conference on knowledge discovery & data mining. 1748–1757.",
+                "author": "Walid Krichene and Steffen Rendle. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Can movies and books collaborate? cross-domain collaborative filtering for sparsity reduction. In Proceedings of the 21st International Joint Conference on Artificial Intelligence (Pasadena, California, USA) (IJCAI’09). Morgan Kaufmann Publishers Inc., San Francisco, CA, USA, 2052–2057.",
+                "author": "Bin Li, Qiang Yang, and Xiangyang Xue. 2009.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "DDTCDR: Deep Dual Transfer Cross Domain Recommendation.",
+                "author": "Pan Li and Alexander Tuzhilin. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Cross domain recommendation via bi-directional transfer graph collaborative filtering networks. In Proceedings of the 29th ACM international conference on information & knowledge management. 885–894.",
+                "author": "Meng Liu, Jianjun Li, Guohui Li, and Peng Pan. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Cross-Domain Recommendation: An Embedding and Mapping Approach. In Proceedings of the Twenty-Sixth International Joint Conference on Artificial Intelligence, IJCAI-17. 2464–2470.",
+                "author": "Tong Man, Huawei Shen, Xiaolong Jin, and Xueqi Cheng. 2017.",
+                "venue": "https://doi.org/10.24963/ijcai.2017/343",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "SLIM: Sparse Linear Methods for Top-N Recommender Systems. In Proceedings of the 2011 IEEE 11th International Conference on Data Mining (ICDM ’11). IEEE Computer Society, USA, 497–506.",
+                "author": "Xia Ning and George Karypis. 2011.",
+                "venue": "https://doi.org/10.1109/ICDM.2011.134",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Transfer learning in collaborative filtering for sparsity reduction. In Proceedings of the Twenty-Fourth AAAI Conference on Artificial Intelligence (Atlanta, Georgia) (AAAI’10). AAAI Press, 230–235.",
+                "author": "Weike Pan, Evan W. Xiang, Nathan N. Liu, and Qiang Yang. 2010.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Proximal algorithms.",
+                "author": "Neal Parikh, Stephen Boyd, et al. 2014.",
+                "venue": "Foundations and trends® in Optimization 1, 3 (2014), 127–239.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "FedDR-Randomized Douglas-Rachford Splitting Algorithms for Nonconvex Federated Composite Optimization.",
+                "author": "Tran-Dinh Quoc, Nhan H Pham, Dzung T Phan, and Lam M Nguyen. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "BPR: Bayesian personalized ranking from implicit feedback.",
+                "author": "Steffen Rendle, Christoph Freudenthaler, Zeno Gantner, and Lars Schmidt-Thieme. 2012.",
+                "venue": "arXiv preprint arXiv:1205.2618 (2012).",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Revisiting the Performance of iALS on Item Recommendation Benchmarks.",
+                "author": "Steffen Rendle, Walid Krichene, Li Zhang, and Yehuda Koren. 2021.",
+                "venue": "(10 2021).",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Towards source-aligned variational models for cross-domain recommendation. In Proceedings of the 15th ACM Conference on Recommender Systems. 176–186.",
+                "author": "Aghiles Salah, Thanh Binh Tran, and Hady Lauw. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Comparison of Several Implementations for iALS speedup.",
+                "author": "Abdulaziz Samra. 2024.",
+                "venue": "https://doi.org/10.5281/zenodo.11085635",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Relational Learning via Collective Matrix Factorization. In Proceedings of the 14th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (Las Vegas, Nevada, USA) (KDD ’08). Association for Computing Machinery, New York, NY, USA, 650–658.",
+                "author": "Ajit P. Singh and Geoffrey J. Gordon. 2008.",
+                "venue": "https://doi.org/10.1145/1401890.1401969",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "ADMM SLIM: Sparse Recommendations for Many Users. In Proceedings of the 13th International Conference on Web Search and Data Mining (Houston, TX, USA) (WSDM ’20). Association for Computing Machinery, New York, NY, USA, 555–563.",
+                "author": "Harald Steck, Maria Dimakopoulou, Nickolai Riabov, and Tony Jebara. 2020.",
+                "venue": "https://doi.org/10.1145/3336191.3371774",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "FedADMM: A Federated Primal-Dual Algorithm Allowing Partial Participation.",
+                "author": "Han Wang, Siddartha Marella, and James Anderson. 2022.",
+                "venue": "(3 2022).",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Neural graph collaborative filtering. In Proceedings of the 42nd international ACM SIGIR conference on Research and development in Information Retrieval. 165–174.",
+                "author": "Xiang Wang, Xiangnan He, Meng Wang, Fuli Feng, and Tat-Seng Chua. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Distributed Differentially Private Matrix Factorization Based on ADMM. In 2019 IEEE 21st International Conference on High Performance Computing and Communications; IEEE 17th International Conference on Smart City; IEEE 5th International Conference on Data Science and Systems (HPCC/SmartCity/DSS). 2502–2507.",
+                "author": "Erkang Xue, Ruixin Guo, Feng Zhang, Lizhe Wang, Xiaohan Zhang, and Guangzhi Qu. 2019.",
+                "venue": "https://doi.org/10.1109/HPCC/SmartCity/DSS.2019.00350",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Low-Complexity Decentralized Recommendation System with Similarity Constraints.",
+                "author": "Wen Yan, Chunguo Li, Yongming Huang, and Luxi Yang. 2019.",
+                "venue": "IEEE Access 7 (2019), 146922–146938.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Distributed Stochastic ADMM for Matrix Factorization. In Proceedings of the 23rd ACM International Conference on Conference on Information and Knowledge Management (Shanghai, China) (CIKM ’14). Association for Computing Machinery, New York, NY, USA, 1259–1268.",
+                "author": "Zhi-Qin Yu, Xing-Jian Shi, Ling Yan, and Wu-Jun Li. 2014.",
+                "venue": "https://doi.org/10.1145/2661829.2661996",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "A Survey on Cross-domain Recommendation: Taxonomies, Methods, and Future Directions.",
+                "author": "Tianzi Zang, Yanmin Zhu, Haobing Liu, Ruohan Zhang, and Jiadi Yu. 2022.",
+                "venue": "ACM Trans. Inf. Syst. 41, 2, Article 42 (dec 2022), 39 pages.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "DS-ADMM++: A Novel Distributed Quantized ADMM to Speed up Differentially Private Matrix Factorization.",
+                "author": "Feng Zhang, Erkang Xue, Ruixin Guo, Guangzhi Qu, Gansen Zhao, and Albert Y. Zomaya. 2022.",
+                "venue": "IEEE Transactions on Parallel and Distributed Systems 33, 6 (2022), 1289–1302.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Low-Rank and Sparse Cross-Domain Recommendation Algorithm. In Database Systems for Advanced Applications, Jian Pei, Yannis Manolopoulos, Shazia Sadiq, and Jianxin Li (Eds.). Springer International Publishing, Cham, 150–157.",
+                "author": "Zhi-Lin Zhao, Ling Huang, Chang-Dong Wang, and Dong Huang. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Cross-Domain Recommendation: Challenges, Progress, and Prospects.",
+                "author": "Feng Zhu, Yan Wang, Chaochao Chen, Jun Zhou, Longfei Li, and Guanfeng Liu. 2021b.",
+                "venue": "(3 2021).",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Transfer-meta framework for cross-domain recommendation to cold-start users. In Proceedings of the 44th international ACM SIGIR conference on research and development in information retrieval. 1813–1817.",
+                "author": "Yongchun Zhu, Kaikai Ge, Fuzhen Zhuang, Ruobing Xie, Dongbo Xi, Xu Zhang, Leyu Lin, and Qing He. 2021a.",
+                "venue": "",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.15568v1",
+    "Chart": [
+        "2",
+        "3",
+        "4"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "5.1": [
+                "Following many previous CDR works, we conduct experiments under the public Amazon dataset333https://jmcauley.ucsd.edu/data/amazon/index_2014.html for a fair comparison.",
+                "We used preprocessed versions of these datasets provided by (Cao et al., 2023 ), and these datasets were also used by (Liu et al., 2020 ; Cao et al., 2022a , b ).",
+                "However, we provided a preprocessing pipeline for further experiments.",
+                "In our experiments, we tested our models in two cross-domain scenarios: the dual-intra-users and the dual-inter-users.",
+                "For the first scenario, we aim to increase recommendation quality for users inside the domain (warm-start problem).",
+                "We first filtered out unshared users to create the dataset train/test splits.",
+                "Then, one item is sampled from each user history to form the test set (this method is known as leave-one-out) as shown in Figure 1 (a).",
+                "In the second scenario, we aim to recommend items for users ”migrating” from one domain to another.",
+                "It is a cold-start problem from the point of view of the destination domain, as users do not have a history there.",
+                "To emulate this scenario, we sampled the complete history of two disjoint sets of shared users from each domain, as shown in Figure 1 (b).",
+                "In the cold start scenario, note that test users in one domain are considered unshared in the other since their history is sampled out.",
+                "Thus, the set of users with the shared factors will be smaller than the actual intersection of users of datasets.",
+                "As mentioned in (Liu et al., 2020 ), the density of the preprocessed data was increased by filtering out users of less than 5 interactions and items with less than 10 interactions.",
+                "For the warm start scenario, there are two pairs of datasets: Sport & Cloth and Phone & Electronics.",
+                "There are also two pairs of datasets of the cold start case.",
+                "These datasets are Sport & Cloth (with different preprocessing and splitting patterns) and Games & Video.",
+                "Some statistics about the size of datasets are shown in Table 1 .",
+                "[Splitting of datasets]Splitting of datasets"
+            ]
+        },
+        "2": {
+            "6.2.1": [
+                "[Metric changes for values of sharing parameter]Metric changes for values of sharing parameter In Figure 2 , we can see that the sharing factor plays a role in the learning rate of CDIMF as it controls the learning speed.",
+                "For the iteration in (11 ) would be: which is simply a single-domain ALS.",
+                "The model learns cross-domain knowledge more rapidly as the sharing parameter increases.",
+                "The model starts to diverge for higher values of , leading to the learning of divergent item factors.",
+                "This results in a few items with the largest norms, which score larger dot products with any user factor.",
+                "Therefore, these items are usually recommended.",
+                "This explains why the coverage drops dramatically to a near-zero value when divergence occurs."
+            ]
+        },
+        "3": {
+            "6.2.2": [
+                "[Effect of L2 regularization]Effect of L2 regularization In this paper, we considered two simple options for the proximal operator in (12 ); the identity function and the L2 regularization.",
+                "Figure 3 demonstrates the effect of L2 regularization on the CDIMF models.",
+                "Although choosing the optimal value for the regularization parameter can enhance the performance slightly over the case of no regularizer, reported changes are relatively small.",
+                "Finding the best value of increases the time of hyperparameter tuning without significant improvement.",
+                "Thus, all numbers in Tables 2 and 3 are for the CDIMF with identity operator."
+            ]
+        },
+        "4": {
+            "6.2.3": [
+                "The typical ADMM iterations assume having the optimal solution locally (11 ) before updating the common variable (12 ), experiments show that sharing a sub-optimal solution (resulting from a single ALS epoch) frequently is better.",
+                "However, the communication load would increase in this situation.",
+                "Figure 4 shows that the more frequent aggregations are, the faster performance growth is.",
+                "This finding may allow asynchronous updates of the global variable.",
+                "Supposing that the global variable was not updated in some epochs due to communication issues, a local ALS iteration could be run using the old version of and still achieve decent, yet lower, improvement."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "5.1": [
+                "Following many previous CDR works, we conduct experiments under the public Amazon dataset333https://jmcauley.ucsd.edu/data/amazon/index_2014.html for a fair comparison.",
+                "We used preprocessed versions of these datasets provided by (Cao et al., 2023 ), and these datasets were also used by (Liu et al., 2020 ; Cao et al., 2022a , b ).",
+                "However, we provided a preprocessing pipeline for further experiments.",
+                "In our experiments, we tested our models in two cross-domain scenarios: the dual-intra-users and the dual-inter-users.",
+                "For the first scenario, we aim to increase recommendation quality for users inside the domain (warm-start problem).",
+                "We first filtered out unshared users to create the dataset train/test splits.",
+                "Then, one item is sampled from each user history to form the test set (this method is known as leave-one-out) as shown in Figure 1 (a).",
+                "In the second scenario, we aim to recommend items for users ”migrating” from one domain to another.",
+                "It is a cold-start problem from the point of view of the destination domain, as users do not have a history there.",
+                "To emulate this scenario, we sampled the complete history of two disjoint sets of shared users from each domain, as shown in Figure 1 (b).",
+                "In the cold start scenario, note that test users in one domain are considered unshared in the other since their history is sampled out.",
+                "Thus, the set of users with the shared factors will be smaller than the actual intersection of users of datasets.",
+                "As mentioned in (Liu et al., 2020 ), the density of the preprocessed data was increased by filtering out users of less than 5 interactions and items with less than 10 interactions.",
+                "For the warm start scenario, there are two pairs of datasets: Sport & Cloth and Phone & Electronics.",
+                "There are also two pairs of datasets of the cold start case.",
+                "These datasets are Sport & Cloth (with different preprocessing and splitting patterns) and Games & Video.",
+                "Some statistics about the size of datasets are shown in Table 1 .",
+                "[Splitting of datasets]Splitting of datasets"
+            ]
+        },
+        "2": {
+            "6.1": [
+                "Table 2 reports the performance metrics of the proposed model and the compared models for warm start.",
+                "CDIMF demonstrates significant improvement in most experiments for this scenario.",
+                "However, these advancements are more noticeable in some experiments than in others.",
+                "Although CDIMF fails to score the top HR@10 on some datasets, it scores the best NDCG@10.",
+                "The latter metric is more critical and less noisy than the Hit Rate since it provides a more comprehensive evaluation of the overall quality of recommendations and how well relevant items are positioned in the list.",
+                "The results of the ALS model trained on separate datasets demonstrate that sharing cross-domain knowledge does not guarantee better performance in some experiments.",
+                "One example is in Table 2 , where ALS achieved the highest metrics for the Phone domain in the second experiment.",
+                "Table 3 shows the performance metrics of the CDIMF and the compared models for the cold start scenario.",
+                "CDIMF shows a significant increase in metrics in most experiments in this scenario as well.",
+                "However, these improvements are less significant than in warm-start experiments.",
+                "We also can notice that the ALS on the joined dataset score less than the top performing baselines in the Game-Video experiment, even less than the CDIMF, unlike other experiments.",
+                "That may reflect that this pair of datasets in particular contains patterns that can’t be learned using models based on simple matrix factorization.",
+                "One general observation that can be concluded from both tables is that CDIMF scores are slightly lower than the ALS model trained on the mixed dataset, e.g., incorporated data from both domains into a single dataset.",
+                "These correlated scores support our claim that CDIMF is a cross-domain variant of ALS.",
+                "Unlike ALS on the joint datasets, CDIMF does not share explicit user data between domains.",
+                "The last point to mention is that basic single-domain methods trained on each domain dataset separately show competing performance to cross-domain models in some experiments.",
+                "This observation raises the question of whether sharing cross-domain knowledge is always useful for all pairs of domains.",
+                "This question may establish an interesting research topic about the ”compatibility” of datasets and how to estimate the expected benefit of cross-domain knowledge sharing."
+            ]
+        },
+        "3": {
+            "6.1": [
+                "Table 2 reports the performance metrics of the proposed model and the compared models for warm start.",
+                "CDIMF demonstrates significant improvement in most experiments for this scenario.",
+                "However, these advancements are more noticeable in some experiments than in others.",
+                "Although CDIMF fails to score the top HR@10 on some datasets, it scores the best NDCG@10.",
+                "The latter metric is more critical and less noisy than the Hit Rate since it provides a more comprehensive evaluation of the overall quality of recommendations and how well relevant items are positioned in the list.",
+                "The results of the ALS model trained on separate datasets demonstrate that sharing cross-domain knowledge does not guarantee better performance in some experiments.",
+                "One example is in Table 2 , where ALS achieved the highest metrics for the Phone domain in the second experiment.",
+                "Table 3 shows the performance metrics of the CDIMF and the compared models for the cold start scenario.",
+                "CDIMF shows a significant increase in metrics in most experiments in this scenario as well.",
+                "However, these improvements are less significant than in warm-start experiments.",
+                "We also can notice that the ALS on the joined dataset score less than the top performing baselines in the Game-Video experiment, even less than the CDIMF, unlike other experiments.",
+                "That may reflect that this pair of datasets in particular contains patterns that can’t be learned using models based on simple matrix factorization.",
+                "One general observation that can be concluded from both tables is that CDIMF scores are slightly lower than the ALS model trained on the mixed dataset, e.g., incorporated data from both domains into a single dataset.",
+                "These correlated scores support our claim that CDIMF is a cross-domain variant of ALS.",
+                "Unlike ALS on the joint datasets, CDIMF does not share explicit user data between domains.",
+                "The last point to mention is that basic single-domain methods trained on each domain dataset separately show competing performance to cross-domain models in some experiments.",
+                "This observation raises the question of whether sharing cross-domain knowledge is always useful for all pairs of domains.",
+                "This question may establish an interesting research topic about the ”compatibility” of datasets and how to estimate the expected benefit of cross-domain knowledge sharing."
+            ]
+        }
+    },
+    "image_result": {
+        "2": {
+            "6.2.1": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "3": {
+            "6.2.2": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3
+                ]
+            }
+        },
+        "4": {
+            "6.2.3": {
+                "related_sentences_ids": [
+                    2
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5.1": {
+                "related_sentences_ids": [
+                    16
+                ]
+            }
+        },
+        "2": {
+            "6.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "3": {
+            "6.1": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17
+                ]
+            }
+        }
+    }
+}

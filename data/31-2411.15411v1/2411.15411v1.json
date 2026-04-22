@@ -1,0 +1,1026 @@
+{
+    "title": "FineCaption: Compositional Image Captioning Focusing on Wherever You Want at Any Granularity",
+    "abstract": "The advent of large Vision-Language Models (VLMs) has significantly advanced multimodal tasks, enabling more sophisticated and accurate reasoning across various applications, including image and video captioning, visual question answering, and cross-modal retrieval.\nDespite their superior capabilities, VLMs struggle with fine-grained image regional composition information perception. Specifically, they have difficulty accurately aligning the segmentation masks with the corresponding semantics and precisely describing the compositional aspects of the referred regions. However, compositionality – the ability to understand and generate novel combinations of known visual and textual components – is critical for facilitating coherent reasoning and understanding across modalities by VLMs. To address this issue, we propose FineCaption, a novel VLM that can recognize arbitrary masks as referential inputs and process\nhigh-resolution images for compositional image captioning at different granularity levels. To support this endeavor, we introduce CompositionCap, a new dataset for multi-grained region compositional image captioning, which introduces the task of compositional attribute-aware regional image captioning. Empirical results demonstrate the effectiveness of our proposed model compared to other state-of-the-art VLMs. Additionally, we analyze the capabilities of current VLMs in recognizing various visual prompts for compositional region image captioning, highlighting areas for improvement in VLM design and training. https://hanghuacs.github.io/FineCaption/",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Pre-trained vision-language models, such as GPT-4o [1  ###reference_b1###], LLaVA [27  ###reference_b27###], InternVL [5  ###reference_b5###], BLIP [21  ###reference_b21###], and VILA [24  ###reference_b24###], have demonstrated impressive capabilities in complex reasoning, and have achieved remarkable results in various vision-language (VL) tasks. Among these tasks, one fundamental challenge is detailed image content perception and captioning, which involves understanding visual inputs and generating descriptive textual outputs. This capability is essential for applications such as assistive technologies, content accessibility, and enhanced human-computer interaction. While extensive research has focused on improving the captioning abilities of VLMs in areas like generic image captioning [51  ###reference_b51###, 46  ###reference_b46###, 22  ###reference_b22###, 40  ###reference_b40###, 44  ###reference_b44###], dense image captioning [31  ###reference_b31###, 16  ###reference_b16###, 42  ###reference_b42###], and referring image captioning [55  ###reference_b55###, 45  ###reference_b45###, 35  ###reference_b35###, 50  ###reference_b50###, 32  ###reference_b32###], less attention has been devoted to region compositional captioning and detailed region-level captioning tasks. These tasks require models to recognize both compositional attribute prompts and region prompts, generating captions specific to the attributes and regions of interest.\nPrevious works have aimed at enabling region-level understanding in VLMs. Methods such as Kosmos-2 [32  ###reference_b32###], Shikra [4  ###reference_b4###], and GPT4RoI [53  ###reference_b53###] have attempted to process regions specified by bounding boxes, leveraging visual instruction tuning with object-level spatial features. Other approaches aim to enable VLMs to recognize arbitrary visual prompts and focus on the referred regions by incorporating overlaid images and visual prompts as input [3  ###reference_b3###, 45  ###reference_b45###]. However, these methods have limitations. As illustrated in previous work [35  ###reference_b35###, 34  ###reference_b34###, 54  ###reference_b54###, 50  ###reference_b50###] and the examples in Figure 1  ###reference_###, bounding boxes are inadequate for providing precise references to image regions (The IoU between masks and their bounding boxes is 56.11 for our data.). Moreover, freeform overlaid visual prompts are suboptimal for region-level understanding tasks, as they often confuse VLMs; models frequently interpret the visual prompts as integral parts of the image’s semantic content. Therefore, utilizing masks as region references is an ideal solution for regional understanding tasks.\nIn this study, we address these limitations from both the model design and dataset construction perspectives. Specifically, we propose a novel VLM, FineCaption, capable of multi-grained region compositional attribute captioning. To better capture detailed compositional information and accurately recognize mask-referred regions, we design a new architecture that integrates a mask-aware low-resolution encoder with multiple high-resolution encoders. Table 1  ###reference_### summarizes the distinct capabilities of our model compared to existing models for regional image understanding. For the mask-aware encoding, we follow the method of Alpha-CLIP [35  ###reference_b35###] by introducing an extra convolution layer to the CLIP image encoder, which incorporates binary masks as the alpha channel for RGB images. Our experiments demonstrate that aggregating multiple high-resolution encoders enhances the model’s ability to perceive detailed information in image regions. Therefore, we utilize ConvNeXT [28  ###reference_b28###] and the SAM encoder [18  ###reference_b18###] as high-resolution encoders, supporting image encoding at the 1024 x 1024 resolution. Furthermore, we introduce a new human-annotated, high-quality dataset, CompositionCap, to improve models’ capabilities in Attribute-Aware Regional Captioning (AARC), Regional Dense Captioning (RDC), and Comprehensive Global Image Captioning (CGIC). Our dataset encompasses diverse scenes and introduces the task of compositional aspect-aware regional image captioning, including 18 different compositional attributes. Detailed explanations of these aspects are provided in the appendix.\nUnlike the Referring Expression Generation (REG) task – which involves automatically generating a referring expression that uniquely identifies a particular object in an image by distinguishing it from other objects in the same scene – CompositionCap emphasizes the generation of multi-grained compositional expressions for regions of interest. In this task, models are required to describe masked regions with detailed and comprehensive compositional information. Our objective is not to differentiate objects from one another but rather to provide rich, attribute-aware descriptions of the specified regions [47  ###reference_b47###, 17  ###reference_b17###]. The goal is to create captions that not only mention objects or regions but also elaborate on their compositional aspects and how they interact or relate to the broader scene.\nEmpirical results demonstrate the superior performance of FineCaption on region compositional image captioning tasks compared to other strong VLMs, especially GPT-4 [1  ###reference_b1###], and LLaMA-3.2 [8  ###reference_b8###] which is recognized for its strong capabilities across a wide range of tasks.\nIn summary, our contributions are threefold:\nWe propose FineCaption, a novel vision-language model with enhanced capabilities for mask-referring multi-grained image compositional captioning. FineCaption is equipped with a mask-aware image encoder for mask-referring and a high-resolution encoder for fine-grained perception of compositional information. Empirical results demonstrate the superior performance of our model on mask-referring image compositional captioning tasks compared to other strong VLMs.\nWe propose CompositionCap, a novel, human-annotated, high-quality benchmark for multi-grained mask-referring image compositional captioning. CompositionCap encompasses 18 different compositional aspects and offers three levels of captioning granularity: Attribute-Aware Regional\nCaptioning, Regional Dense Captioning, and Comprehensive Global Image Captioning.\nWe analyze the capabilities of VLMs in generating compositional aspect-aware captions for detailed region descriptions and in handling input images with region-referring tasks. This analysis highlights key areas where models can improve in capturing compositional attributes – such as color, body gesture, material, and texture – and in accurately distinguishing specific regions. These insights offer directions for future development in both caption generation and recognition tasks."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Pre-trained Vision-Language Models",
+            "text": "Vision-language models [33  ###reference_b33###, 27  ###reference_b27###, 13  ###reference_b13###, 43  ###reference_b43###, 37  ###reference_b37###, 5  ###reference_b5###, 20  ###reference_b20###, 38  ###reference_b38###, 6  ###reference_b6###] strive for multimodal intelligence by jointly processing visual and linguistic information. Inspired by the remarkable success of recent large language models (LLMs) [39  ###reference_b39###, 7  ###reference_b7###, 11  ###reference_b11###], researchers are now exploring large VLMs that combine pre-trained visual encoders and language decoders to tackle complex multimodal tasks. Flamingo [2  ###reference_b2###] and BLIP-2 [21  ###reference_b21###] are two of the early works that explore the integration of LLMs into vision-language pre-training. These models are trained as VL foundation models. Beginning with LLaVA [27  ###reference_b27###], researchers have used LLM-synthesized instruction-following chat data in VQA format for instruction tuning, achieving significantly improved results [12  ###reference_b12###, 14  ###reference_b14###, 48  ###reference_b48###, 36  ###reference_b36###]. Subsequent studies have expanded to explore the broader capabilities [10  ###reference_b10###, 14  ###reference_b14###, 23  ###reference_b23###, 49  ###reference_b49###] of multimodal LLMs. However, these efforts have placed less emphasis on enhancing models’ ability to describe image contents focusing on specific regions and attributes."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "Vision-Language Models for Region-level Image Understanding",
+            "text": "Recent works like Kosmos-2 [32  ###reference_b32###], Shikra [4  ###reference_b4###], GPT4RoI [53  ###reference_b53###], Ferret [45  ###reference_b45###], and Sphinx [25  ###reference_b25###] aim to enable region-specific interactions in vision-language models (VLMs). A straightforward approach is to provide bounding box coordinates to the models, as employed by Kosmos-2, Shikra, RegionGPT [9  ###reference_b9###], and Sphinx. Methods such as ViP-LLaVA [3  ###reference_b3###] and Ferret explore recognizing arbitrary freeform visual prompts by overlaying visual prompts onto images. However, this input format can confuse VLMs, as the models often interpret the visual prompts as part of the image’s semantic content. Some models, including Alpha-CLIP [35  ###reference_b35###], OMG-LLaVA [54  ###reference_b54###], GLaMM [34  ###reference_b34###], Osprey [50  ###reference_b50###], and VCoder [15  ###reference_b15###], use masks for region referencing, offering more fine-grained control. However, they process images at resolutions ranging from 224224 to 448448, limiting their ability to capture fine-grained compositional details. High-resolution image encoding enhances a model’s capacity for detailed perception, which is crucial for understanding and describing complex visual information accurately."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "The CompositionCap Dataset",
+            "text": "To enhance the capabilities of vision-language models (VLMs) in Attribute-Aware Regional Captioning, Regional Dense Captioning, and Global Dense Captioning, we constructed a new human-annotated, high-quality dataset named CompositionCap. We began by collecting high-quality images from various stock image sources such as Adobe Stock Images and iStock. We then obtained entity masks using the SAM model [18  ###reference_b18###]. Human annotators were tasked with describing the attributes of these entities to generate corresponding region compositional attribute descriptions. This process resulted in 14,590 entities across 5,392 images and a total of 186,490 attribute descriptions. To enhance models’ capabilities in comprehensive global image captioning, we also construct instruction-tuning data based on DOCCI [31  ###reference_b31###], a dataset containing long, human-annotated English descriptions for 15,000 images.\nIn addition, we built out-of-domain test set for CompositionCap sourced from the Open Images dataset [19  ###reference_b19###]. We selected 1,000 images featuring diverse and complex scenes for annotation. The test set contains 7,215 masked entities with 19,326 attribute-specific region captions. The attributes in CompositionCap include:\n1) Category Name, 2) Body Shape, 3) Skin Texture and Color, 4) Clothing, Shoes, Accessories, 5) Interaction with Other Objects, 6) Body Pose/Gesture, 7) Other Attributes, 8) Relative Location with Other Objects, 9) Color, 10) Materials/Texture, 11) Camera Viewpoint, 12) Associative Visual Effect, 13) Shape, 14) Facial Expression, 15) Hair, 16) Age Range, 17) Object Pose for Deformable Objects, 18) Style. Figure 2  ###reference_### shows the resolution distribution of CompositionCap, and Figure 3  ###reference_### illustrates the proportion of each attribute in our dataset. More statistical results and examples are included in the appendix, where we also provide a detailed explanation of these attributes.\n###figure_1### ###figure_2###"
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Methodology",
+            "text": "###figure_3### Our proposed model integrates mask-aware and high-resolution features through a multi-resolution image encoding framework, as shown in Figure 4  ###reference_###. This section details each component, including the mask-aware encoder, high-resolution encoders, channel-wise feature fusion, and integration with a large language model via an adapter module."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Input Representation",
+            "text": "The input of FineCaption encoder includes:\nLow-resolution image: , where .\nHigh-resolution image: , where .\nBinary mask: , indicating the region of interest within ."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Mask-Aware Encoding",
+            "text": "To align the mask-referred region with the input images, we introduce an additional alpha channel to the CLIP encoder’s embedding layer , following the approach of Alpha-CLIP [35  ###reference_b35###]. This method enables us to encode the mask independently, preserving the original content of the images.\nFirst, the low-resolution image  is passed through the encoder’s standard patch embedding layer:\nwhere  maps  into patch embeddings  ( is the number of output channels,  and  are the spatial dimensions of the patch embeddings).\nSimultaneously, the mask  is processed by the additional convolutional layer:\nwhere  is a convolutional layer with the same parameters as  except for the input channels, which is set to 1 for the mask. This layer outputs mask embeddings .\nThe patch embeddings and mask embeddings are then combined and flattened to form the input sequence:\nwhere  is the number of patches.\nWe then add class embeddings  and positional embeddings :\nresulting in input embeddings for the encoder.\nThe mask-aware feature map  is obtained by passing  through the mask-aware CLIP encoder:\nwhere  captures the region information of the low-resolution image and the mask."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "High-Resolution Encoding",
+            "text": "To capture more detailed spatial information for language models, we employ two high-resolution encoders to extract fine-grained features: ConvNext [28  ###reference_b28###] and SAM [18  ###reference_b18###] encoders.\nwhere  and  () are the resulting feature maps from each encoder."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Feature Fusion",
+            "text": "The mask-aware and high-resolution features are unified through a channel-wise fusion module. First, the mask-aware feature map  is resized as  and then interpolated to match the spatial dimensions of the high-resolution feature maps and finally flattened into a sequence:\nwhere .\nThe three feature maps are concatenated along the channel dimension:\nresulting in , where ."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "Adapter and Language Model Integration",
+            "text": "The fused feature map is then mapped into the LLM’s word embedding space by an adapter:\nwhere , with  and  representing the adapted sequence length and embedding dimension for the LLM. These adapted features, along with an instruction , guide the LLM’s response generation:\nwhere  is the output generated by the LLM, conditioned on the visual features and task-specific instructions."
+        },
+        {
+            "section_id": "4.6",
+            "parent_section_id": "4",
+            "section_name": "Training Objective",
+            "text": "We then train the model end-to-end using negative log-likelihood loss:\nwhere  represents the training dataset,  is the total number of tokens or features in each sequence, and  represents the language tokens in the generated output."
+        },
+        {
+            "section_id": "4.7",
+            "parent_section_id": "4",
+            "section_name": "Training Strategy",
+            "text": "Stage 1: Pre-training.\nSimilar to LLaVA [27  ###reference_b27###], this stage aims to optimize the projector to align the visual features with the word embeddings of the language model (LLM). Thus, the image encoders and the LLM are kept frozen during pre-training. We use\nLLaVA-Pretrain [27  ###reference_b27###] dataset for training, with the mask in this stage highlighting all regions of the image.\nStage 2: Image-Mask Alignment Pre-training.\nThe goal of this stage is to align the image and mask features for the mask-aware encoder. We use the data including CompositionCap, GranD [34  ###reference_b34###], RefCOCO, RefCOCO+ [17  ###reference_b17###], and RefCOCOg [47  ###reference_b47###] for training. In this stage, only the mask-aware encoder is trainable.\nStage 3: Region Attribute-Aware Instruction Tuning. In the final stage, we use the CompositionCap training set, allowing all parameters to be trainable. This stage fine-tunes the model to accurately handle compositional referring expressions, enhancing its ability to produce detailed, attribute-aware captions."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "In this section, we present a comprehensive evaluation of our model, FineCaption, in comparison with various state-of-the-art VLMs on the task of mask-referring, multi-grained image compositional captioning."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Baseline Models",
+            "text": "We selected a range of strong VLMs as baselines for both zero-shot and supervised learning settings to highlight FineCaption’s performance in mask-referring, multi-grained image compositional captioning. These include: Kosmos-2 [32  ###reference_b32###], Alpha-CLIP [35  ###reference_b35###], Qwen2-VL [41  ###reference_b41###], Ferret [45  ###reference_b45###], ViP-LLaVA [3  ###reference_b3###], LLaMA-3.2[8  ###reference_b8###], GPT-4o [1  ###reference_b1###], ViP-LLaVA [3  ###reference_b3###], LLaVA-1.6 [26  ###reference_b26###], LLaVA-HR [29  ###reference_b29###], and the API-based model GPT-4o [1  ###reference_b1###]."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Implementation Details",
+            "text": "In our mixture-of-encoder architecture, we incorporate CLIP-ViT-L/14@336p [33  ###reference_b33###] with an additional alpha channel – similar to Alpha-CLIP [35  ###reference_b35###] – for mask-aware low-resolution encoding. For high-resolution image encoding, we use ConvNeXt-XXL@1024p [28  ###reference_b28###] and SAM [18  ###reference_b18###] encoders. As the language model decoder, we employ LLaMA-3.1-8B-Instruction [39  ###reference_b39###]. All encoder and decoder parameters are trainable, and we adopt the default hyperparameters from LLaVA-1.6 [26  ###reference_b26###]. We trained our model on 8 Nvidia-A100 GPUs, and the whole training process took 38 hours."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Experimental Results on CompositionCap",
+            "text": "We evaluate models under both the zero-shot and supervised learning settings across multiple metrics.\nTable 2  ###reference_### presents the main results of FineCaption alongside baseline models. From the zero-shot learning results, we observe that most models struggle to recognize both region referrals and attribute instructions precisely. Even strong open-source models like InternVL-2-40B and LLaMA-3.2-90B perform suboptimally on tasks introduced by CompositionCap, achieving only 11.7 and 11.9 in METEOR, and 5.5 and 4.63 in CIDEr, respectively. Additionally, the performance of the API-based model GPT-4 is still unsatisfactory in this context. In contrast, the supervised learning results demonstrate that models trained with our data exhibit significantly stronger performance. FineCaption outperforms all other models due to the incorporation of mask-aware encoders and multiple high-resolution encoders, which enhance its ability to recognize region referrals and attribute-specific instructions effectively."
+        },
+        {
+            "section_id": "5.4",
+            "parent_section_id": "5",
+            "section_name": "Fine-Grained Evaluation",
+            "text": "In addition to traditional image captioning evaluation methods, we designed fine-grained evaluation techniques for the Attribute-Aware Regional Captioning (AARC) and Regional Dense Captioning (RDC) tasks. Following previous work [45  ###reference_b45###, 26  ###reference_b26###], we use GPT-4 as a judge for the AARC task, where GPT-4 is fed the model’s predictions, the image, and the ground truth to assess whether the model properly describes the attributes of the referred region. To better evaluate performance on the RDC task, we trained an LLaVA-1.6-13B model using the CompositionCap test set to predict bounding boxes for the region descriptions. We calculate Acc@0.5 to assess the quality of the predicted regional dense captions. From Table 3  ###reference_###, we observe that FineCaption achieves 56.84 on the AARC task and 83.49 on the RDC task, significantly outperforming the baseline models and indicating the superior capability of our model in these tasks. We provide the evaluation details in the appendix."
+        },
+        {
+            "section_id": "5.5",
+            "parent_section_id": "5",
+            "section_name": "Results on Referring Expression Generation Tasks",
+            "text": "To further evaluate our model’s ability to recognize region referrals accurately, we conduct experiments on traditional REG tasks. Following the evaluation framework of previous works [32  ###reference_b32###, 50  ###reference_b50###], we use the RefCOCOg test set and calculate METEOR and CIDEr scores for evaluation. Table 4  ###reference_### presents the performance of different models compared to FineCaption. Our model significantly outperforms previous models, indicating its superior capability in region description."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Analysis",
+            "text": ""
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "Ablation Study",
+            "text": "Models Design.\nTo better evaluate the effectiveness of our proposed model, we conduct an ablation study from the perspective of vision encoder fusion and different visual referring inputs. The ablation includes two parts, model design and region referral format. In model design, we investigate the effects of different visual encoder architectures and feature fusion strategies. From Table 5  ###reference_### we can observe that models with mask-aware low-resolution encoders only achieve lower performance compared to those that incorporate high-resolution encoders. Specifically, the FineCaption with LR Encoding Only variant attains a CIDEr score of 97.62, which is significantly less than the full model’s score of 127.95. This indicates that relying solely on low-resolution features is insufficient for capturing the detailed information necessary for high-quality caption generation.\nWhen investigating different high-resolution encoder architectures, we find that FineCaption w/ ConvNeXt Encoder outperforms FineCaption w/ SAM Encoder, achieving a higher CIDEr score of 109.25 versus 106.74. This indicates that the combination of LR and HR encoder architecture significantly impacts model performance. In addition, the fusion strategy plays a crucial role: the FineCaption + Self-Attention Fusion variant yields better results than the FineCaption + Sequence Append Fusion. The latter underperforms with a CIDEr score of 93.26, suggesting that simply appending sequences is a less effective method for feature fusion.\nThe Impact of Referring Format.\nIn the region referral format ablation, replacing the precise segmentation masks with bounding boxes (FineCaption + Bounding Box) and mask contours (FineCaption + Mask Contour) leads to noticeable performance drops, with CIDEr scores of 96.85 and 95.97, respectively. This decline underscores the importance of using detailed mask information for accurately grounding visual content within the image.\nOverall, the ablation study confirms that incorporating both low-resolution and high-resolution encoders, along with effective fusion strategies and precise region referrals, substantially enhances the model’s ability to generate detailed and accurate captions. These results validate the effectiveness of our model.\n###figure_4###"
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "Qualitative Analysis",
+            "text": "Figure 5  ###reference_### compares the performance of different models. The examples illustrate that while GPT-4o can recognize some attribute instructions, it struggles with identifying fine-grained region references and often includes extraneous information unrelated to the specified attributes or regions. In contrast, our model, FineCaption, excels in both attribute recognition and precise region localization, generating accurate and succinct descriptions focused exclusively on the specified regions and attributes, thereby reflecting a superior understanding of fine-grained compositional details."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we present FineCaption, a vision-language model designed for mask-referring, multi-grained image compositional captioning. By combining a mask-aware encoder with high-resolution encoders, FineCaption effectively perceives fine-grained details and accurately recognizes masked regions, outperforming models like GPT-4 and LLaMA-3.2 in detailed region-level tasks. To support our model, we created CompositionCap, a human-annotated dataset featuring 18 compositional aspects across diverse scenes and offering three levels of captioning granularity. This dataset fills a gap by emphasizing rich, attribute-aware descriptions of specified regions. Our work lays a foundation for advanced region-level understanding in vision-language models. We hope FineCaption and CompositionCap become valuable resources for future research in detailed image perception and captioning."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "More Quantitative Analysis of CompositionCap",
+            "text": "In this section, we present additional quantitative analyses of CompositionCap to highlight the diversity and richness of compositional image captions.\nFigure 6  ###reference_### shows a word cloud generated from the captions in CompositionCap, illustrating the prominence of key descriptive terms across different regions in the dataset. Words like front, white, right, and top dominate the cloud, reflecting the dataset’s emphasis on spatial positioning, attributes, and object relations. The diverse vocabulary extends to nuanced properties such as shadow, material, and texture, which underline the dataset’s compositional expressiveness. This variety ensures that models trained on CompositionCap are well-equipped to handle multi-faceted image regions with complex relationships.\nFigure 7  ###reference_### provides a histogram of attribute counts in CompositionCap, showcasing the distribution of entities across various descriptive aspects. The most frequent attributes include basic spatial and color properties, while less common features involve material and gesture-based descriptions. This balanced distribution supports comprehensive evaluation of model performance across common and rare descriptive cases.\nFigure 8  ###reference_### depicts the distribution of mask size ratios in CompositionCap, representing the ratio of the region mask size relative to the entire image. This distribution highlights a diverse range of region sizes, from small, focused objects to large, encompassing areas. The gradual decline in counts as mask size ratios increase demonstrates the dataset’s emphasis on evaluating both fine-grained and holistic compositional capabilities.\nThe quantitative insights presented here reaffirm the utility of CompositionCap as a robust benchmark for evaluating aspect-aware compositional reasoning in image captioning tasks.\n###figure_5### ###figure_6### ###figure_7###"
+        },
+        {
+            "section_id": "9",
+            "parent_section_id": null,
+            "section_name": "Explanation of Attributes",
+            "text": "Table 6  ###reference_### provides detailed explanations of the attributes used in the Attribute-Aware Regional Captioning task."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S1.T1\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S1.T1.2\" style=\"width:411.9pt;height:140.3pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-111.1pt,37.8pt) scale(0.649643154940442,0.649643154940442) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S1.T1.2.1\">\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S1.T1.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.1.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.2.1\">Mask Referencing</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.3.1\">High Resolution</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.4.1\">Region Attribute Captioning</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S1.T1.2.1.1.5.1\">Region Dense Captioning</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S1.T1.2.1.2.1\">ViP-LLaVA <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib3\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">3</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.2.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.2.2.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.2.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.2.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.2.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.2.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S1.T1.2.1.2.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.2.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.3.1\">Ferret <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib45\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">45</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.3.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.3.2.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.3.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.3.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.3.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.3.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.3.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.3.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.4.1\">Ferret-v2 <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib52\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">52</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.4.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.4.2.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.4.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.4.3.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.4.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.4.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.4.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.4.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.5.1\">GPT4RoI <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib53\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">53</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.5.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.5.2.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.5.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.5.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.5.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.5.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.5.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.5.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.6.1\">VCoder <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib15\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">15</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.6.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.6.2.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.6.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.6.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.6.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.6.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.6.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.6.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.7.1\">Osprey <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib50\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">50</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.7.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.7.2.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.7.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.7.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.7.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.7.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.7.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.7.5.1\" style=\"color:#336600;\">✓</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.8.1\">Alpha-CLIP <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib35\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">35</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.8.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.8.2.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.8.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.8.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.8.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.8.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.8.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.8.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.9.1\">GLaMM <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib34\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">34</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.9.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.9.2.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.9.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.9.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.9.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.9.4.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.9.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.9.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.10.1\">RegionGPT <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib9\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">9</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.10.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.10.2.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.10.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.10.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.10.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.10.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.10.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.10.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S1.T1.2.1.11.1\">OMG-LLaVA <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib54\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">54</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.11.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.11.2.1\" style=\"color:#336600;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.11.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.11.3.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.11.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.11.4.1\" style=\"color:#CC0000;\">✗</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S1.T1.2.1.11.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.11.5.1\" style=\"color:#CC0000;\">✗</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S1.T1.2.1.12\" style=\"background-color:#ECF4FF;\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r ltx_border_t\" id=\"S1.T1.2.1.12.1\"><span class=\"ltx_text ltx_font_bold ltx_font_smallcaps\" id=\"S1.T1.2.1.12.1.1\" style=\"background-color:#ECF4FF;\">FineCaption<span class=\"ltx_text ltx_font_upright\" id=\"S1.T1.2.1.12.1.1.1\" style=\"background-color:#ECF4FF;\"> (ours)</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S1.T1.2.1.12.2\"><span class=\"ltx_text\" id=\"S1.T1.2.1.12.2.1\" style=\"color:#336600;background-color:#ECF4FF;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S1.T1.2.1.12.3\"><span class=\"ltx_text\" id=\"S1.T1.2.1.12.3.1\" style=\"color:#336600;background-color:#ECF4FF;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S1.T1.2.1.12.4\"><span class=\"ltx_text\" id=\"S1.T1.2.1.12.4.1\" style=\"color:#336600;background-color:#ECF4FF;\">✓</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S1.T1.2.1.12.5\"><span class=\"ltx_text\" id=\"S1.T1.2.1.12.5.1\" style=\"color:#336600;background-color:#ECF4FF;\">✓</span></td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S1.T1.4.1.1\" style=\"font-size:90%;\">Table 1</span>: </span><span class=\"ltx_text\" id=\"S1.T1.5.2\" style=\"font-size:90%;\">Comparison of the capabilities of <span class=\"ltx_text ltx_font_smallcaps\" id=\"S1.T1.5.2.1\">FineCaption</span> and other related VLMs: “Mask Referring” indicates whether the model’s encoder can accept a mask input as a reference, “High-Resolution” specifies whether the model supports high-resolution image encoding. </span></figcaption>\n</figure>",
+            "capture": "Table 1: Comparison of the capabilities of FineCaption and other related VLMs: “Mask Referring” indicates whether the model’s encoder can accept a mask input as a reference, “High-Resolution” specifies whether the model supports high-resolution image encoding. "
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T2.5\" style=\"width:433.6pt;height:203.1pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-186.8pt,87.5pt) scale(0.537202256052422,0.537202256052422) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S4.T2.5.5\">\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S4.T2.5.5.6.1\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.6.1.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" colspan=\"3\" id=\"S4.T2.5.5.6.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.6.2.1\">Region Referral</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"5\" id=\"S4.T2.5.5.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.6.3.1\">Semantic Evaluation</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.5.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.5.6.1\">Visual Prompt</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.5.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.5.7.1\">Resolution</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.5.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.5.8.1\"># Image Token</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.1.1.1\">ROUGE-L</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.2.2.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.2.2.2.2.1\">BLEU-4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.3.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.3.3.3.1\">METEOR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.4.4.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.4.4.4.4.1\">CIDEr</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.5.5.1\">BERT Score</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.7\" style=\"background-color:#E9EDF6;\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" colspan=\"9\" id=\"S4.T2.5.5.7.1\"><span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S4.T2.5.5.7.1.1\" style=\"background-color:#E9EDF6;\">Zero-Shot Learning</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.8.1\">Kosmos-2 <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib32\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">32</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8.3\">224</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.8.4\">256</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8.5\">9.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8.6\">0.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8.7\">1.98</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8.8\">1.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.8.9\">37.69</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.9.1\">Alpha-CLIP-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib35\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">35</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.9.2\">Mask</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.9.3\">336</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.9.4\">576</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.9.5\">13.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.9.6\">0.51</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.9.7\">5.94</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.9.8\">2.68</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.9.9\">42.01</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.10.1\">Qwen2-VL-7B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib41\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">41</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.10.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.10.3\">AnyRes</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.10.4\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.10.5\">14.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.10.6\">0.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.10.7\">6.18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.10.8\">2.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.10.9\">42.97</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.11.1\">Ferret-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib45\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">45</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.11.2\">MContour</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.11.3\">336</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.11.4\">576</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.11.5\">15.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.11.6\">1.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.11.7\">5.86</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.11.8\">3.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.11.9\">43.82</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.12\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.12.1\">ViP-LLaVA-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib3\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">3</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.12.2\">MContour</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.12.3\">336</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.12.4\">576</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.12.5\">15.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.12.6\">1.48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.12.7\">5.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.12.8\">3.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.12.9\">44.29</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.13\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.13.1\">LLaMA-3.2-11B-Vision-Instruction <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib8\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">8</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.13.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.13.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.13.4\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.13.5\">15.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.13.6\">1.59</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.13.7\">9.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.13.8\">3.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.13.9\">44.53</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.14\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.14.1\">LLaMA-3.2-90B-Vision-Instruction <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib8\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">8</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.14.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.14.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.14.4\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.14.5\">16.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.14.6\">1.75</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.14.7\">11.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.14.8\">4.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.14.9\">48.29</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.15\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.15.1\">InternVL-2-40B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib8\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">8</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.15.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.15.3\">1792</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.15.4\">4096</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.15.5\">16.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.15.6\">1.79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.15.7\">11.91</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.15.8\">4.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.15.9\">48.38</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.16\" style=\"background-color:#FFF9E3;\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.16.1\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.1.1\" style=\"background-color:#FFF9E3;\">GPT-4o <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib1\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">1</span></a>]</cite></span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.16.2\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.2.1\" style=\"background-color:#FFF9E3;\">Bbox</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.16.3\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.3.1\" style=\"background-color:#FFF9E3;\">-</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.16.4\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.4.1\" style=\"background-color:#FFF9E3;\">-</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.16.5\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.5.1\" style=\"background-color:#FFF9E3;\">17.87</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.16.6\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.6.1\" style=\"background-color:#FFF9E3;\">3.21</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.16.7\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.7.1\" style=\"background-color:#FFF9E3;\">12.87</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.16.8\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.8.1\" style=\"background-color:#FFF9E3;\">6.49</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.16.9\"><span class=\"ltx_text\" id=\"S4.T2.5.5.16.9.1\" style=\"background-color:#FFF9E3;\">49.85</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.17\" style=\"background-color:#E9EDF6;\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" colspan=\"9\" id=\"S4.T2.5.5.17.1\"><span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S4.T2.5.5.17.1.1\" style=\"background-color:#E9EDF6;\">Supervised Learning</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.18\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.18.1\">Qwen2-VL-7B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib41\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">41</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.18.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.18.3\">AnyRes</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.18.4\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.18.5\">31.59</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.18.6\">9.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.18.7\">13.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.18.8\">90.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.5.18.9\">75.86</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.19\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.19.1\">LLaVA-1.6-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib27\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">27</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.19.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.19.3\">AnyRes</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.19.4\">576</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.19.5\">31.72</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.19.6\">9.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.19.7\">13.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.19.8\">90.71</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.19.9\">75.89</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.20\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.20.1\">VILA1.5-8B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib24\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">24</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.20.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.20.3\">336</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.20.4\">144</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.20.5\">31.87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.20.6\">9.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.20.7\">13.79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.20.8\">90.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.20.9\">75.95</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.21\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.21.1\">ViP-LLaVA-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib3\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">3</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.21.2\">MContour</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.21.3\">336</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.21.4\">576</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.21.5\">32.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.21.6\">9.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.21.7\">14.82</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.21.8\">91.44</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.21.9\">76.77</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.22\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.22.1\">Alpha-CLIP-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib35\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">35</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.22.2\">Mask</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.22.3\">336</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.22.4\">576</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.22.5\">35.68</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.22.6\">10.96</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.22.7\">16.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.22.8\">93.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.22.9\">77.66</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.23\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.23.1\">LLaVA-HR-X <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib29\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">29</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.23.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.23.3\">1024</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.23.4\">1024</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.23.5\">35.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.23.6\">11.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.23.7\">16.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.23.8\">95.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.23.9\">78.08</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.24\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T2.5.5.24.1\">LLaMA-3.2-11B-Vision <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib8\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">8</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.24.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.24.3\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.5.5.24.4\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.24.5\">38.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.24.6\">12.87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.24.7\">18.31</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.24.8\">99.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.5.24.9\">78.94</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.5.25\" style=\"background-color:#DAE8FC;\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.25.1\"><span class=\"ltx_text ltx_font_bold ltx_font_smallcaps\" id=\"S4.T2.5.5.25.1.1\" style=\"background-color:#DAE8FC;\">FineCaption<span class=\"ltx_text ltx_font_upright\" id=\"S4.T2.5.5.25.1.1.1\">-8B (ours)</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.5.5.25.2\"><span class=\"ltx_text\" id=\"S4.T2.5.5.25.2.1\" style=\"background-color:#DAE8FC;\">Mask</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.5.5.25.3\"><span class=\"ltx_text\" id=\"S4.T2.5.5.25.3.1\" style=\"background-color:#DAE8FC;\">1024</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"S4.T2.5.5.25.4\"><span class=\"ltx_text\" id=\"S4.T2.5.5.25.4.1\" style=\"background-color:#DAE8FC;\">1024</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.5.5.25.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.25.5.1\" style=\"background-color:#DAE8FC;\">41.05</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.5.5.25.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.25.6.1\" style=\"background-color:#DAE8FC;\">14.46</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.5.5.25.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.25.7.1\" style=\"background-color:#DAE8FC;\">22.01</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.5.5.25.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.25.8.1\" style=\"background-color:#DAE8FC;\">127.95</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S4.T2.5.5.25.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.5.5.25.9.1\" style=\"background-color:#DAE8FC;\">80.97</span></td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T2.9.1.1\" style=\"font-size:90%;\">Table 2</span>: </span><span class=\"ltx_text\" id=\"S4.T2.10.2\" style=\"font-size:90%;\">Comparison of the capabilities of <span class=\"ltx_text ltx_font_smallcaps\" id=\"S4.T2.10.2.1\">FineCaption</span> and other related VLMs including both open-sourced models and <span class=\"ltx_text\" id=\"S4.T2.10.2.2\" style=\"background-color:#FFF9E3;\">API-based models</span>. The column “Visual Prompt” indicates the format of input region-referral, “Resolution” indicates the encoding resolution for input images. We evaluate the models’ performance under both the zero-shot and supervised learning settings.</span></figcaption>\n</figure>",
+            "capture": "Table 2: Comparison of the capabilities of FineCaption and other related VLMs including both open-sourced models and API-based models. The column “Visual Prompt” indicates the format of input region-referral, “Resolution” indicates the encoding resolution for input images. We evaluate the models’ performance under both the zero-shot and supervised learning settings."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.2\" style=\"width:216.8pt;height:55.8pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-136.2pt,35.1pt) scale(0.443146840767591,0.443146840767591) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T3.2.2\">\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S5.T3.2.2.3.1\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.3.1.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T3.2.2.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.3.2.1\">AARC</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.2.2.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.3.3.1\">RDC</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.1.1.1.1\">GPT4-as-a-Judge \n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.2.2.2.2\">Grounding Score (Acc@0.5) \n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S5.T3.2.2.4.1\">ViP-LLaVA-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib3\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">3</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T3.2.2.4.2\">38.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.2.2.4.3\">74.37</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T3.2.2.5.1\">Alpha-CLIP-13B <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib35\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">35</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.5.2\">43.89</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.5.3\">77.61</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T3.2.2.6.1\">LLaVA-HR-X <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib29\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">29</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.6.2\">45.76</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.6.3\">79.15</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T3.2.2.7.1\">LLaMA-3.2-11B-Vision <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib8\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">8</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.2.2.7.2\">50.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.2.2.7.3\">81.01</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.2.2.8\" style=\"background-color:#ECF4FF;\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.8.1\"><span class=\"ltx_text ltx_font_bold ltx_font_smallcaps\" id=\"S5.T3.2.2.8.1.1\" style=\"background-color:#ECF4FF;\">FineCaption<span class=\"ltx_text ltx_font_upright\" id=\"S5.T3.2.2.8.1.1.1\" style=\"background-color:#ECF4FF;\">-8B (ours)</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"S5.T3.2.2.8.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.8.2.1\" style=\"background-color:#ECF4FF;\">56.84</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T3.2.2.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.2.2.8.3.1\" style=\"background-color:#ECF4FF;\">83.49</span></td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T3.4.1.1\" style=\"font-size:90%;\">Table 3</span>: </span><span class=\"ltx_text\" id=\"S5.T3.5.2\" style=\"font-size:90%;\">GPT-4-as-a-Judge score and Grounding score for Attribute-Aware Regional Captioning (AARC) and Regional Dense Captioning (RDC) tasks. The GPT-4-as-a-Judge score indicates the binary accuracy for correct attribute description, and the Grounding score is IoU Acc@0.5.</span></figcaption>\n</figure>",
+            "capture": "Table 3: GPT-4-as-a-Judge score and Grounding score for Attribute-Aware Regional Captioning (AARC) and Regional Dense Captioning (RDC) tasks. The GPT-4-as-a-Judge score indicates the binary accuracy for correct attribute description, and the Grounding score is IoU Acc@0.5."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T4.2\" style=\"width:216.8pt;height:106.7pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-92.7pt,45.6pt) scale(0.539066650145598,0.539066650145598) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T4.2.1\">\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S5.T4.2.1.1.1\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.1.1.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.2.1.1.2\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.1.2.1\">Region Referral</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"S5.T4.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.1.3.1\">RefCOCOg</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.2.1.2.1\">METEOR</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.2.1.2.2\">CIDEr</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S5.T4.2.1.3.1\">GRIT <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib30\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">30</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.2.1.3.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T4.2.1.3.3\">15.2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T4.2.1.3.4\">71.6</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T4.2.1.4.1\">Kosmos-2 <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib32\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">32</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T4.2.1.4.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.4.3\">14.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.4.4\">62.3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T4.2.1.5.1\">OMG-LLaVA <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib54\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">54</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T4.2.1.5.2\">Mask</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.5.3\">15.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.5.4\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T4.2.1.6.1\">GLaMM <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib34\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">34</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T4.2.1.6.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.6.3\">16.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.6.4\">105.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T4.2.1.7.1\">Osprey <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib50\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">50</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T4.2.1.7.2\">Mask</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.7.3\">16.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.7.4\">108.3</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T4.2.1.8.1\">Alpha-CLIP+LLaVA <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib35\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">35</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T4.2.1.8.2\">Mask</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.8.3\">16.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.8.4\">109.2</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T4.2.1.9.1\">RegionGPT <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib9\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">9</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T4.2.1.9.2\">Mask</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.9.3\">16.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.9.4\">109.9</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T4.2.1.10.1\">ControlCap <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.15411v1#bib.bib55\" title=\"\"><span class=\"ltx_text\" style=\"font-size:90%;\">55</span></a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T4.2.1.10.2\">Bbox</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.10.3\">17.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.2.1.10.4\">111.4</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.2.1.11\" style=\"background-color:#ECF4FF;\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r ltx_border_t\" id=\"S5.T4.2.1.11.1\"><span class=\"ltx_text ltx_font_bold ltx_font_smallcaps\" id=\"S5.T4.2.1.11.1.1\" style=\"background-color:#ECF4FF;\">FineCaption<span class=\"ltx_text ltx_font_upright\" id=\"S5.T4.2.1.11.1.1.1\" style=\"background-color:#ECF4FF;\">-8B (ours)</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r ltx_border_t\" id=\"S5.T4.2.1.11.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.11.2.1\" style=\"background-color:#ECF4FF;\">Mask</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T4.2.1.11.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.11.3.1\" style=\"background-color:#ECF4FF;\">17.5</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T4.2.1.11.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.2.1.11.4.1\" style=\"background-color:#ECF4FF;\">118.2</span></td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T4.3.1.1\" style=\"font-size:90%;\">Table 4</span>: </span><span class=\"ltx_text\" id=\"S5.T4.4.2\" style=\"font-size:90%;\">Region captioning performance evaluated on the test set of RefCOCOg.</span></figcaption>\n</figure>",
+            "capture": "Table 4: Region captioning performance evaluated on the test set of RefCOCOg."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T5\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T5.2\" style=\"width:387.5pt;height:165.1pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-38.6pt,16.4pt) scale(0.834006641830648,0.834006641830648) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T5.2.1\">\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_tt\" id=\"S5.T5.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.1.1.1\">Method</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T5.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.1.2.1\">ROUGE-L</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T5.2.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.1.3.1\">BLEU-4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T5.2.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.1.4.1\">METEOR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T5.2.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.1.5.1\">CIDEr</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T5.2.1.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.1.6.1\">BERT Score</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.2\" style=\"background-color:#ECF4FF;\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T5.2.1.2.1\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.2.1.1\" style=\"background-color:#ECF4FF;\">FineCaption</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.2.2.1\" style=\"background-color:#ECF4FF;\">41.05</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.2.3.1\" style=\"background-color:#ECF4FF;\">14.46</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.2.4.1\" style=\"background-color:#ECF4FF;\">22.01</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.2.5.1\" style=\"background-color:#ECF4FF;\">127.95</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T5.2.1.2.6.1\" style=\"background-color:#ECF4FF;\">80.97</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" colspan=\"6\" id=\"S5.T5.2.1.3.1\"><span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S5.T5.2.1.3.1.1\">Model Architecture</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T5.2.1.4.1\">\n<span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.4.1.1\">FineCaption</span> w/ LR Encoding Only</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.4.2\">37.92</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.4.3\">11.67</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.4.4\">17.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.4.5\">97.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.4.6\">78.11</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T5.2.1.5.1\">\n<span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.5.1.1\">FineCaption</span> w/ ConvNeXt</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.5.2\">39.87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.5.3\">13.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.5.4\">20.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.5.5\">109.25</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.5.6\">79.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T5.2.1.6.1\">\n<span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.6.1.1\">FineCaption</span> w/ SAM</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.6.2\">38.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.6.3\">12.95</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.6.4\">20.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.6.5\">106.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.6.6\">79.36</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T5.2.1.7.1\">\n<span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.7.1.1\">FineCaption</span> + Self-Attn Fusion</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.7.2\">38.21</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.7.3\">12.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.7.4\">19.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.7.5\">104.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.7.6\">79.24</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T5.2.1.8.1\">\n<span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.8.1.1\">FineCaption</span> + Sequence Append Fusion</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.8.2\">36.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.8.3\">10.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.8.4\">16.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.8.5\">93.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.2.1.8.6\">77.25</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" colspan=\"6\" id=\"S5.T5.2.1.9.1\"><span class=\"ltx_text ltx_font_bold ltx_font_italic\" id=\"S5.T5.2.1.9.1.1\">Region Referral</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T5.2.1.10.1\">\n<span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.10.1.1\">FineCaption</span> + Bbox</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.10.2\">37.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.10.3\">11.12</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.10.4\">17.21</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.10.5\">96.85</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T5.2.1.10.6\">77.91</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.2.1.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r\" id=\"S5.T5.2.1.11.1\">\n<span class=\"ltx_text ltx_font_smallcaps\" id=\"S5.T5.2.1.11.1.1\">FineCaption</span> + MContour</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.2.1.11.2\">36.59</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.2.1.11.3\">10.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.2.1.11.4\">16.88</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.2.1.11.5\">95.97</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.2.1.11.6\">77.03</td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T5.3.1.1\" style=\"font-size:90%;\">Table 5</span>: </span><span class=\"ltx_text\" id=\"S5.T5.4.2\" style=\"font-size:90%;\">Performance comparison of different model designs and region referrals.</span></figcaption>\n</figure>",
+            "capture": "Table 5: Performance comparison of different model designs and region referrals."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S9.T6\">\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S9.T6.2\" style=\"width:496.9pt;height:597.1pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(11.0pt,-13.3pt) scale(1.04648994419712,1.04648994419712) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S9.T6.2.1\">\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.1\" style=\"background-color:#EFEFEF;\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.1.1.1\" style=\"background-color:#EFEFEF;\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.1.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.1.1.1.1.1\" style=\"font-size:144%;\">No.</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.1.2.1\" style=\"background-color:#EFEFEF;\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.1.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.1.2.1.1.1\" style=\"font-size:144%;\">Aspect Explanation</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_tt\" id=\"S9.T6.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.2.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.2.1.1.1.1\" style=\"font-size:144%;\">1</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_tt\" id=\"S9.T6.2.1.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.2.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.2.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.2.2.1.1.1\" style=\"font-size:144%;\">Category Name</span><span class=\"ltx_text\" id=\"S9.T6.2.1.2.2.1.1.2\" style=\"font-size:144%;\">: The general label or classification identifying the main subject in the image region, such as ”dog,” ”tree,” or ”car.”</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.3.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.3.1.1.1.1\" style=\"font-size:144%;\">2</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.3.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.3.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.3.2.1.1.1\" style=\"font-size:144%;\">Body Shape</span><span class=\"ltx_text\" id=\"S9.T6.2.1.3.2.1.1.2\" style=\"font-size:144%;\">: The form or outline of a living being’s physique, including size, proportions, and overall build.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.4.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.4.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.4.1.1.1.1\" style=\"font-size:144%;\">3</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.4.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.4.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.4.2.1.1.1\" style=\"font-size:144%;\">Skin Texture and Color</span><span class=\"ltx_text\" id=\"S9.T6.2.1.4.2.1.1.2\" style=\"font-size:144%;\">: The appearance of the skin’s surface, detailing aspects like smoothness, roughness, and pigmentation.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.5.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.5.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.5.1.1.1.1\" style=\"font-size:144%;\">4</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.5.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.5.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.5.2.1.1.1\" style=\"font-size:144%;\">Clothing, Shoes, Accessories</span><span class=\"ltx_text\" id=\"S9.T6.2.1.5.2.1.1.2\" style=\"font-size:144%;\">: The garments, footwear, and additional items worn or carried by a person, reflecting style or function.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.6.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.6.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.6.1.1.1.1\" style=\"font-size:144%;\">5</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.6.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.6.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.6.2.1.1.1\" style=\"font-size:144%;\">Interaction with Other Objects</span><span class=\"ltx_text\" id=\"S9.T6.2.1.6.2.1.1.2\" style=\"font-size:144%;\">: How the subject is engaging with surrounding items, such as holding, sitting on, or leaning against something.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.7\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.7.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.7.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.7.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.7.1.1.1.1\" style=\"font-size:144%;\">6</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.7.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.7.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.7.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.7.2.1.1.1\" style=\"font-size:144%;\">Body Pose/Gesture</span><span class=\"ltx_text\" id=\"S9.T6.2.1.7.2.1.1.2\" style=\"font-size:144%;\">: The positioning and movement of the subject’s body parts, indicating action or posture.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.8\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.8.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.8.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.8.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.8.1.1.1.1\" style=\"font-size:144%;\">7</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.8.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.8.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.8.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.8.2.1.1.1\" style=\"font-size:144%;\">Other Attributes</span><span class=\"ltx_text\" id=\"S9.T6.2.1.8.2.1.1.2\" style=\"font-size:144%;\">: Additional characteristics not covered by other aspects, like patterns, markings, or unique features.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.9\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.9.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.9.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.9.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.9.1.1.1.1\" style=\"font-size:144%;\">8</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.9.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.9.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.9.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.9.2.1.1.1\" style=\"font-size:144%;\">Relative Location with Other Objects</span><span class=\"ltx_text\" id=\"S9.T6.2.1.9.2.1.1.2\" style=\"font-size:144%;\">: The spatial relationship between the subject and other elements in the scene, indicating proximity or arrangement.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.10\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.10.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.10.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.10.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.10.1.1.1.1\" style=\"font-size:144%;\">9</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.10.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.10.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.10.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.10.2.1.1.1\" style=\"font-size:144%;\">Color</span><span class=\"ltx_text\" id=\"S9.T6.2.1.10.2.1.1.2\" style=\"font-size:144%;\">: The hues and shades present in the subject, contributing to its visual appearance.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.11\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.11.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.11.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.11.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.11.1.1.1.1\" style=\"font-size:144%;\">10</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.11.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.11.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.11.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.11.2.1.1.1\" style=\"font-size:144%;\">Materials/Texture</span><span class=\"ltx_text\" id=\"S9.T6.2.1.11.2.1.1.2\" style=\"font-size:144%;\">: The substance an object is made of and the feel of its surface, such as metal, wood, smooth, or rough.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.12\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.12.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.12.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.12.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.12.1.1.1.1\" style=\"font-size:144%;\">11</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.12.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.12.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.12.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.12.2.1.1.1\" style=\"font-size:144%;\">Camera Viewpoint</span><span class=\"ltx_text\" id=\"S9.T6.2.1.12.2.1.1.2\" style=\"font-size:144%;\">: The angle and perspective from which the image is captured, like frontal, side, aerial, or close-up views.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.13\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.13.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.13.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.13.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.13.1.1.1.1\" style=\"font-size:144%;\">12</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.13.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.13.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.13.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.13.2.1.1.1\" style=\"font-size:144%;\">Associative Visual Effect</span><span class=\"ltx_text\" id=\"S9.T6.2.1.13.2.1.1.2\" style=\"font-size:144%;\">: Visual elements that create specific impressions or moods, such as shadows, reflections, or blurs.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.14\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.14.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.14.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.14.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.14.1.1.1.1\" style=\"font-size:144%;\">13</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.14.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.14.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.14.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.14.2.1.1.1\" style=\"font-size:144%;\">Shape</span><span class=\"ltx_text\" id=\"S9.T6.2.1.14.2.1.1.2\" style=\"font-size:144%;\">: The external form or outline of an object, defining its geometry and structure.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.15\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.15.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.15.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.15.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.15.1.1.1.1\" style=\"font-size:144%;\">14</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.15.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.15.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.15.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.15.2.1.1.1\" style=\"font-size:144%;\">Facial Expression</span><span class=\"ltx_text\" id=\"S9.T6.2.1.15.2.1.1.2\" style=\"font-size:144%;\">: The look on a person’s face conveying emotion, like smiling, frowning, or surprised.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.16\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.16.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.16.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.16.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.16.1.1.1.1\" style=\"font-size:144%;\">15</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.16.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.16.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.16.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.16.2.1.1.1\" style=\"font-size:144%;\">Hair</span><span class=\"ltx_text\" id=\"S9.T6.2.1.16.2.1.1.2\" style=\"font-size:144%;\">: The style, color, length, and texture of hair on a person or animal.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.17\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.17.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.17.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.17.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.17.1.1.1.1\" style=\"font-size:144%;\">16</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.17.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.17.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.17.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.17.2.1.1.1\" style=\"font-size:144%;\">Age Ranging</span><span class=\"ltx_text\" id=\"S9.T6.2.1.17.2.1.1.2\" style=\"font-size:144%;\">: An estimation of the subject’s age group, such as infant, child, teenager, adult, or elderly.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.18\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.18.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.18.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.18.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.18.1.1.1.1\" style=\"font-size:144%;\">17</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S9.T6.2.1.18.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.18.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.18.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.18.2.1.1.1\" style=\"font-size:144%;\">Object Pose for Deformable Object</span><span class=\"ltx_text\" id=\"S9.T6.2.1.18.2.1.1.2\" style=\"font-size:144%;\">: The positioning and form of objects that can change shape, like a twisted rope or crumpled paper.</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S9.T6.2.1.19\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_r ltx_border_t\" id=\"S9.T6.2.1.19.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.19.1.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.19.1.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"S9.T6.2.1.19.1.1.1.1\" style=\"font-size:144%;\">18</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_t\" id=\"S9.T6.2.1.19.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S9.T6.2.1.19.2.1\">\n<span class=\"ltx_p\" id=\"S9.T6.2.1.19.2.1.1\" style=\"width:422.3pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S9.T6.2.1.19.2.1.1.1\" style=\"font-size:144%;\">Style</span><span class=\"ltx_text\" id=\"S9.T6.2.1.19.2.1.1.2\" style=\"font-size:144%;\">: The distinctive appearance or design of the subject, reflecting artistic trends, fashion, or aesthetic elements.</span></span>\n</span>\n</td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption\" style=\"font-size:144%;\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S9.T6.7.1.1\" style=\"font-size:63%;\">Table 6</span>: </span><span class=\"ltx_text\" id=\"S9.T6.8.2\" style=\"font-size:63%;\">Explanation of 18 Aspects in Attribute-Aware Regional\nCaptioning task of <span class=\"ltx_text ltx_font_smallcaps\" id=\"S9.T6.8.2.1\">FineCaption</span>.</span></figcaption>\n</figure>",
+            "capture": "Table 6: Explanation of 18 Aspects in Attribute-Aware Regional\nCaptioning task of FineCaption."
+        }
+    },
+    "image_paths": {
+        "2": {
+            "figure_path": "2411.15411v1_figure_2.png",
+            "caption": "Figure 2: The image resolution distribution across data points in CompositionCap reflects the high overall quality of images.",
+            "url": "http://arxiv.org/html/2411.15411v1/extracted/6019361/images/resolution_distribution.png"
+        },
+        "3": {
+            "figure_path": "2411.15411v1_figure_3.png",
+            "caption": "Figure 3: Distribution of attributes in CompositionCap.",
+            "url": "http://arxiv.org/html/2411.15411v1/extracted/6019361/images/proportion.png"
+        },
+        "4": {
+            "figure_path": "2411.15411v1_figure_4.png",
+            "caption": "Figure 4: Overview of FineCaption: The model incorporates a mask-aware visual encoder and two high-resolution encoders (ConvNext and SAM), enabling precise recognition of mask references and the perception of detailed compositional and spatial information for images.",
+            "url": "http://arxiv.org/html/2411.15411v1/x2.png"
+        },
+        "5": {
+            "figure_path": "2411.15411v1_figure_5.png",
+            "caption": "Figure 5: FineCaption provides accurate and concise descriptions focused on specified attributes and regions, while GPT-4o often misses fine-grained references and includes irrelevant information.",
+            "url": "http://arxiv.org/html/2411.15411v1/x3.png"
+        },
+        "6": {
+            "figure_path": "2411.15411v1_figure_6.png",
+            "caption": "Figure 6: Word cloud of key terms from the captions in CompositionCap, illustrating the diverse compositional region description of images.",
+            "url": "http://arxiv.org/html/2411.15411v1/extracted/6019361/images/wordcloud.png"
+        },
+        "7": {
+            "figure_path": "2411.15411v1_figure_7.png",
+            "caption": "Figure 7: Distribution of entities in CompositionCap.",
+            "url": "http://arxiv.org/html/2411.15411v1/extracted/6019361/images/entity.png"
+        },
+        "8": {
+            "figure_path": "2411.15411v1_figure_8.png",
+            "caption": "Figure 8: Distribution of mask ratio in CompositionCap.",
+            "url": "http://arxiv.org/html/2411.15411v1/extracted/6019361/images/ratio.png"
+        },
+        "9": {
+            "figure_path": "2411.15411v1_figure_9.png",
+            "caption": "Figure 9: Example for Attribute-Aware Regional Captioning task in CompositionCap.",
+            "url": "http://arxiv.org/html/2411.15411v1/x4.png"
+        },
+        "10": {
+            "figure_path": "2411.15411v1_figure_10.png",
+            "caption": "Figure 10: Example for Attribute-Aware Regional Captioning task in CompositionCap.",
+            "url": "http://arxiv.org/html/2411.15411v1/x5.png"
+        },
+        "11": {
+            "figure_path": "2411.15411v1_figure_11.png",
+            "caption": "Figure 11: Distribution of attributes in CompositionCap.",
+            "url": "http://arxiv.org/html/2411.15411v1/x6.png"
+        },
+        "12": {
+            "figure_path": "2411.15411v1_figure_12.png",
+            "caption": "Figure 12: Example for Attribute-Aware Regional Captioning task in CompositionCap.",
+            "url": "http://arxiv.org/html/2411.15411v1/x7.png"
+        },
+        "13": {
+            "figure_path": "2411.15411v1_figure_13.png",
+            "caption": "Figure 13: Case study for Regional Dense Captioning task for FineCaption.",
+            "url": "http://arxiv.org/html/2411.15411v1/x8.png"
+        },
+        "14": {
+            "figure_path": "2411.15411v1_figure_14.png",
+            "caption": "Figure 14: Case study for Regional Dense Captioning task for FineCaption.",
+            "url": "http://arxiv.org/html/2411.15411v1/x9.png"
+        },
+        "15": {
+            "figure_path": "2411.15411v1_figure_15.png",
+            "caption": "Figure 15: Case study for Regional Dense Captioning task for FineCaption.",
+            "url": "http://arxiv.org/html/2411.15411v1/x10.png"
+        },
+        "16": {
+            "figure_path": "2411.15411v1_figure_16.png",
+            "caption": "Figure 16: Case study for Regional Dense Captioning task for FineCaption.",
+            "url": "http://arxiv.org/html/2411.15411v1/x11.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Gpt-4 technical report.",
+                "author": "Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.",
+                "venue": "arXiv preprint arXiv:2303.08774, 2023.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Flamingo: a visual language model for few-shot learning.",
+                "author": "Jean-Baptiste Alayrac, Jeff Donahue, Pauline Luc, Antoine Miech, Iain Barr, Yana Hasson, Karel Lenc, Arthur Mensch, Katherine Millican, Malcolm Reynolds, et al.",
+                "venue": "Advances in neural information processing systems, 35:23716–23736, 2022.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Vip-llava: Making large multimodal models understand arbitrary visual prompts.",
+                "author": "Mu Cai, Haotian Liu, Siva Karthik Mustikovela, Gregory P Meyer, Yuning Chai, Dennis Park, and Yong Jae Lee.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 12914–12923, 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Shikra: Unleashing multimodal llm’s referential dialogue magic.",
+                "author": "Keqin Chen, Zhao Zhang, Weili Zeng, Richong Zhang, Feng Zhu, and Rui Zhao.",
+                "venue": "arXiv preprint arXiv:2306.15195, 2023.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "How far are we to gpt-4v? closing the gap to commercial multimodal models with open-source suites.",
+                "author": "Zhe Chen, Weiyun Wang, Hao Tian, Shenglong Ye, Zhangwei Gao, Erfei Cui, Wenwen Tong, Kongzhi Hu, Jiapeng Luo, Zheng Ma, et al.",
+                "venue": "arXiv preprint arXiv:2404.16821, 2024.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Spatialrgpt: Grounded spatial reasoning in vision language model.",
+                "author": "An-Chieh Cheng, Hongxu Yin, Yang Fu, Qiushan Guo, Ruihan Yang, Jan Kautz, Xiaolong Wang, and Sifei Liu.",
+                "venue": "arXiv preprint arXiv:2406.01584, 2024.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Vicuna: An open-source chatbot impressing gpt-4 with 90%* chatgpt quality, march 2023.",
+                "author": "Wei-Lin Chiang, Zhuohan Li, Zi Lin, Ying Sheng, Zhanghao Wu, Hao Zhang, Lianmin Zheng, Siyuan Zhuang, Yonghao Zhuang, Joseph E Gonzalez, et al.",
+                "venue": "URL https://lmsys. org/blog/2023-03-30-vicuna, 3(5), 2023.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "The llama 3 herd of models.",
+                "author": "Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Amy Yang, Angela Fan, et al.",
+                "venue": "arXiv preprint arXiv:2407.21783, 2024.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Regiongpt: Towards region understanding vision language model.",
+                "author": "Qiushan Guo, Shalini De Mello, Hongxu Yin, Wonmin Byeon, Ka Chun Cheung, Yizhou Yu, Ping Luo, and Sifei Liu.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13796–13806, 2024.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Promptcap: Prompt-guided image captioning for vqa with gpt-3.",
+                "author": "Yushi Hu, Hang Hua, Zhengyuan Yang, Weijia Shi, Noah A Smith, and Jiebo Luo.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 2963–2975, 2023.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Improving pretrained language model fine-tuning with noise stability regularization.",
+                "author": "Hang Hua, Xingjian Li, Dejing Dou, Cheng-Zhong Xu, and Jiebo Luo.",
+                "venue": "IEEE Transactions on Neural Networks and Learning Systems, 2023.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Finematch: Aspect-based fine-grained image and text mismatch detection and correction.",
+                "author": "Hang Hua, Jing Shi, Kushal Kafle, Simon Jenni, Daoan Zhang, John Collomosse, Scott Cohen, and Jiebo Luo.",
+                "venue": "arXiv preprint arXiv:2404.14715, 2024a.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "V2xum-llm: Cross-modal video summarization with temporal prompt instruction tuning.",
+                "author": "Hang Hua, Yunlong Tang, Chenliang Xu, and Jiebo Luo.",
+                "venue": "arXiv preprint arXiv:2404.12353, 2024b.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Mmcomposition: Revisiting the compositionality of pre-trained vision-language models.",
+                "author": "Hang Hua, Yunlong Tang, Ziyun Zeng, Liangliang Cao, Zhengyuan Yang, Hangfeng He, Chenliang Xu, and Jiebo Luo.",
+                "venue": "arXiv preprint arXiv:2410.09733, 2024c.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Vcoder: Versatile vision encoders for multimodal large language models.",
+                "author": "Jitesh Jain, Jianwei Yang, and Humphrey Shi.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 27992–28002, 2024.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Densecap: Fully convolutional localization networks for dense captioning.",
+                "author": "Justin Johnson, Andrej Karpathy, and Li Fei-Fei.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 4565–4574, 2016.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Referitgame: Referring to objects in photographs of natural scenes.",
+                "author": "Sahar Kazemzadeh, Vicente Ordonez, Mark Matten, and Tamara Berg.",
+                "venue": "In Proceedings of the 2014 conference on empirical methods in natural language processing (EMNLP), pages 787–798, 2014.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Segment anything.",
+                "author": "Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao, Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer Whitehead, Alexander C Berg, Wan-Yen Lo, et al.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 4015–4026, 2023.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "The open images dataset v4: Unified image classification, object detection, and visual relationship detection at scale.",
+                "author": "Alina Kuznetsova, Hassan Rom, Neil Alldrin, Jasper Uijlings, Ivan Krasin, Jordi Pont-Tuset, Shahab Kamali, Stefan Popov, Matteo Malloci, Alexander Kolesnikov, et al.",
+                "venue": "International journal of computer vision, 128(7):1956–1981, 2020.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Blip: Bootstrapping language-image pre-training for unified vision-language understanding and generation.",
+                "author": "Junnan Li, Dongxu Li, Caiming Xiong, and Steven Hoi.",
+                "venue": "In International conference on machine learning, pages 12888–12900. PMLR, 2022.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Blip-2: Bootstrapping language-image pre-training with frozen image encoders and large language models.",
+                "author": "Junnan Li, Dongxu Li, Silvio Savarese, and Steven Hoi.",
+                "venue": "In International conference on machine learning, pages 19730–19742. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Evcap: Retrieval-augmented image captioning with external visual-name memory for open-world comprehension.",
+                "author": "Jiaxuan Li, Duc Minh Vo, Akihiro Sugimoto, and Hideki Nakayama.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13733–13742, 2024.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Videoxum: Cross-modal visual and textural summarization of videos.",
+                "author": "Jingyang Lin, Hang Hua, Ming Chen, Yikang Li, Jenhao Hsiao, Chiuman Ho, and Jiebo Luo.",
+                "venue": "IEEE Transactions on Multimedia, 2023a.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Vila: On pre-training for visual language models, 2023b.",
+                "author": "Ji Lin, Hongxu Yin, Wei Ping, Yao Lu, Pavlo Molchanov, Andrew Tao, Huizi Mao, Jan Kautz, Mohammad Shoeybi, and Song Han.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Sphinx: The joint mixing of weights, tasks, and visual embeddings for multi-modal large language models.",
+                "author": "Ziyi Lin, Chris Liu, Renrui Zhang, Peng Gao, Longtian Qiu, Han Xiao, Han Qiu, Chen Lin, Wenqi Shao, Keqin Chen, et al.",
+                "venue": "arXiv preprint arXiv:2311.07575, 2023c.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Improved baselines with visual instruction tuning.",
+                "author": "Haotian Liu, Chunyuan Li, Yuheng Li, and Yong Jae Lee.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 26296–26306, 2024a.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Visual instruction tuning.",
+                "author": "Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee.",
+                "venue": "Advances in neural information processing systems, 36, 2024b.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "A convnet for the 2020s.",
+                "author": "Zhuang Liu, Hanzi Mao, Chao-Yuan Wu, Christoph Feichtenhofer, Trevor Darrell, and Saining Xie.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 11976–11986, 2022.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Feast your eyes: Mixture-of-resolution adaptation for multimodal large language models.",
+                "author": "Gen Luo, Yiyi Zhou, Yuxin Zhang, Xiawu Zheng, Xiaoshuai Sun, and Rongrong Ji.",
+                "venue": "arXiv preprint arXiv:2403.03003, 2024.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Generative representational instruction tuning.",
+                "author": "Niklas Muennighoff, Hongjin Su, Liang Wang, Nan Yang, Furu Wei, Tao Yu, Amanpreet Singh, and Douwe Kiela.",
+                "venue": "arXiv preprint arXiv:2402.09906, 2024.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Docci: Descriptions of connected and contrasting images.",
+                "author": "Yasumasa Onoe, Sunayana Rane, Zachary Berger, Yonatan Bitton, Jaemin Cho, Roopal Garg, Alexander Ku, Zarana Parekh, Jordi Pont-Tuset, Garrett Tanzer, et al.",
+                "venue": "arXiv preprint arXiv:2404.19753, 2024.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Kosmos-2: Grounding multimodal large language models to the world.",
+                "author": "Zhiliang Peng, Wenhui Wang, Li Dong, Yaru Hao, Shaohan Huang, Shuming Ma, and Furu Wei.",
+                "venue": "arXiv preprint arXiv:2306.14824, 2023.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Learning transferable visual models from natural language supervision.",
+                "author": "Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, et al.",
+                "venue": "In International conference on machine learning, pages 8748–8763. PMLR, 2021.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Glamm: Pixel grounding large multimodal model.",
+                "author": "Hanoona Rasheed, Muhammad Maaz, Sahal Shaji, Abdelrahman Shaker, Salman Khan, Hisham Cholakkal, Rao M Anwer, Eric Xing, Ming-Hsuan Yang, and Fahad S Khan.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13009–13018, 2024.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Alpha-clip: A clip model focusing on wherever you want.",
+                "author": "Zeyi Sun, Ye Fang, Tong Wu, Pan Zhang, Yuhang Zang, Shu Kong, Yuanjun Xiong, Dahua Lin, and Jiaqi Wang.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13019–13029, 2024.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Vidcomposition: Can mllms analyze compositions in compiled videos?",
+                "author": "Yunlong Tang, Junjia Guo, Hang Hua, Susan Liang, Mingqian Feng, Xinyang Li, Rui Mao, Chao Huang, Jing Bi, Zeliang Zhang, et al.",
+                "venue": "arXiv preprint arXiv:2411.10979, 2024a.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Avicuna: Audio-visual llm with interleaver and context-boundary alignment for temporal referential dialogue.",
+                "author": "Yunlong Tang, Daiki Shimada, Jing Bi, and Chenliang Xu.",
+                "venue": "arXiv preprint arXiv:2403.16276, 2024b.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Cambrian-1: A fully open, vision-centric exploration of multimodal llms.",
+                "author": "Shengbang Tong, Ellis Brown, Penghao Wu, Sanghyun Woo, Manoj Middepogu, Sai Charitha Akula, Jihan Yang, Shusheng Yang, Adithya Iyer, Xichen Pan, et al.",
+                "venue": "arXiv preprint arXiv:2406.16860, 2024.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Llama: Open and efficient foundation language models.",
+                "author": "Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, et al.",
+                "venue": "arXiv preprint arXiv:2302.13971, 2023.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Git: A generative image-to-text transformer for vision and language.",
+                "author": "Jianfeng Wang, Zhengyuan Yang, Xiaowei Hu, Linjie Li, Kevin Lin, Zhe Gan, Zicheng Liu, Ce Liu, and Lijuan Wang.",
+                "venue": "arXiv preprint arXiv:2205.14100, 2022.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Qwen2-vl: Enhancing vision-language model’s perception of the world at any resolution.",
+                "author": "Peng Wang, Shuai Bai, Sinan Tan, Shijie Wang, Zhihao Fan, Jinze Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Yang Fan, Kai Dang, Mengfei Du, Xuancheng Ren, Rui Men, Dayiheng Liu, Chang Zhou, Jingren Zhou, and Junyang Lin.",
+                "venue": "arXiv preprint arXiv:2409.12191, 2024.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Grit: A generative region-to-text transformer for object understanding.",
+                "author": "Jialian Wu, Jianfeng Wang, Zhengyuan Yang, Zhe Gan, Zicheng Liu, Junsong Yuan, and Lijuan Wang.",
+                "venue": "In European Conference on Computer Vision, pages 207–224. Springer, 2025.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "mplug-2: A modularized multi-modal foundation model across text, image and video.",
+                "author": "Haiyang Xu, Qinghao Ye, Ming Yan, Yaya Shi, Jiabo Ye, Yuanhong Xu, Chenliang Li, Bin Bi, Qi Qian, Wei Wang, et al.",
+                "venue": "In International Conference on Machine Learning, pages 38728–38748. PMLR, 2023.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "mplug-owl: Modularization empowers large language models with multimodality.",
+                "author": "Qinghao Ye, Haiyang Xu, Guohai Xu, Jiabo Ye, Ming Yan, Yiyang Zhou, Junyang Wang, Anwen Hu, Pengcheng Shi, Yaya Shi, et al.",
+                "venue": "arXiv preprint arXiv:2304.14178, 2023.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Ferret: Refer and ground anything anywhere at any granularity.",
+                "author": "Haoxuan You, Haotian Zhang, Zhe Gan, Xianzhi Du, Bowen Zhang, Zirui Wang, Liangliang Cao, Shih-Fu Chang, and Yinfei Yang.",
+                "venue": "arXiv preprint arXiv:2310.07704, 2023.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Image captioning with semantic attention.",
+                "author": "Quanzeng You, Hailin Jin, Zhaowen Wang, Chen Fang, and Jiebo Luo.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 4651–4659, 2016.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Modeling context in referring expressions.",
+                "author": "Licheng Yu, Patrick Poirson, Shan Yang, Alexander C Berg, and Tamara L Berg.",
+                "venue": "In Computer Vision–ECCV 2016: 14th European Conference, Amsterdam, The Netherlands, October 11-14, 2016, Proceedings, Part II 14, pages 69–85. Springer, 2016.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Mm-vet: Evaluating large multimodal models for integrated capabilities.",
+                "author": "Weihao Yu, Zhengyuan Yang, Linjie Li, Jianfeng Wang, Kevin Lin, Zicheng Liu, Xinchao Wang, and Lijuan Wang.",
+                "venue": "arXiv preprint arXiv:2308.02490, 2023.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Promptfix: You prompt and we fix the photo.",
+                "author": "Yongsheng Yu, Ziyun Zeng, Hang Hua, Jianlong Fu, and Jiebo Luo.",
+                "venue": "arXiv preprint arXiv:2405.16785, 2024.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Osprey: Pixel understanding with visual instruction tuning.",
+                "author": "Yuqian Yuan, Wentong Li, Jian Liu, Dongqi Tang, Xinjie Luo, Chi Qin, Lei Zhang, and Jianke Zhu.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 28202–28211, 2024.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Meacap: Memory-augmented zero-shot image captioning.",
+                "author": "Zequn Zeng, Yan Xie, Hao Zhang, Chiyu Chen, Bo Chen, and Zhengjue Wang.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 14100–14110, 2024.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Ferret-v2: An improved baseline for referring and grounding with large language models.",
+                "author": "Haotian Zhang, Haoxuan You, Philipp Dufter, Bowen Zhang, Chen Chen, Hong-You Chen, Tsu-Jui Fu, William Yang Wang, Shih-Fu Chang, Zhe Gan, et al.",
+                "venue": "arXiv preprint arXiv:2404.07973, 2024a.",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Gpt4roi: Instruction tuning large language model on region-of-interest.",
+                "author": "Shilong Zhang, Peize Sun, Shoufa Chen, Min Xiao, Wenqi Shao, Wenwei Zhang, Yu Liu, Kai Chen, and Ping Luo.",
+                "venue": "arXiv preprint arXiv:2307.03601, 2023.",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "Omg-llava: Bridging image-level, object-level, pixel-level reasoning and understanding.",
+                "author": "Tao Zhang, Xiangtai Li, Hao Fei, Haobo Yuan, Shengqiong Wu, Shunping Ji, Chen Change Loy, and Shuicheng Yan.",
+                "venue": "arXiv preprint arXiv:2406.19389, 2024b.",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Controlcap: Controllable region-level captioning.",
+                "author": "Yuzhong Zhao, Yue Liu, Zonghao Guo, Weijia Wu, Chen Gong, Qixiang Ye, and Fang Wan.",
+                "venue": "In European Conference on Computer Vision, pages 21–38. Springer, 2025.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.15411v1",
+    "Chart": [
+        "2",
+        "3",
+        "6",
+        "7",
+        "8"
+    ],
+    "extract_figure_info": {
+        "2": {
+            "3": [
+                "To enhance the capabilities of vision-language models (VLMs) in Attribute-Aware Regional Captioning, Regional Dense Captioning, and Global Dense Captioning, we constructed a new human-annotated, high-quality dataset named CompositionCap.",
+                "We began by collecting high-quality images from various stock image sources such as Adobe Stock Images and iStock.",
+                "We then obtained entity masks using the SAM model [18 ].",
+                "Human annotators were tasked with describing the attributes of these entities to generate corresponding region compositional attribute descriptions.",
+                "This process resulted in 14,590 entities across 5,392 images and a total of 186,490 attribute descriptions.",
+                "To enhance models’ capabilities in comprehensive global image captioning, we also construct instruction-tuning data based on DOCCI [31 ], a dataset containing long, human-annotated English descriptions for 15,000 images.",
+                "In addition, we built out-of-domain test set for CompositionCap sourced from the Open Images dataset [19 ].",
+                "We selected 1,000 images featuring diverse and complex scenes for annotation.",
+                "The test set contains 7,215 masked entities with 19,326 attribute-specific region captions.",
+                "The attributes in CompositionCap include: 1) Category Name, 2) Body Shape, 3) Skin Texture and Color, 4) Clothing, Shoes, Accessories, 5) Interaction with Other Objects, 6) Body Pose/Gesture, 7) Other Attributes, 8) Relative Location with Other Objects, 9) Color, 10) Materials/Texture, 11) Camera Viewpoint, 12) Associative Visual Effect, 13) Shape, 14) Facial Expression, 15) Hair, 16) Age Range, 17) Object Pose for Deformable Objects, 18) Style.",
+                "Figure 2 shows the resolution distribution of CompositionCap, and Figure 3 illustrates the proportion of each attribute in our dataset.",
+                "More statistical results and examples are included in the appendix, where we also provide a detailed explanation of these attributes."
+            ]
+        },
+        "3": {
+            "3": [
+                "To enhance the capabilities of vision-language models (VLMs) in Attribute-Aware Regional Captioning, Regional Dense Captioning, and Global Dense Captioning, we constructed a new human-annotated, high-quality dataset named CompositionCap.",
+                "We began by collecting high-quality images from various stock image sources such as Adobe Stock Images and iStock.",
+                "We then obtained entity masks using the SAM model [18 ].",
+                "Human annotators were tasked with describing the attributes of these entities to generate corresponding region compositional attribute descriptions.",
+                "This process resulted in 14,590 entities across 5,392 images and a total of 186,490 attribute descriptions.",
+                "To enhance models’ capabilities in comprehensive global image captioning, we also construct instruction-tuning data based on DOCCI [31 ], a dataset containing long, human-annotated English descriptions for 15,000 images.",
+                "In addition, we built out-of-domain test set for CompositionCap sourced from the Open Images dataset [19 ].",
+                "We selected 1,000 images featuring diverse and complex scenes for annotation.",
+                "The test set contains 7,215 masked entities with 19,326 attribute-specific region captions.",
+                "The attributes in CompositionCap include: 1) Category Name, 2) Body Shape, 3) Skin Texture and Color, 4) Clothing, Shoes, Accessories, 5) Interaction with Other Objects, 6) Body Pose/Gesture, 7) Other Attributes, 8) Relative Location with Other Objects, 9) Color, 10) Materials/Texture, 11) Camera Viewpoint, 12) Associative Visual Effect, 13) Shape, 14) Facial Expression, 15) Hair, 16) Age Range, 17) Object Pose for Deformable Objects, 18) Style.",
+                "Figure 2 shows the resolution distribution of CompositionCap, and Figure 3 illustrates the proportion of each attribute in our dataset.",
+                "More statistical results and examples are included in the appendix, where we also provide a detailed explanation of these attributes."
+            ]
+        },
+        "4": {
+            "4": [
+                "Our proposed model integrates mask-aware and high-resolution features through a multi-resolution image encoding framework, as shown in Figure 4 .",
+                "This section details each component, including the mask-aware encoder, high-resolution encoders, channel-wise feature fusion, and integration with a large language model via an adapter module."
+            ]
+        },
+        "5": {
+            "6.2": [
+                "Figure 5 compares the performance of different models.",
+                "The examples illustrate that while GPT-4o can recognize some attribute instructions, it struggles with identifying fine-grained region references and often includes extraneous information unrelated to the specified attributes or regions.",
+                "In contrast, our model, FineCaption, excels in both attribute recognition and precise region localization, generating accurate and succinct descriptions focused exclusively on the specified regions and attributes, thereby reflecting a superior understanding of fine-grained compositional details."
+            ]
+        },
+        "6": {
+            "8": [
+                "In this section, we present additional quantitative analyses of CompositionCap to highlight the diversity and richness of compositional image captions.",
+                "Figure 6 shows a word cloud generated from the captions in CompositionCap, illustrating the prominence of key descriptive terms across different regions in the dataset.",
+                "Words like front, white, right, and top dominate the cloud, reflecting the dataset’s emphasis on spatial positioning, attributes, and object relations.",
+                "The diverse vocabulary extends to nuanced properties such as shadow, material, and texture, which underline the dataset’s compositional expressiveness.",
+                "This variety ensures that models trained on CompositionCap are well-equipped to handle multi-faceted image regions with complex relationships.",
+                "Figure 7 provides a histogram of attribute counts in CompositionCap, showcasing the distribution of entities across various descriptive aspects.",
+                "The most frequent attributes include basic spatial and color properties, while less common features involve material and gesture-based descriptions.",
+                "This balanced distribution supports comprehensive evaluation of model performance across common and rare descriptive cases.",
+                "Figure 8 depicts the distribution of mask size ratios in CompositionCap, representing the ratio of the region mask size relative to the entire image.",
+                "This distribution highlights a diverse range of region sizes, from small, focused objects to large, encompassing areas.",
+                "The gradual decline in counts as mask size ratios increase demonstrates the dataset’s emphasis on evaluating both fine-grained and holistic compositional capabilities.",
+                "The quantitative insights presented here reaffirm the utility of CompositionCap as a robust benchmark for evaluating aspect-aware compositional reasoning in image captioning tasks."
+            ]
+        },
+        "7": {
+            "8": [
+                "In this section, we present additional quantitative analyses of CompositionCap to highlight the diversity and richness of compositional image captions.",
+                "Figure 6 shows a word cloud generated from the captions in CompositionCap, illustrating the prominence of key descriptive terms across different regions in the dataset.",
+                "Words like front, white, right, and top dominate the cloud, reflecting the dataset’s emphasis on spatial positioning, attributes, and object relations.",
+                "The diverse vocabulary extends to nuanced properties such as shadow, material, and texture, which underline the dataset’s compositional expressiveness.",
+                "This variety ensures that models trained on CompositionCap are well-equipped to handle multi-faceted image regions with complex relationships.",
+                "Figure 7 provides a histogram of attribute counts in CompositionCap, showcasing the distribution of entities across various descriptive aspects.",
+                "The most frequent attributes include basic spatial and color properties, while less common features involve material and gesture-based descriptions.",
+                "This balanced distribution supports comprehensive evaluation of model performance across common and rare descriptive cases.",
+                "Figure 8 depicts the distribution of mask size ratios in CompositionCap, representing the ratio of the region mask size relative to the entire image.",
+                "This distribution highlights a diverse range of region sizes, from small, focused objects to large, encompassing areas.",
+                "The gradual decline in counts as mask size ratios increase demonstrates the dataset’s emphasis on evaluating both fine-grained and holistic compositional capabilities.",
+                "The quantitative insights presented here reaffirm the utility of CompositionCap as a robust benchmark for evaluating aspect-aware compositional reasoning in image captioning tasks."
+            ]
+        },
+        "8": {
+            "8": [
+                "In this section, we present additional quantitative analyses of CompositionCap to highlight the diversity and richness of compositional image captions.",
+                "Figure 6 shows a word cloud generated from the captions in CompositionCap, illustrating the prominence of key descriptive terms across different regions in the dataset.",
+                "Words like front, white, right, and top dominate the cloud, reflecting the dataset’s emphasis on spatial positioning, attributes, and object relations.",
+                "The diverse vocabulary extends to nuanced properties such as shadow, material, and texture, which underline the dataset’s compositional expressiveness.",
+                "This variety ensures that models trained on CompositionCap are well-equipped to handle multi-faceted image regions with complex relationships.",
+                "Figure 7 provides a histogram of attribute counts in CompositionCap, showcasing the distribution of entities across various descriptive aspects.",
+                "The most frequent attributes include basic spatial and color properties, while less common features involve material and gesture-based descriptions.",
+                "This balanced distribution supports comprehensive evaluation of model performance across common and rare descriptive cases.",
+                "Figure 8 depicts the distribution of mask size ratios in CompositionCap, representing the ratio of the region mask size relative to the entire image.",
+                "This distribution highlights a diverse range of region sizes, from small, focused objects to large, encompassing areas.",
+                "The gradual decline in counts as mask size ratios increase demonstrates the dataset’s emphasis on evaluating both fine-grained and holistic compositional capabilities.",
+                "The quantitative insights presented here reaffirm the utility of CompositionCap as a robust benchmark for evaluating aspect-aware compositional reasoning in image captioning tasks."
+            ]
+        },
+        "9": {},
+        "10": {},
+        "11": {},
+        "12": {},
+        "13": {},
+        "14": {},
+        "15": {},
+        "16": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "1": [
+                "Pre-trained vision-language models, such as GPT-4o [1 ], LLaVA [27 ], InternVL [5 ], BLIP [21 ], and VILA [24 ], have demonstrated impressive capabilities in complex reasoning, and have achieved remarkable results in various vision-language (VL) tasks.",
+                "Among these tasks, one fundamental challenge is detailed image content perception and captioning, which involves understanding visual inputs and generating descriptive textual outputs.",
+                "This capability is essential for applications such as assistive technologies, content accessibility, and enhanced human-computer interaction.",
+                "While extensive research has focused on improving the captioning abilities of VLMs in areas like generic image captioning [51 , 46 , 22 , 40 , 44 ], dense image captioning [31 , 16 , 42 ], and referring image captioning [55 , 45 , 35 , 50 , 32 ], less attention has been devoted to region compositional captioning and detailed region-level captioning tasks.",
+                "These tasks require models to recognize both compositional attribute prompts and region prompts, generating captions specific to the attributes and regions of interest.",
+                "Previous works have aimed at enabling region-level understanding in VLMs.",
+                "Methods such as Kosmos-2 [32 ], Shikra [4 ], and GPT4RoI [53 ] have attempted to process regions specified by bounding boxes, leveraging visual instruction tuning with object-level spatial features.",
+                "Other approaches aim to enable VLMs to recognize arbitrary visual prompts and focus on the referred regions by incorporating overlaid images and visual prompts as input [3 , 45 ].",
+                "However, these methods have limitations.",
+                "As illustrated in previous work [35 , 34 , 54 , 50 ] and the examples in Figure 1 , bounding boxes are inadequate for providing precise references to image regions (The IoU between masks and their bounding boxes is 56.11 for our data.).",
+                "Moreover, freeform overlaid visual prompts are suboptimal for region-level understanding tasks, as they often confuse VLMs; models frequently interpret the visual prompts as integral parts of the image’s semantic content.",
+                "Therefore, utilizing masks as region references is an ideal solution for regional understanding tasks.",
+                "In this study, we address these limitations from both the model design and dataset construction perspectives.",
+                "Specifically, we propose a novel VLM, FineCaption, capable of multi-grained region compositional attribute captioning.",
+                "To better capture detailed compositional information and accurately recognize mask-referred regions, we design a new architecture that integrates a mask-aware low-resolution encoder with multiple high-resolution encoders.",
+                "Table 1 summarizes the distinct capabilities of our model compared to existing models for regional image understanding.",
+                "For the mask-aware encoding, we follow the method of Alpha-CLIP [35 ] by introducing an extra convolution layer to the CLIP image encoder, which incorporates binary masks as the alpha channel for RGB images.",
+                "Our experiments demonstrate that aggregating multiple high-resolution encoders enhances the model’s ability to perceive detailed information in image regions.",
+                "Therefore, we utilize ConvNeXT [28 ] and the SAM encoder [18 ] as high-resolution encoders, supporting image encoding at the 1024 x 1024 resolution.",
+                "Furthermore, we introduce a new human-annotated, high-quality dataset, CompositionCap, to improve models’ capabilities in Attribute-Aware Regional Captioning (AARC), Regional Dense Captioning (RDC), and Comprehensive Global Image Captioning (CGIC).",
+                "Our dataset encompasses diverse scenes and introduces the task of compositional aspect-aware regional image captioning, including 18 different compositional attributes.",
+                "Detailed explanations of these aspects are provided in the appendix.",
+                "Unlike the Referring Expression Generation (REG) task – which involves automatically generating a referring expression that uniquely identifies a particular object in an image by distinguishing it from other objects in the same scene – CompositionCap emphasizes the generation of multi-grained compositional expressions for regions of interest.",
+                "In this task, models are required to describe masked regions with detailed and comprehensive compositional information.",
+                "Our objective is not to differentiate objects from one another but rather to provide rich, attribute-aware descriptions of the specified regions [47 , 17 ].",
+                "The goal is to create captions that not only mention objects or regions but also elaborate on their compositional aspects and how they interact or relate to the broader scene.",
+                "Empirical results demonstrate the superior performance of FineCaption on region compositional image captioning tasks compared to other strong VLMs, especially GPT-4 [1 ], and LLaMA-3.2 [8 ] which is recognized for its strong capabilities across a wide range of tasks.",
+                "In summary, our contributions are threefold: We propose FineCaption, a novel vision-language model with enhanced capabilities for mask-referring multi-grained image compositional captioning.",
+                "FineCaption is equipped with a mask-aware image encoder for mask-referring and a high-resolution encoder for fine-grained perception of compositional information.",
+                "Empirical results demonstrate the superior performance of our model on mask-referring image compositional captioning tasks compared to other strong VLMs.",
+                "We propose CompositionCap, a novel, human-annotated, high-quality benchmark for multi-grained mask-referring image compositional captioning.",
+                "CompositionCap encompasses 18 different compositional aspects and offers three levels of captioning granularity: Attribute-Aware Regional Captioning, Regional Dense Captioning, and Comprehensive Global Image Captioning.",
+                "We analyze the capabilities of VLMs in generating compositional aspect-aware captions for detailed region descriptions and in handling input images with region-referring tasks.",
+                "This analysis highlights key areas where models can improve in capturing compositional attributes – such as color, body gesture, material, and texture – and in accurately distinguishing specific regions.",
+                "These insights offer directions for future development in both caption generation and recognition tasks."
+            ]
+        },
+        "2": {
+            "5.3": [
+                "We evaluate models under both the zero-shot and supervised learning settings across multiple metrics.",
+                "Table 2 presents the main results of FineCaption alongside baseline models.",
+                "From the zero-shot learning results, we observe that most models struggle to recognize both region referrals and attribute instructions precisely.",
+                "Even strong open-source models like InternVL-2-40B and LLaMA-3.2-90B perform suboptimally on tasks introduced by CompositionCap, achieving only 11.7 and 11.9 in METEOR, and 5.5 and 4.63 in CIDEr, respectively.",
+                "Additionally, the performance of the API-based model GPT-4 is still unsatisfactory in this context.",
+                "In contrast, the supervised learning results demonstrate that models trained with our data exhibit significantly stronger performance.",
+                "FineCaption outperforms all other models due to the incorporation of mask-aware encoders and multiple high-resolution encoders, which enhance its ability to recognize region referrals and attribute-specific instructions effectively."
+            ]
+        },
+        "3": {
+            "5.4": [
+                "In addition to traditional image captioning evaluation methods, we designed fine-grained evaluation techniques for the Attribute-Aware Regional Captioning (AARC) and Regional Dense Captioning (RDC) tasks.",
+                "Following previous work [45 , 26 ], we use GPT-4 as a judge for the AARC task, where GPT-4 is fed the model’s predictions, the image, and the ground truth to assess whether the model properly describes the attributes of the referred region.",
+                "To better evaluate performance on the RDC task, we trained an LLaVA-1.6-13B model using the CompositionCap test set to predict bounding boxes for the region descriptions.",
+                "We calculate Acc@0.5 to assess the quality of the predicted regional dense captions.",
+                "From Table 3 , we observe that FineCaption achieves 56.84 on the AARC task and 83.49 on the RDC task, significantly outperforming the baseline models and indicating the superior capability of our model in these tasks.",
+                "We provide the evaluation details in the appendix."
+            ]
+        },
+        "4": {
+            "5.5": [
+                "To further evaluate our model’s ability to recognize region referrals accurately, we conduct experiments on traditional REG tasks.",
+                "Following the evaluation framework of previous works [32 , 50 ], we use the RefCOCOg test set and calculate METEOR and CIDEr scores for evaluation.",
+                "Table 4 presents the performance of different models compared to FineCaption.",
+                "Our model significantly outperforms previous models, indicating its superior capability in region description."
+            ]
+        },
+        "5": {
+            "6.1": [
+                "Models Design.",
+                "To better evaluate the effectiveness of our proposed model, we conduct an ablation study from the perspective of vision encoder fusion and different visual referring inputs.",
+                "The ablation includes two parts, model design and region referral format.",
+                "In model design, we investigate the effects of different visual encoder architectures and feature fusion strategies.",
+                "From Table 5 we can observe that models with mask-aware low-resolution encoders only achieve lower performance compared to those that incorporate high-resolution encoders.",
+                "Specifically, the FineCaption with LR Encoding Only variant attains a CIDEr score of 97.62, which is significantly less than the full model’s score of 127.95.",
+                "This indicates that relying solely on low-resolution features is insufficient for capturing the detailed information necessary for high-quality caption generation.",
+                "When investigating different high-resolution encoder architectures, we find that FineCaption w/ ConvNeXt Encoder outperforms FineCaption w/ SAM Encoder, achieving a higher CIDEr score of 109.25 versus 106.74.",
+                "This indicates that the combination of LR and HR encoder architecture significantly impacts model performance.",
+                "In addition, the fusion strategy plays a crucial role: the FineCaption + Self-Attention Fusion variant yields better results than the FineCaption + Sequence Append Fusion.",
+                "The latter underperforms with a CIDEr score of 93.26, suggesting that simply appending sequences is a less effective method for feature fusion.",
+                "The Impact of Referring Format.",
+                "In the region referral format ablation, replacing the precise segmentation masks with bounding boxes (FineCaption + Bounding Box) and mask contours (FineCaption + Mask Contour) leads to noticeable performance drops, with CIDEr scores of 96.85 and 95.97, respectively.",
+                "This decline underscores the importance of using detailed mask information for accurately grounding visual content within the image.",
+                "Overall, the ablation study confirms that incorporating both low-resolution and high-resolution encoders, along with effective fusion strategies and precise region referrals, substantially enhances the model’s ability to generate detailed and accurate captions.",
+                "These results validate the effectiveness of our model."
+            ]
+        },
+        "6": {
+            "9": [
+                "Table 6 provides detailed explanations of the attributes used in the Attribute-Aware Regional Captioning task."
+            ]
+        }
+    },
+    "image_result": {
+        "2": {
+            "3": {
+                "related_sentences_ids": [
+                    11
+                ]
+            }
+        },
+        "3": {
+            "3": {
+                "related_sentences_ids": [
+                    11,
+                    12
+                ]
+            }
+        },
+        "6": {
+            "8": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "7": {
+            "8": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "8": {
+            "8": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    15,
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        },
+        "2": {
+            "5.3": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "3": {
+            "5.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "4": {
+            "5.5": {
+                "related_sentences_ids": [
+                    2,
+                    3
+                ]
+            }
+        },
+        "5": {
+            "6.1": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15
+                ]
+            }
+        },
+        "6": {
+            "9": {
+                "related_sentences_ids": [
+                    0
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,983 @@
+{
+    "title": "The Importance of Being Scalable: Improving the Speed and Accuracy of Neural Network Interatomic Potentials Across Chemical Domains",
+    "abstract": "Scaling has been a critical factor in improving model performance and generalization across various fields of machine learning.\nIt involves how a model’s performance changes with increases in model size or input data, as well as how efficiently computational resources are utilized to support this growth.\nDespite successes in scaling other types of machine learning models, the study of scaling in Neural Network Interatomic Potentials (NNIPs) remains limited. NNIPs act as surrogate models for ab initio quantum mechanical calculations, predicting the energy and forces between atoms in molecules and materials based on atomic configurations. The dominant paradigm in this field is to incorporate numerous physical domain constraints into the model, such as symmetry constraints like rotational equivariance. We contend that these increasingly complex domain constraints inhibit the scaling ability of NNIPs, and such strategies are likely to cause model performance to plateau in the long run. In this work, we take an alternative approach and start by systematically studying NNIP scaling properties and strategies. Our findings indicate that scaling the model through attention mechanisms is both efficient and improves model expressivity. These insights motivate us to develop an NNIP architecture designed for scalability: the Efficiently Scaled Attention Interatomic Potential (EScAIP).\nEScAIP leverages a novel multi-head self-attention formulation within graph neural networks, applying attention at the neighbor-level representations.\nImplemented with highly-optimized attention GPU kernels, EScAIP achieves substantial gains in efficiency—at least 10x speed up in inference time, 5x less in memory usage—compared to existing NNIP models. EScAIP also achieves state-of-the-art performance on a wide range of datasets including catalysts (OC20 and OC22), molecules (SPICE), and materials (MPTrj).\nWe emphasize that our approach should be thought of as a philosophy rather than a specific model, representing a proof-of-concept towards developing general-purpose NNIPs that achieve better expressivity through scaling, and continue to scale efficiently with increased computational resources and training data.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "In recent years, the principle of scaling model size, data, and compute has become a key factor for improving performance and generalization in machine learning (ML), across fields from natural language processing (NLP) (Kaplan et al., 2020  ###reference_b1###) to computer vision (CV) (Dosovitskiy et al., 2021  ###reference_b2###; Zhai et al., 2022  ###reference_b3###). Scaling in ML is, in a large part, defined by the ability to best exploit GPU computing capabilities. This typically involves efficiently increasing model sizes to large parameter counts, as well as optimizing model training and inference to be optimally compute-efficient.\nParallel to these developments, ML models have also been rapidly developing for atomistic simulation, addressing problems in drug design, catalysis, materials, and more (Deringer et al., 2019  ###reference_b4###; Unke et al., 2021  ###reference_b5###). Among these, machine learning interatomic potentials, and particularly neural network interatomic potentials (NNIPs), have gained popularity as surrogate models for computationally intensive ab initio quantum mechanical calculations like density functional theory. NNIPs are designed to predict the energies and forces of molecular systems with high efficiency and accuracy, allowing downstream tasks such as geometry relaxations or molecular dynamics to be carried out on systems that would be intractable to simulate directly with density functional theory.\nCurrent NNIPs are predominantly based on graph neural networks (GNNs). The atomistic system is represented as a graph, where nodes correspond to atoms and edges representing interactions between atoms. Many effective models in this field have increasingly tried to embed physically-inspired constraints into the model, often justified by the belief that these constraints improve accuracy and data efficiency. Common constraints include incorporating predefined symmetries into the NN architecture, such as rotational equivariance, as well as using complex input feature sets.\nNNIP models that integrate symmetry constraints (Batzner et al., 2022  ###reference_b6###; Batatia et al., 2022  ###reference_b7###; Liao et al., 2024  ###reference_b8###) often rely on computationally intensive tensor products of rotation order  (Geiger and Smidt, 2022  ###reference_b9###) to maintain rotational equivariance. Although recent advancements have reduced the computational complexity of these operations (Passaro and Zitnick, 2023a  ###reference_b10###; Luo et al., 2024  ###reference_b11###), the remaining computational overhead still significantly limits their scalability. Other approaches (Gasteiger et al., 2020a  ###reference_b12###, 2021  ###reference_b13###, 2022  ###reference_b14###) use basis expansions of the edge directions, angles, and dihedrals as features. Generally, incorporating these constraints tends to be compute-inefficient. As a result, many of the models in the field remain highly-constrained and small, despite the availability of larger datasets (Chanussot et al., 2021  ###reference_b15###; Jain et al., 2013  ###reference_b16###) and more computational resources.\nWe contend that these increasingly complex domain constraints inhibit the scaling ability of an ML model, and such strategies are likely to plateau over time in terms of model performance. As the scale of the models increase, we hypothesize that imposing these constraints hinders the learning of effective representations, restricts the model’s ability to generalize, and impedes efficient optimization. Many of these feature-engineered approaches are not optimized for efficient parallelization on GPUs, further limiting their scalability and efficiency, especially when applied to larger systems.\nIn many other fields of ML, general-purpose architectures that best exploit computing capabilities outperform models with handcrafted, domain-specific constraints (Dosovitskiy et al., 2021  ###reference_b2###; Zhai et al., 2022  ###reference_b3###). These observations motivate us to ask: How can we develop principled methods and design choices that enable the creation of general-purpose neural network interatomic potentials that scale effectively with increased computational resources and training data?\nTo answer this question, we conduct an initial ablation study to identify which components in NNIPs are most conducive to scaling. In NNIPs with built-in rotational equivariance, it is commonly believed that increasing the rotation order () improves model performance, even though it incurs additional computational cost. However, our investigations show that increasing the rotation order also adds more parameters to the model, and NNIPs are not always adjusted to account for this difference in parameter count. Our investigations also show that how parameters are added to the model is critical, as different types of parameter increases can differently impact the model’s expressivity. We find that increasing the parameters of other components of the model besides the rotation order—–particularly those involved in attention mechanisms—–greatly improves model performance.\nBased on these insights, we develop the Efficiently Scaled Attention Interatomic Potential (EScAIP), an NNIP architecture explicitly designed for scaling by incorporating highly optimized attention mechanisms. To the best of our knowledge, our model is the first to leverage attention mechanisms on the neighbor representations of atoms rather than only the nodes, resulting in more expressivity.\nWe also leverage advancements in attention mechanisms (Lefaudeux et al., 2022  ###reference_b17###), which have computational and memory efficiencies for scaling on large datasets.\nOur model achieves the best performance on a wide range of chemical applications, including the top performance on the Open Catalyst 2020 (OC20), Open Catalyst 2022 (OC22), SPICE molecules, and Materials Project (MPTrj) datasets. It also demonstrates a 10x speed up in inference time and 5x less in memory usage compared to existing NNIP models. To analyze rotational equivariance, on the validation set, we 1) predict forces on a set of atomistic systems (A), 2) rotate the atomistic systems and predict forces (B), and then 3) compute the cosine similarity between the force predictions (B) and the rotated version of force predictions (A). After training EScAIP on different datasets, we find that the cosine similarity is consistently , meaning EScAIP is essentially always predicting the rotations correctly. We also provide evidence that EScAIP scales well with compute, and is designed in such a way that it will further improve in efficiency as advances in GPU computing continue to increase. Our code and model checkpoints are publicly available at https://github.com/ASK-Berkeley/EScAIP  ###reference_###.\n###figure_1### ###figure_2###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Works",
+            "text": ""
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Investigation on How to Scale Neural Network Interatomic Potentials",
+            "text": "We systematically investigate strategies for scaling neural network interatomic potential (NNIP) models through an ablation study. We examine how higher-order symmetries (rotation order ) impact scaling efficiency and identify the most effective methods for increasing model parameters (§3.1  ###reference_###). We also assess the importance of incorporating directional bond features (§3.2  ###reference_###). We conduct experiments using a leading NNIP architecture, the EquiformerV2 model (Liao et al., 2024  ###reference_b8###), on the Open Catalyst 2020 (OC20) Dataset (Chanussot et al., 2021  ###reference_b15###) 2M split to evaluate the performance of different scaling strategies.\n###figure_3### ###figure_4###"
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Optimal Components for Scaling Neural Network Interatomic Potentials",
+            "text": "A prevalent approach to improve the capability of NNIP models with group representation features is to increase the order of representations (). Liao et al. (2024  ###reference_b8###) did a study on the EquiformerV2 model, varying  to examine its impact on model performance. However, they did not control for the total number of trainable parameters in the model. This variation introduces discrepancies that can confound the true effect of  on the model’s performance.\nTo clarify the impact of increasing  on model performance and determine the most effective strategy for increasing parameters in NNIP models, we conduct a parameter-controlled experiment using the EquiformerV2 model on the OC20 S2EF 2M dataset. We standardize the number of trainable parameters across different values of  to isolate the effects of increasing , and systematically add parameters to different components of the original  and  EquiformerV2 models from Liao et al. (2024  ###reference_b8###). Our approach targets four distinct configurations: increasing parameters solely in the attention mechanisms (AT), solely in the spherical channels that act on all group representations in the NN (SC), evenly across both attention mechanisms and spherical channels (AT + SC), and a configuration where spherical channels are reduced while significantly boosting attention parameters (More AT).\nThe comparative analysis reveals a clear hierarchy in performance gains with different parameter scaling strategies. The More AT configuration yields the highest performance improvement, followed by AT, AT + SC, and SC. The results, summarized in Fig. 2  ###reference_###, show that once the number of parameters across models are controlled, many of the models have comparable error to the original  model. Increasing the parameters of the attention mechanisms is most beneficial and provides more substantial improvements than simply adding more parameters across all components."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Bond Directional Features",
+            "text": "We explore what the most minimal representations are of the atomistic system to enable the model to learn a scalable, data-driven feature set, and find that incorporating bond directional information is useful for NNIP models. As opposed to other domains, such as social networks, the edges (or bonds) in molecular graphs possess distinct geometric attributes, i.e., pairwise directions. However, the raw value of the bond direction changes with the rotation and translation of the molecule, making it challenging to directly utilize these features in NNIP models.\nWe propose a straightforward and data-driven approach to embed the bond directional information. To avoid the computational inefficiency of taking a tensor product, we aim to use the simplest possible representation of bond direction that is rotationally invariant. Inspired by Steinhardt et al. (1983  ###reference_b42###), we use an embedding of the Bond-Orientational Order (BOO) to represent the directional features. Formally, for a node , the BOO of order  is,\nwhere  is the normalized bond direction vector between node  and ,  is the number of neighbors of ,  is the neighbors of ,  is the spherical harmonics of order  and degree . This can be interpreted as the minimum-order rotation-invariant representation of the -th moment in a multipole expansion for the distribution of bond vectors  across a unit sphere. In other words, BOO is the simplest way to encode the neighborhood directional information in a rotationally invariant manner. The BOO features  for a node  is the concatenation of . In theory, the BOO feature contains all the directional information of the neighborhood, and the embedding network can learn to extract such information.\nWe conduct a study to test the BOO features. We modify the EquiformerV2 model to be  and replace the spherical harmonics directional features with embeddings of the BOO features. The results are in Fig. 2  ###reference_###. The  model achieves comparable results with the  model. This finding suggests that the BOO features are a straightforward and effective way to incorporate bond directional information in NNIP models, and that it is also possible to learn additional information solely through scaling."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Efficiently Scaled Attention Interatomic Potential (EScAIP)",
+            "text": "###figure_5### We introduce a new NNIP architecture, Efficiently Scaled Attention Interatomic Potential (EScAIP), which leverages highly optimized self-attention mechanisms for expressivity, with design choices centered around scalability and efficiency. To avoid costly tensor products, we operate on scalar features that are invariant to rotations and translations. This enables us to take advantage the optimized self-attention mechanisms from natural language processing, making the model substantially more time and memory efficient than equivariant group representation models such as EquiformerV2 (Liao et al., 2024  ###reference_b8###). An illustration of our model is shown in Fig. 3  ###reference_###. We describe the key components of the model and the motivation behind their design:"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "We conduct experiments on a wide range of chemical systems, including catalysts (OC20 and OC22) §5.1  ###reference_###, materials (MPTrj) §5.2  ###reference_###, and molecules (SPICE and MD22) §5.3  ###reference_###,§B.2  ###reference_###."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Catalysts (OC20 and OC22)",
+            "text": "We evaluate the performance of our EScAIP model on the Open Catalyst dataset (Chanussot et al., 2021  ###reference_b15###; Tran et al., 2023  ###reference_b32###), which consists of 172 million systems with 73 atoms on average. We evaluate on the S2EF task, which is the prediction of system energy and per-atomic force from atomistic structure.\nWe use three variants of the EScAIP model: Small (83M), Medium (146M), and Large (317M).\nThe models are trained to predict the energy and forces of each sample (S2EF task). We train the model on the OC20 All+MD, OC20 2M, and OC22 splits.\nWe evaluate the performance on the four validation sets and test sets (both have 4M samples in total) and compare the results with EquiformerV2 (Liao et al., 2024  ###reference_b8###), eSCN (Passaro and Zitnick, 2023b  ###reference_b21###), SCN (Zitnick et al., 2022  ###reference_b20###), and GemNet-OC (Gasteiger et al., 2022  ###reference_b14###), the best performing models on this dataset.\nThe results of EScAIP on the Open Catalyst dataset are summarized in Tab. 1  ###reference_###, where EScAIP achieves state-of-the-art performance across all splits: OC20 2M, OC20 All+MD, and OC22. We note that we exclude models that train with a denoising objective (on OC22), as we focus on the performance of the model architecture itself. There is a clear trend that increasing the model size improves the performance of EScAIP. Notably, even the Small model achieves competitive performance against other models while remaining significantly more efficient, making it suitable for downstream, practical applications. More results on the scalability of the EScAIP model can be found in the Appendix B.1  ###reference_###.\n###figure_6### ###figure_7### We provide the runtime and memory usage of EScAIP and other baseline models on the OC20 dataset in Tab. 2  ###reference_###. EScAIP is approximately 10x faster and has 5x less memory usage than an EquiformerV2 (Liao et al., 2024  ###reference_b8###) model of comparable size.\nAdditionally, as shown in Fig. 5  ###reference_###, EScAIP scales effectively with batch size while maintaining minimal performance variation across batches. This consistency is because EScAIP’s input is padded to the maximum system size, enabling efficient use of PyTorch’s compile feature. These qualities could make EScAIP well-suited for practical applications."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Materials (MPTrj)",
+            "text": "We evaluate EScAIP’s performance on the Matbench-Discovery benchmark (Riebesell et al., 2023  ###reference_b44###), a widely recognized benchmark for assessing models in new materials discovery.\nThe model is trained on the MPTrj dataset (Deng et al., 2023  ###reference_b45###), which consists of 1.6 million samples. This approach adheres to the “compliant” setting of the Matbench-Discovery benchmark.\nGiven the relatively small dataset size, we use a small version of EScAIP with 45M parameters. The model is trained to predict the energy, force, and stress of each sample. After training for 100 training epochs, we increase the energy coefficient in the loss function and fine-tune the model for another 50 epochs. We evaluate the performance on the Matbench-Discovery benchmark and compare the results with EquiformerV2 (Liao et al., 2024  ###reference_b8###; Barroso-Luque et al., 2024  ###reference_b33###), ORB MPTrj (Orbital-Materials, 2024  ###reference_b46###), SevenNet (Park et al., 2024  ###reference_b47###), and MACE (Batatia et al., 2023  ###reference_b48###, 2022  ###reference_b7###)—-the top compliant models on this benchmark. We note that we exclude models that train with a denoising objective, as we focus on the performance of the model architecture itself111Based on the ORB technical report orb (2024  ###reference_b49###), it is possible that the ORB MPTrj model result reported here was pre-trained with a denoising objective..\nThe results of EScAIP on the Matbench-Discovery benchmark are summarized in Tab. 3  ###reference_###. EScAIP achieves state-of-the-art performance on this benchmark, outperforming other models. In the code release, we also provide the EScAIP model before the energy fine-tuning step, as this may be more relevant for applications such as molecular dynamics simulations."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Molecules (SPICE)",
+            "text": "We evaluate the EScAIP model’s performance on the SPICE dataset (Eastman et al., 2023  ###reference_b30###), which consists of approximately one million molecules across seven different categories. To ensure comparability, we adopt the same training and evaluation settings as used for the MACE-OFF23 model (Kovács et al., 2023a  ###reference_b50###).\nWe use a smaller EScAIP model with 45M parameters, trained to predict the energy and forces of each sample. The model’s performance is then evaluated on the different SPICE test datasets and compared directly with MACE-OFF23 (Kovács et al., 2023a  ###reference_b50###).\nA summary of EScAIP’s results on the SPICE dataset is provided in Tab. 4  ###reference_###, where it outperforms MACE-OFF23 in predicting the energy and forces on the different test sets."
+        },
+        {
+            "section_id": "5.4",
+            "parent_section_id": "5",
+            "section_name": "Rotational Equivariance Analysis",
+            "text": "To assess whether EScAIP learns rotational equivariance after training on various datasets, we design the following procedure: first, a batch is randomly sampled from the validation dataset and passed through the trained model to obtain a force prediction (A). Next, we rotate the batch by a random angle and obtain a second force prediction (B) from the model. To quantify rotational equivariance, we calculate the cosine similarity between prediction (B) and the rotated version of prediction (A). This process is repeated for 128 batches, and we report the average cosine similarity.\nThe results of the rotational equivariance analysis are presented in Tab. 5  ###reference_###, and the cosine similarity is consistently . These findings indicate that though EScAIP is not initially rotationally equivariant, after training it is able to correctly map input system rotations to output system predictions. This could suggest that these symmetries can be effectively learned from the data."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Conclusions",
+            "text": "We have investigated scaling strategies for developing neural network interatomic potentials (NNIPs) on large-scale datasets. Based on our investigations, we introduced a new NNIP architecture, Efficiently Scaled Attention Interatomic Potential (EScAIP), that leverages highly optimized self-attention mechanisms for scalability and expressivity. We demonstrated the effectiveness of EScAIP on a wide range of chemical datasets (OC20, OC22, MPTrj, SPICE) and showed that EScAIP achieves top performance on these different prediction tasks, while being much more efficient in training and inference runtime, as well as memory usage. We highlight some important takeaways from our work and the future of machine learning interatomic potentials more broadly:"
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Additional Details on Investigations",
+            "text": "We provide additional details on our investigations from §3  ###reference_###.\n###figure_8### ###figure_9###"
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Additional Details and Results on Experiments",
+            "text": "To illustrate EScAIP’s scalability, we train the model on varying sizes of training data and model configurations. The results, shown in Fig. 8  ###reference_###, indicate a clear trend: as model and data sizes grow, EScAIP’s performance continues to improve. We also include results to complement Fig. 1  ###reference_###: the same efficiency, performance, and scaling comparisons between EScAIP and baseline models on the Open Catalyst dataset for Energy MAE (meV ) vs. Inference Speed (Sample/Sec ) and Energy MAE vs. Memory (GB/Sample ). The trend is similar to the forces MAE results, and EScAIP achieves better performance with smaller time and memory cost.\n###figure_10### ###figure_11### ###figure_12### ###figure_13###"
+        },
+        {
+            "section_id": "Appendix x1",
+            "parent_section_id": null,
+            "section_name": "NeurIPS Paper Checklist",
+            "text": "The checklist is designed to encourage best practices for responsible machine learning research, addressing issues of reproducibility, transparency, research ethics, and societal impact. Do not remove the checklist: The papers not including the checklist will be desk rejected. The checklist should follow the references and precede the (optional) supplemental material. The checklist does NOT count towards the page\nlimit.\nPlease read the checklist guidelines carefully for information on how to answer these questions. For each question in the checklist:\nYou should answer [Yes] , [No] , or [N/A] .\n[N/A]  means either that the question is Not Applicable for that particular paper or the relevant information is Not Available.\nPlease provide a short (1–2 sentence) justification right after your answer (even for NA).\nThe checklist answers are an integral part of your paper submission. They are visible to the reviewers, area chairs, senior area chairs, and ethics reviewers. You will be asked to also include it (after eventual revisions) with the final version of your paper, and its final version will be published with the paper.\nThe reviewers of your paper will be asked to use the checklist as one of the factors in their evaluation. While \"[Yes] \" is generally preferable to \"[No] \", it is perfectly acceptable to answer \"[No] \" provided a proper justification is given (e.g., \"error bars are not reported because it would be too computationally expensive\" or \"we were unable to find the license for the dataset we used\"). In general, answering \"[No] \" or \"[N/A] \" is not grounds for rejection. While the questions are phrased in a binary way, we acknowledge that the true answer is often more nuanced, so please just use your best judgment and write a justification to elaborate. All supporting evidence can appear either in the main paper or the supplemental material, provided in appendix. If you answer [Yes]  to a question, in the justification please point to the section(s) where related material for the question can be found.\nIMPORTANT, please:\nDelete this instruction block, but keep the section heading “NeurIPS paper checklist\",\nKeep the checklist subsection headings, questions/answers and guidelines below.\nDo not modify the questions and only use the provided macros for your answers.\nClaims\nQuestion: Do the main claims made in the abstract and introduction accurately reflect the paper’s contributions and scope?\nAnswer: [Yes]\nJustification: The claims made in the abstract and introduction are detailed in the results.\nGuidelines:\nThe answer NA means that the abstract and introduction do not include the claims made in the paper.\nThe abstract and/or introduction should clearly state the claims made, including the contributions made in the paper and important assumptions and limitations. A No or NA answer to this question will not be perceived well by the reviewers.\nThe claims made should match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings.\nIt is fine to include aspirational goals as motivation as long as it is clear that these goals are not attained by the paper.\nLimitations\nQuestion: Does the paper discuss the limitations of the work performed by the authors?\nAnswer: [Yes]\nJustification: We discuss some limitations in §6  ###reference_###.\nGuidelines:\nThe answer NA means that the paper has no limitation while the answer No means that the paper has limitations, but those are not discussed in the paper.\nThe authors are encouraged to create a separate \"Limitations\" section in their paper.\nThe paper should point out any strong assumptions and how robust the results are to violations of these assumptions (e.g., independence assumptions, noiseless settings, model well-specification, asymptotic approximations only holding locally). The authors should reflect on how these assumptions might be violated in practice and what the implications would be.\nThe authors should reflect on the scope of the claims made, e.g., if the approach was only tested on a few datasets or with a few runs. In general, empirical results often depend on implicit assumptions, which should be articulated.\nThe authors should reflect on the factors that influence the performance of the approach. For example, a facial recognition algorithm may perform poorly when image resolution is low or images are taken in low lighting. Or a speech-to-text system might not be used reliably to provide closed captions for online lectures because it fails to handle technical jargon.\nThe authors should discuss the computational efficiency of the proposed algorithms and how they scale with dataset size.\nIf applicable, the authors should discuss possible limitations of their approach to address problems of privacy and fairness.\nWhile the authors might fear that complete honesty about limitations might be used by reviewers as grounds for rejection, a worse outcome might be that reviewers discover limitations that aren’t acknowledged in the paper. The authors should use their best judgment and recognize that individual actions in favor of transparency play an important role in developing norms that preserve the integrity of the community. Reviewers will be specifically instructed to not penalize honesty concerning limitations.\nTheory Assumptions and Proofs\nQuestion: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof?\nAnswer: [N/A]\nJustification: We do not have a theoretical derivation.\nGuidelines:\nThe answer NA means that the paper does not include theoretical results.\nAll the theorems, formulas, and proofs in the paper should be numbered and cross-referenced.\nAll assumptions should be clearly stated or referenced in the statement of any theorems.\nThe proofs can either appear in the main paper or the supplemental material, but if they appear in the supplemental material, the authors are encouraged to provide a short proof sketch to provide intuition.\nInversely, any informal proof provided in the core of the paper should be complemented by formal proofs provided in appendix or supplemental material.\nTheorems and Lemmas that the proof relies upon should be properly referenced.\nExperimental Result Reproducibility\nQuestion: Does the paper fully disclose all the information needed to reproduce the main experimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)?\nAnswer: [Yes]\nJustification: Yes, we provide all details of our method and a schematic.\nGuidelines:\nThe answer NA means that the paper does not include experiments.\nIf the paper includes experiments, a No answer to this question will not be perceived well by the reviewers: Making the paper reproducible is important, regardless of whether the code and data are provided or not.\nIf the contribution is a dataset and/or model, the authors should describe the steps taken to make their results reproducible or verifiable.\nDepending on the contribution, reproducibility can be accomplished in various ways. For example, if the contribution is a novel architecture, describing the architecture fully might suffice, or if the contribution is a specific model and empirical evaluation, it may be necessary to either make it possible for others to replicate the model with the same dataset, or provide access to the model. In general. releasing code and data is often one good way to accomplish this, but reproducibility can also be provided via detailed instructions for how to replicate the results, access to a hosted model (e.g., in the case of a large language model), releasing of a model checkpoint, or other means that are appropriate to the research performed.\nWhile NeurIPS does not require releasing code, the conference does require all submissions to provide some reasonable avenue for reproducibility, which may depend on the nature of the contribution. For example\nIf the contribution is primarily a new algorithm, the paper should make it clear how to reproduce that algorithm.\nIf the contribution is primarily a new model architecture, the paper should describe the architecture clearly and fully.\nIf the contribution is a new model (e.g., a large language model), then there should either be a way to access this model for reproducing the results or a way to reproduce the model (e.g., with an open-source dataset or instructions for how to construct the dataset).\nWe recognize that reproducibility may be tricky in some cases, in which case authors are welcome to describe the particular way they provide for reproducibility. In the case of closed-source models, it may be that access to the model is limited in some way (e.g., to registered users), but it should be possible for other researchers to have some path to reproducing or verifying the results.\nOpen access to data and code\nQuestion: Does the paper provide open access to the data and code, with sufficient instructions to faithfully reproduce the main experimental results, as described in supplemental material?\nAnswer: [Yes]\nJustification: All datasets are available on Github. We also provide all code and model checkpoints.\nGuidelines:\nThe answer NA means that paper does not include experiments requiring code.\nPlease see the NeurIPS code and data submission guidelines (https://nips.cc/public/guides/CodeSubmissionPolicy  ###reference_onPolicy###) for more details.\nWhile we encourage the release of code and data, we understand that this might not be possible, so “No” is an acceptable answer. Papers cannot be rejected simply for not including code, unless this is central to the contribution (e.g., for a new open-source benchmark).\nThe instructions should contain the exact command and environment needed to run to reproduce the results. See the NeurIPS code and data submission guidelines (https://nips.cc/public/guides/CodeSubmissionPolicy  ###reference_onPolicy###) for more details.\nThe authors should provide instructions on data access and preparation, including how to access the raw data, preprocessed data, intermediate data, and generated data, etc.\nThe authors should provide scripts to reproduce all experimental results for the new proposed method and baselines. If only a subset of experiments are reproducible, they should state which ones are omitted from the script and why.\nAt submission time, to preserve anonymity, the authors should release anonymized versions (if applicable).\nProviding as much information as possible in supplemental material (appended to the paper) is recommended, but including URLs to data and code is permitted.\nExperimental Setting/Details\nQuestion: Does the paper specify all the training and test details (e.g., data splits, hyperparameters, how they were chosen, type of optimizer, etc.) necessary to understand the results?\nAnswer: [Yes]\nJustification: Yes, we provide this in the experiments section.\nGuidelines:\nThe answer NA means that the paper does not include experiments.\nThe experimental setting should be presented in the core of the paper to a level of detail that is necessary to appreciate the results and make sense of them.\nThe full details can be provided either with the code, in appendix, or as supplemental material.\nExperiment Statistical Significance\nQuestion: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?\nAnswer: [No]\nJustification: Due to computational cost, we are not able to provide error bars for every experiment.\nGuidelines:\nThe answer NA means that the paper does not include experiments.\nThe authors should answer \"Yes\" if the results are accompanied by error bars, confidence intervals, or statistical significance tests, at least for the experiments that support the main claims of the paper.\nThe factors of variability that the error bars are capturing should be clearly stated (for example, train/test split, initialization, random drawing of some parameter, or overall run with given experimental conditions).\nThe method for calculating the error bars should be explained (closed form formula, call to a library function, bootstrap, etc.)\nThe assumptions made should be given (e.g., Normally distributed errors).\nIt should be clear whether the error bar is the standard deviation or the standard error of the mean.\nIt is OK to report 1-sigma error bars, but one should state it. The authors should preferably report a 2-sigma error bar than state that they have a 96% CI, if the hypothesis of Normality of errors is not verified.\nFor asymmetric distributions, the authors should be careful not to show in tables or figures symmetric error bars that would yield results that are out of range (e.g. negative error rates).\nIf error bars are reported in tables or plots, The authors should explain in the text how they were calculated and reference the corresponding figures or tables in the text.\nExperiments Compute Resources\nQuestion: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?\nAnswer: [Yes]\nJustification: Yes, we provide computational details.\nGuidelines:\nThe answer NA means that the paper does not include experiments.\nThe paper should indicate the type of compute workers CPU or GPU, internal cluster, or cloud provider, including relevant memory and storage.\nThe paper should provide the amount of compute required for each of the individual experimental runs as well as estimate the total compute.\nThe paper should disclose whether the full research project required more compute than the experiments reported in the paper (e.g., preliminary or failed experiments that didn’t make it into the paper).\nCode Of Ethics\nQuestion: Does the research conducted in the paper conform, in every respect, with the NeurIPS Code of Ethics https://neurips.cc/public/EthicsGuidelines  ###reference_###?\nAnswer: [Yes]\nJustification: We have reviewed this and the research conforms to this code.\nGuidelines:\nThe answer NA means that the authors have not reviewed the NeurIPS Code of Ethics.\nIf the authors answer No, they should explain the special circumstances that require a deviation from the Code of Ethics.\nThe authors should make sure to preserve anonymity (e.g., if there is a special consideration due to laws or regulations in their jurisdiction).\nBroader Impacts\nQuestion: Does the paper discuss both potential positive societal impacts and negative societal impacts of the work performed?\nAnswer: [Yes]\nJustification: Yes, this is also discussed in the introduction.\nGuidelines:\nThe answer NA means that there is no societal impact of the work performed.\nIf the authors answer NA or No, they should explain why their work has no societal impact or why the paper does not address societal impact.\nExamples of negative societal impacts include potential malicious or unintended uses (e.g., disinformation, generating fake profiles, surveillance), fairness considerations (e.g., deployment of technologies that could make decisions that unfairly impact specific groups), privacy considerations, and security considerations.\nThe conference expects that many papers will be foundational research and not tied to particular applications, let alone deployments. However, if there is a direct path to any negative applications, the authors should point it out. For example, it is legitimate to point out that an improvement in the quality of generative models could be used to generate deepfakes for disinformation. On the other hand, it is not needed to point out that a generic algorithm for optimizing neural networks could enable people to train models that generate Deepfakes faster.\nThe authors should consider possible harms that could arise when the technology is being used as intended and functioning correctly, harms that could arise when the technology is being used as intended but gives incorrect results, and harms following from (intentional or unintentional) misuse of the technology.\nIf there are negative societal impacts, the authors could also discuss possible mitigation strategies (e.g., gated release of models, providing defenses in addition to attacks, mechanisms for monitoring misuse, mechanisms to monitor how a system learns from feedback over time, improving the efficiency and accessibility of ML).\nSafeguards\nQuestion: Does the paper describe safeguards that have been put in place for responsible release of data or models that have a high risk for misuse (e.g., pretrained language models, image generators, or scraped datasets)?\nAnswer: [N/A]\nJustification: This is not relevant to this work.\nGuidelines:\nThe answer NA means that the paper poses no such risks.\nReleased models that have a high risk for misuse or dual-use should be released with necessary safeguards to allow for controlled use of the model, for example by requiring that users adhere to usage guidelines or restrictions to access the model or implementing safety filters.\nDatasets that have been scraped from the Internet could pose safety risks. The authors should describe how they avoided releasing unsafe images.\nWe recognize that providing effective safeguards is challenging, and many papers do not require this, but we encourage authors to take this into account and make a best faith effort.\nLicenses for existing assets\nQuestion: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected?\nAnswer: [Yes]\nJustification: Yes, we cite the relevant datasets we used.\nGuidelines:\nThe answer NA means that the paper does not use existing assets.\nThe authors should cite the original paper that produced the code package or dataset.\nThe authors should state which version of the asset is used and, if possible, include a URL.\nThe name of the license (e.g., CC-BY 4.0) should be included for each asset.\nFor scraped data from a particular source (e.g., website), the copyright and terms of service of that source should be provided.\nIf assets are released, the license, copyright information, and terms of use in the package should be provided. For popular datasets, paperswithcode.com/datasets  ###reference_thcode.com/datasets### has curated licenses for some datasets. Their licensing guide can help determine the license of a dataset.\nFor existing datasets that are re-packaged, both the original license and the license of the derived asset (if it has changed) should be provided.\nIf this information is not available online, the authors are encouraged to reach out to the asset’s creators.\nNew Assets\nQuestion: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets?\nAnswer: [Yes]\nJustification: Yes, we provide a new model and include implementation details.\nGuidelines:\nThe answer NA means that the paper does not release new assets.\nResearchers should communicate the details of the dataset/code/model as part of their submissions via structured templates. This includes details about training, license, limitations, etc.\nThe paper should discuss whether and how consent was obtained from people whose asset is used.\nAt submission time, remember to anonymize your assets (if applicable). You can either create an anonymized URL or include an anonymized zip file.\nCrowdsourcing and Research with Human Subjects\nQuestion: For crowdsourcing experiments and research with human subjects, does the paper include the full text of instructions given to participants and screenshots, if applicable, as well as details about compensation (if any)?\nAnswer: [N/A]\nJustification: We don’t have this.\nGuidelines:\nThe answer NA means that the paper does not involve crowdsourcing nor research with human subjects.\nIncluding this information in the supplemental material is fine, but if the main contribution of the paper involves human subjects, then as much detail as possible should be included in the main paper.\nAccording to the NeurIPS Code of Ethics, workers involved in data collection, curation, or other labor should be paid at least the minimum wage in the country of the data collector.\nInstitutional Review Board (IRB) Approvals or Equivalent for Research with Human Subjects\nQuestion: Does the paper describe potential risks incurred by study participants, whether such risks were disclosed to the subjects, and whether Institutional Review Board (IRB) approvals (or an equivalent approval/review based on the requirements of your country or institution) were obtained?\nAnswer: [N/A]\nJustification: The paper does not involve this.\nGuidelines:\nThe answer NA means that the paper does not involve crowdsourcing nor research with human subjects.\nDepending on the country in which research is conducted, IRB approval (or equivalent) may be required for any human subjects research. If you obtained IRB approval, you should clearly state this in the paper.\nWe recognize that the procedures for this may vary significantly between institutions and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the guidelines for their institution.\nFor initial submissions, do not include any information that would break anonymity (if applicable), such as the institution conducting the review."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>EScAIP performance on the OC20 All+MD, OC20 2M, and OC22 datasets. The results are reported in Energy (eV) and Force (eV/Å) mean absolute error (MAE). EScAIP generally achieves the best Energy and Force MAE among all current models. Due to its efficiency, EScAIP requires less training time compared to the other models.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T1.7\" style=\"width:390.3pt;height:306.9pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-45.9pt,36.0pt) scale(0.809683348836361,0.809683348836361) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T1.7.7\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.8.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T1.7.7.8.1.1\"></td>\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T1.7.7.8.1.2\"></td>\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T1.7.7.8.1.3\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"S5.T1.7.7.8.1.4\">Validation</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" colspan=\"2\" id=\"S5.T1.7.7.8.1.5\">Test</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.9.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.9.2.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.7.7.9.2.1.1\">Dataset</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.9.2.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T1.7.7.9.2.2.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.9.2.3\"># of</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.9.2.4\">Energy MAE</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.9.2.5\">Force MAE</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.9.2.6\">Energy MAE</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.9.2.7\">Force MAE</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.4.4.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.4.4.4.5\">Parameters</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.1.1\">(meV) \n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.2.2.2.2\">(meV/Å) \n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.3.3.3.3\">(meV) \n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.4.4.4.4\">(meV/Å) \n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.10.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.10.3.1\" rowspan=\"7\"><span class=\"ltx_text\" id=\"S5.T1.7.7.10.3.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S5.T1.7.7.10.3.1.1.1\" style=\"width:7.8pt;height:65.9pt;vertical-align:-29.9pt;\"><span class=\"ltx_transformed_inner\" style=\"width:66.0pt;transform:translate(-29.1pt,1.25pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S5.T1.7.7.10.3.1.1.1.1\">OC20 All+MD</span>\n</span></span></span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T1.7.7.10.3.2\">GemNet-OC-L-F</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.10.3.3\">216M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.10.3.4\">252</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.10.3.5\">19.99</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.10.3.6\">241</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.10.3.7\">19.01</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.11.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.11.4.1\">eSCN L=6 K=20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.11.4.2\">200M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.11.4.3\">243</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.11.4.4\">17.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.11.4.5\">228</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.11.4.6\">15.60</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.5.5.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.5.5.5.1\">EquiformerV2 ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.5.5.5.2\">31M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.5.5.5.3\">232</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.5.5.5.4\">16.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.5.5.5.5\">228</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.5.5.5.6\">15.50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.6.6.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.6.6.6.1\">EquiformerV2 ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.6.6.6.2\">153M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.6.6.6.3\">230</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.6.6.6.4\">14.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.6.6.6.5\">227</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.6.6.6.6\">13.80</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.7.1\">EquiformerV2 ()</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.7.2\">153M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.7.3\">227</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.7.4\">15.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.7.5\">219</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.7.6\">14.20</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.12.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.12.5.1\">EScAIP-Small</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.12.5.2\">83M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.12.5.3\">229</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.12.5.4\">15.07</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.12.5.5\">233</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.12.5.6\">15.73</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.13.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.13.6.1\">EScAIP-Medium</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.13.6.2\">146M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.13.6.3\">217</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.13.6.4\">12.82</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.13.6.5\">221</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.13.6.6\">13.19</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.14.7\">\n<td class=\"ltx_td\" id=\"S5.T1.7.7.14.7.1\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.14.7.2\">EScAIP-Large</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.14.7.3\">317M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.14.7.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.14.7.4.1\">211</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.14.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.14.7.5.1\">12.17</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.14.7.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.14.7.6.1\">215</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.14.7.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.14.7.7.1\">12.65</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.15.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.15.8.1\" rowspan=\"7\"><span class=\"ltx_text\" id=\"S5.T1.7.7.15.8.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S5.T1.7.7.15.8.1.1.1\" style=\"width:6.8pt;height:42.5pt;vertical-align:-17.8pt;\"><span class=\"ltx_transformed_inner\" style=\"width:42.5pt;transform:translate(-17.83pt,0pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S5.T1.7.7.15.8.1.1.1.1\">OC20 2M</span>\n</span></span></span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T1.7.7.15.8.2\">GemNet-dT</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.15.8.3\">31M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.15.8.4\">358</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.15.8.5\">29.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.15.8.6\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.15.8.7\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.16.9\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.16.9.1\">GemNet-OC</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.16.9.2\">38M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.16.9.3\">286</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.16.9.4\">25.70</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.16.9.5\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.16.9.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.17.10\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.17.10.1\">SCN</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.17.10.2\">126M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.17.10.3\">279</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.17.10.4\">21.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.17.10.5\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.17.10.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.18.11\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.18.11.1\">eSCN</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.18.11.2\">51M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.18.11.3\">283</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.18.11.4\">20.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.18.11.5\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.18.11.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.19.12\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.19.12.1\">EquiformerV2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.19.12.2\">85M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.19.12.3\">285</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.19.12.4\">20.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.19.12.5\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.19.12.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.20.13\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.20.13.1\">EScAIP-Small</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.20.13.2\">83M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.20.13.3\">263</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.20.13.4\">20.15</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.20.13.5\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.20.13.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.21.14\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.21.14.1\">EScAIP-Medium</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.21.14.2\">146M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.21.14.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.21.14.3.1\">254</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.21.14.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.21.14.4.1\">19.08</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.21.14.5\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.21.14.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.22.15\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_t\" id=\"S5.T1.7.7.22.15.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S5.T1.7.7.22.15.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S5.T1.7.7.22.15.1.1.1\" style=\"width:6.8pt;height:25pt;vertical-align:-9.1pt;\"><span class=\"ltx_transformed_inner\" style=\"width:25.0pt;transform:translate(-9.08pt,0pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S5.T1.7.7.22.15.1.1.1.1\">OC22</span>\n</span></span></span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T1.7.7.22.15.2\">GemNet-OC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.22.15.3\">39M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.22.15.4\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.22.15.5\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.22.15.6\">707</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.7.7.22.15.7\">35.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.23.16\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.7.7.23.16.1\">EquiformerV2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.23.16.2\">122M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.23.16.3\">531</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.23.16.4\">26.79</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.23.16.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.23.16.5.1\">462</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.7.7.23.16.6\">27.1</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.7.7.24.17\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T1.7.7.24.17.1\">EScAIP-Medium</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T1.7.7.24.17.2\">146M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T1.7.7.24.17.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.24.17.3.1\">514</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T1.7.7.24.17.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.24.17.4.1\">24.32</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T1.7.7.24.17.5\">473</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T1.7.7.24.17.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.7.7.24.17.6.1\">25.73</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1: EScAIP performance on the OC20 All+MD, OC20 2M, and OC22 datasets. The results are reported in Energy (eV) and Force (eV/Å) mean absolute error (MAE). EScAIP generally achieves the best Energy and Force MAE among all current models. Due to its efficiency, EScAIP requires less training time compared to the other models."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>EScAIP efficiency comparisons with baseline models on the OC20 dataset. All reported results are measured on NVIDIA V100 32G. </figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T2.4\" style=\"width:433.6pt;height:132.2pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-50.4pt,15.3pt) scale(0.811345889570962,0.811345889570962) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T2.4.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.5.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S5.T2.4.4.5.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T2.4.4.5.1.1.1\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S5.T2.4.4.5.1.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T2.4.4.5.1.2.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.4.4.5.1.3\"># of</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.4.4.5.1.4\">Training Speed</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.4.4.5.1.5\">Training Memory</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.4.4.5.1.6\">Inference Speed</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.4.4.5.1.7\">Inference Memory</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T2.4.4.4.5\">Parameters</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T2.1.1.1.1\">(Sample/Sec) \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T2.2.2.2.2\">(GB/Sample) \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T2.3.3.3.3\">(Sample/Sec) \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S5.T2.4.4.4.4\">(GB/Sample) \n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.6.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"S5.T2.4.4.6.1.1\" rowspan=\"7\"><span class=\"ltx_text\" id=\"S5.T2.4.4.6.1.1.1\">\n<span class=\"ltx_inline-block ltx_transformed_outer\" id=\"S5.T2.4.4.6.1.1.1.1\" style=\"width:6.8pt;height:25pt;vertical-align:-9.1pt;\"><span class=\"ltx_transformed_inner\" style=\"width:25.0pt;transform:translate(-9.08pt,0pt) rotate(-90deg) ;\">\n<span class=\"ltx_p\" id=\"S5.T2.4.4.6.1.1.1.1.1\">OC20</span>\n</span></span></span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S5.T2.4.4.6.1.2\">GemNet-OC</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.4.4.6.1.3\">216M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.4.4.6.1.4\">9.44</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.4.4.6.1.5\">3.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.4.4.6.1.6\">23.67</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.4.4.6.1.7\">2.31</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.7.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T2.4.4.7.2.1\">eSCN L=6 K=20</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.7.2.2\">200M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.7.2.3\">2.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.7.2.4\">6.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.7.2.5\">6.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.7.2.6\">6.15</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.8.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T2.4.4.8.3.1\">EquiformerV2</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.8.3.2\">31M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.8.3.3\">14.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.8.3.4\">1.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.8.3.5\">34.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.8.3.6\">1.61</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.9.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T2.4.4.9.4.1\">EquiformerV2</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.9.4.2\">153M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.9.4.3\">2.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.9.4.4\">6.33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.9.4.5\">7.92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.9.4.6\">5.24</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.10.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T2.4.4.10.5.1\">EScAIP-Small</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.10.5.2\">83M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.10.5.3\">35.84</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.10.5.4\">1.23</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.10.5.5\">107.04</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.10.5.6\">1.09</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.11.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T2.4.4.11.6.1\">EScAIP-Medium</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.11.6.2\">146M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.11.6.3\">25.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.11.6.4\">1.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.11.6.5\">74.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.4.4.11.6.6\">1.28</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.4.4.12.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S5.T2.4.4.12.7.1\">EScAIP-Large</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.4.4.12.7.2\">312M</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.4.4.12.7.3\">12.88</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.4.4.12.7.4\">2.78</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.4.4.12.7.5\">40.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.4.4.12.7.6\">2.28</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2: EScAIP efficiency comparisons with baseline models on the OC20 dataset. All reported results are measured on NVIDIA V100 32G. "
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>EScAIP performance on the Matbench-Discovery benchmark. Mean absolute error (MAE) and Root Mean Squared Error (RMSE) are reported in eV/atom.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.12\" style=\"width:433.6pt;height:77.1pt;vertical-align:-0.7pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-89.7pt,15.8pt) scale(0.707244381199369,0.707244381199369) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T3.12.12\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T3.12.12.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S5.T3.12.12.12.13\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.1.1.1.1\">F1 \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.2.2.2.2\">DAF \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.3.3.3.3\">Precision \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.4.4.4.4\">Recall \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S5.T3.5.5.5.5\">Accuracy \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.6.6.6.6\">TPR \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.7.7.7.7\">FPR \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.8.8.8.8\">TNR \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S5.T3.9.9.9.9\">FNR \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.10.10.10.10\">MAE \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.11.11.11.11\">RMSE \n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.12.12.12.12\">R2 \n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.12.12.13.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S5.T3.12.12.13.1.1\">MACE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.2\">0.669</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.3\">3.777</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.4\">0.577</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.5\">0.796</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.12.12.13.1.6\">0.878</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.7\">0.796</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.8\">0.107</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.9\">0.893</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.12.12.13.1.10\">0.204</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.11\">57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.12\">101</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.12.12.13.1.13\">0.697</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.12.12.14.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T3.12.12.14.2.1\">SevenNet</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.2\">0.724</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.3\">4.252</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.4\">0.65</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.5\">0.818</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.12.12.14.2.6\">0.904</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.7\">0.818</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.8\">0.081</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.9\">0.919</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.12.12.14.2.10\">0.182</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.11\">48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.12\">92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.14.2.13\">0.75</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.12.12.15.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T3.12.12.15.3.1\">ORB MPtrj</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.2\">0.765</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.3\">4.702</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.15.3.4.1\">0.719</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.5\">0.817</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.12.12.15.3.6\">0.922</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.7\">0.817</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.8\">0.059</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.9\">0.941</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.12.12.15.3.10\">0.183</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.11\">45</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.12\">91</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.15.3.13\">0.756</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.12.12.16.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S5.T3.12.12.16.4.1\">EquiformerV2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.2\">0.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.3\">4.64</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.4\">0.709</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.5\">0.841</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.12.12.16.4.6\">0.926</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.7\">0.841</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.8\">0.063</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.9\">0.937</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.12.12.16.4.10\">0.159</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.11\">42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.12\">87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.12.12.16.4.13\">0.778</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.12.12.17.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb ltx_border_r\" id=\"S5.T3.12.12.17.5.1\">EScAIP</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.2.1\">0.782</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.3.1\">5.634</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.4\">0.712</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.5.1\">0.869</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S5.T3.12.12.17.5.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.6.1\">0.939</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.7.1\">0.869</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.8.1\">0.050</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.9.1\">0.949</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S5.T3.12.12.17.5.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.10.1\">0.131</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.11.1\">38</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.12\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.12.1\">85</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.12.12.17.5.13\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.12.12.17.5.13.1\">0.783</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3: EScAIP performance on the Matbench-Discovery benchmark. Mean absolute error (MAE) and Root Mean Squared Error (RMSE) are reported in eV/atom."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>EScAIP performance on the SPICE dataset. The results are reported in Energy (meV/atom) and Force (meV/Å) mean absolute error (MAE).</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T4.1\" style=\"width:433.6pt;height:95.7pt;vertical-align:-0.9pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-30.1pt,6.6pt) scale(0.878018655284094,0.878018655284094) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T4.1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S5.T4.1.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.1.1.1.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.1.1.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.1.1.2.1\">Metric</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1.3\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.1.1.3.1\">PubChem</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1.4\">DES370K</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1.5\">DES370K</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1.6\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.1.1.6.1\">Dipeptides</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1.7\">Solvated</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1.8\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.1.1.8.1\">Water</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1.9\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.1.1.9.1\">QMugs</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.2.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.2.2.1\">Monomers</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.2.2.2\">Dimers</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.2.2.3\">Amino Acids</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_t\" id=\"S5.T4.1.1.3.3.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.3.3.1.1\">MACE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.2\">Force MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.3.3.3\">14.75</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.3.3.4\">6.58</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.3.3.5\">6.62</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.3.3.6\">10.19</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.3.3.7\">19.43</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.3.3.8\">13.57</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.3.3.9\">16.93</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.4.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T4.1.1.4.4.1\">Energy MAE</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.4.4.2\">0.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.4.4.3\">0.59</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.4.4.4\">0.54</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.4.4.5\">0.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.4.4.6\">0.98</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.4.4.7\">0.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T4.1.1.4.4.8\">0.45</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.5.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_bb ltx_border_t\" id=\"S5.T4.1.1.5.5.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T4.1.1.5.5.1.1\">EScAIP</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.2\">Force MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.5.5.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.3.1\">5.86</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.5.5.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.4.1\">3.48</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.5.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.5.1\">2.18</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.5.5.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.6.1\">5.21</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.5.5.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.7.1\">11.52</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.5.5.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.8.1\">10.31</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T4.1.1.5.5.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.9.1\">8.74</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.6.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S5.T4.1.1.6.6.1\">Energy MAE</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.6.6.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.2.1\">0.53</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.6.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.3.1\">0.41</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.6.6.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.4.1\">0.38</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.6.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.5.1\">0.31</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.6.6.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.6.1\">0.61</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.6.6.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.7.1\">0.72</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.6.6.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.8.1\">0.41</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 4: EScAIP performance on the SPICE dataset. The results are reported in Energy (meV/atom) and Force (meV/Å) mean absolute error (MAE)."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>To analyze rotational equivariance, on the validation set, we 1) predict forces on a set of atomistic systems (A), 2) rotate the atomistic systems and predict forces (B), and then 3) compute the cosine similarity between the force predictions (B) and the rotated version of force predictions (A). After training EScAIP on different datasets, we find that the cosine similarity is consistently , meaning EScAIP is essentially always predicting the rotations correctly.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T5.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T5.3.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T5.3.1.1.1\">Dataset</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"3\" id=\"S5.T5.3.1.1.2\">OC20 All+MD</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T5.3.1.1.3\">MPTrj</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T5.3.1.1.4\">SPICE</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T5.3.2.1\">\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.3.2.1.1\"># of Params.</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.3.2.1.2\">83M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.3.2.1.3\">146M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.3.2.1.4\">312M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.3.2.1.5\">45M</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T5.3.2.1.6\">45M</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.3.3.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T5.3.3.2.1\">Before Training</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T5.3.3.2.2\">0.2109</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T5.3.3.2.3\">0.2940</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T5.3.3.2.4\">0.2132</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T5.3.3.2.5\">0.2287</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T5.3.3.2.6\">0.2364</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.3.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.3.4.3.1\">After Training</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.3.4.3.2\">0.9981</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.3.4.3.3\">0.9987</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.3.4.3.4\">0.9994</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.3.4.3.5\">0.9999</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T5.3.4.3.6\">0.9999</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 5: To analyze rotational equivariance, on the validation set, we 1) predict forces on a set of atomistic systems (A), 2) rotate the atomistic systems and predict forces (B), and then 3) compute the cosine similarity between the force predictions (B) and the rotated version of force predictions (A). After training EScAIP on different datasets, we find that the cosine similarity is consistently , meaning EScAIP is essentially always predicting the rotations correctly."
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T6\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>EScAIP performance on the MD22 dataset. The results are reported in Energy (meV/atom), Force (meV/Å) and  (unitless) mean absolute error (MAE).</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"A2.T6.3\" style=\"width:433.6pt;height:204.8pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-51.0pt,24.0pt) scale(0.80970472212833,0.80970472212833) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A2.T6.3.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.2.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"A2.T6.3.1.2.1.1\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"A2.T6.3.1.2.1.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"A2.T6.3.1.2.1.2.1\">Metric</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A2.T6.3.1.2.1.3\">Tetra-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A2.T6.3.1.2.1.4\">Fatty</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A2.T6.3.1.2.1.5\">Tetra-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A2.T6.3.1.2.1.6\">Nucleic acid</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A2.T6.3.1.2.1.7\">Nucleic acid</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A2.T6.3.1.2.1.8\">Buckyball</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"A2.T6.3.1.2.1.9\">Double-walled</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.3.2\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"A2.T6.3.1.3.2.1\"></th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.3.2.2\">peptide</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.3.2.3\">acid</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.3.2.4\">saccharide</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.3.2.5\">(AT-AT)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.3.2.6\">(AT-AT-CG-CG)</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.3.2.7\">catcher</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.3.2.8\">nanotube</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.4.3.1\"># of Atoms</th>\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.4.3.2\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.4.3.3\">42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.4.3.4\">56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.4.3.5\">87</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.4.3.6\">60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.4.3.7\">118</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.4.3.8\">148</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.4.3.9\">370</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.5.4.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"A2.T6.3.1.5.4.1.1\">sGDML</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.5.4.2\">Energy</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.5.4.3\">0.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.5.4.4\">1.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.5.4.5\">2.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.5.4.6\">0.52</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.5.4.7\">0.52</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.5.4.8\">0.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.5.4.9\">0.47</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.3.1.6.5.1\">Force</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.6.5.2\">34</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.6.5.3\">33</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.6.5.4\">29</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.6.5.5\">30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.6.5.6\">31</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.6.5.7\">29</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.6.5.8\">23</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.7.6.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"A2.T6.3.1.7.6.1.1\">MACE</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.7.6.2\">Energy</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.7.6.3\">0.064</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.7.6.4\">0.102</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.7.6.5\">0.062</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.7.6.6\">0.079</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.7.6.7\">0.058</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.7.6.8\">0.141</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.7.6.9\">0.194</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.3.1.8.7.1\">Force</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.8.7.2\">3.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.8.7.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.8.7.3.1\">2.8</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.8.7.4\">3.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.8.7.5\">4.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.8.7.6\">5.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.8.7.7\">3.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.8.7.8\">12.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.9.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.9.8.1\">VisNet-LSRM</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.9.8.2\">Energy</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.9.8.3\">0.080</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.9.8.4\">0.058</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.9.8.5\">0.044</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.9.8.6\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.9.8.6.1\">0.055</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.9.8.7\">0.049</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.9.8.8\">0.124</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.9.8.9\">0.117</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.10.9\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.3.1.10.9.1\">(MACE)</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.3.1.10.9.2\">Force</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.10.9.3\">5.7</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.10.9.4\">3.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.10.9.5\">5.0</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.10.9.6\">5.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.10.9.7\">8.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.10.9.8\">11.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.10.9.9\">28.7</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.11.10\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.11.10.1\">VisNet-LSRM</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.11.10.2\">Energy</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.11.10.3\">0.068</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.11.10.4\">0.068</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.11.10.5\">0.053</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.11.10.6\">0.056</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.11.10.7\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.11.10.7.1\">0.039</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.11.10.8\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.11.10.9\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.12.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.3.1.12.11.1\">(Paper)</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.3.1.12.11.2\">Force</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.12.11.3\">3.9</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.12.11.4\">2.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.12.11.5\">3.3</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.12.11.6\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.12.11.6.1\">3.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.12.11.7\">4.6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.12.11.8\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.12.11.9\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.13.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb ltx_border_t\" id=\"A2.T6.3.1.13.12.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"A2.T6.3.1.13.12.1.1\">EScAIP</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"A2.T6.3.1.13.12.2\">Energy</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.13.12.3\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.13.12.3.1\">0.053</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.13.12.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.13.12.4.1\">0.052</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.13.12.5\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.13.12.5.1\">0.041</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.13.12.6\">0.062</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.13.12.7\">0.042</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.13.12.8\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.13.12.8.1\">0.112</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A2.T6.3.1.13.12.9\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.13.12.9.1\">0.095</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.14.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"A2.T6.3.1.14.13.1\">Force</th>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.14.13.2\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.14.13.2.1\">3.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.14.13.3\">3.2</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.14.13.4\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.14.13.4.1\">3.1</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.14.13.5\">3.8</td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.14.13.6\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.14.13.6.1\">4.3</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.14.13.7\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.14.13.7.1\">2.5</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"A2.T6.3.1.14.13.8\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T6.3.1.14.13.8.1\">8.1</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T6.3.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"A2.T6.3.1.1.1\"></th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.3.1.1.2\">0.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.3.1.1.3\">0.09</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.3.1.1.4\">0.11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.3.1.1.5\">0.13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.3.1.1.6\">0.15</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.3.1.1.7\">0.05</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"A2.T6.3.1.1.8\">0.21</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 6: EScAIP performance on the MD22 dataset. The results are reported in Energy (meV/atom), Force (meV/Å) and  (unitless) mean absolute error (MAE)."
+        }
+    },
+    "image_paths": {
+        "1(a)": {
+            "figure_path": "2410.24169v1_figure_1(a).png",
+            "caption": "Figure 1: Efficiency, performance, and scaling comparisons between EScAIP and baseline models on the Open Catalyst dataset (OC20). Force MAE Error (meV/Å↓↓\\ \\downarrow↓) vs. Inference Speed (Sample/Sec ↑↑\\uparrow↑) and Force MAE vs. Memory (GB/Sample ↓↓\\downarrow↓) is reported. Results with Energy MAE can be found in the Appendix Fig. 7. EScAIP achieves better performance with smaller time and memory cost.",
+            "url": "http://arxiv.org/html/2410.24169v1/x1.png"
+        },
+        "1(b)": {
+            "figure_path": "2410.24169v1_figure_1(b).png",
+            "caption": "Figure 1: Efficiency, performance, and scaling comparisons between EScAIP and baseline models on the Open Catalyst dataset (OC20). Force MAE Error (meV/Å↓↓\\ \\downarrow↓) vs. Inference Speed (Sample/Sec ↑↑\\uparrow↑) and Force MAE vs. Memory (GB/Sample ↓↓\\downarrow↓) is reported. Results with Energy MAE can be found in the Appendix Fig. 7. EScAIP achieves better performance with smaller time and memory cost.",
+            "url": "http://arxiv.org/html/2410.24169v1/x2.png"
+        },
+        "2(a)": {
+            "figure_path": "2410.24169v1_figure_2(a).png",
+            "caption": "Figure 2: Results of ablation study of EquiformerV2 (Liao et al., 2024) on the OC20 2M dataset. Energy (eV) and force (eV/Å) mean absolute error (MAE) are reported, along with the model’s parameter counts. The leftmost column shows the original results from (Liao et al., 2024), where different L𝐿Litalic_L had a different number of trainable parameters. We look at scaling parameters through the attention mechanisms (AT) and spherical channels (SC) for the original L=2𝐿2L=2italic_L = 2 and L=4𝐿4L=4italic_L = 4 models, such that the number of parameters is approximately equal to the original L=6𝐿6L=6italic_L = 6 model.\nScaling parameters in different ways affects the overall energy and forces error, and increasing attention parameters is particularly effective in improving model performance (More AT). We also modify the architecture to be invariant (L=0𝐿0L=0italic_L = 0), allowing us to examine the effects of excluding rotational equivariance while controlling for the number of parameters (BOO). After controlling for parameter counts, many of the models have comparable error to the original L=6𝐿6L=6italic_L = 6 model.",
+            "url": "http://arxiv.org/html/2410.24169v1/x3.png"
+        },
+        "2(b)": {
+            "figure_path": "2410.24169v1_figure_2(b).png",
+            "caption": "Figure 2: Results of ablation study of EquiformerV2 (Liao et al., 2024) on the OC20 2M dataset. Energy (eV) and force (eV/Å) mean absolute error (MAE) are reported, along with the model’s parameter counts. The leftmost column shows the original results from (Liao et al., 2024), where different L𝐿Litalic_L had a different number of trainable parameters. We look at scaling parameters through the attention mechanisms (AT) and spherical channels (SC) for the original L=2𝐿2L=2italic_L = 2 and L=4𝐿4L=4italic_L = 4 models, such that the number of parameters is approximately equal to the original L=6𝐿6L=6italic_L = 6 model.\nScaling parameters in different ways affects the overall energy and forces error, and increasing attention parameters is particularly effective in improving model performance (More AT). We also modify the architecture to be invariant (L=0𝐿0L=0italic_L = 0), allowing us to examine the effects of excluding rotational equivariance while controlling for the number of parameters (BOO). After controlling for parameter counts, many of the models have comparable error to the original L=6𝐿6L=6italic_L = 6 model.",
+            "url": "http://arxiv.org/html/2410.24169v1/x4.png"
+        },
+        "3": {
+            "figure_path": "2410.24169v1_figure_3.png",
+            "caption": "Figure 3: Illustration of the Efficiently Scaled Attention Interatomic Potential (EScAIP) model architecture. The model consists of B𝐵Bitalic_B graph attention blocks (dashed box), each of which contains a graph attention layer, a feed forward layer, and two readout layers for node and edge features. The concatenated readouts from each block are used to predict per-atom forces and system energy.",
+            "url": "http://arxiv.org/html/2410.24169v1/x5.png"
+        },
+        "4": {
+            "figure_path": "2410.24169v1_figure_4.png",
+            "caption": "Figure 4: Detailed illustration of the graph attention block. The input attributes are projected and concatenated into a large message tensor. The tensor is fed into an optimized multi-head self-attention computation, where the max number of neighbors dimension is the sequence length dimension.",
+            "url": "http://arxiv.org/html/2410.24169v1/x6.png"
+        },
+        "5(a)": {
+            "figure_path": "2410.24169v1_figure_5(a).png",
+            "caption": "Figure 5: Inference runtime and memory usage comparison of EScAIP and baseline models on the OC20 dataset. Mean and standard deviation are reported across 16 randomly sampled batches per batch size. Grey lines indicate the cumulative number of atoms in the batch. EScAIP not only scales efficiently with batch size, but also exhibits minimal variation in performance across different batches. All reported results are tested on NVIDIA V100 32G.",
+            "url": "http://arxiv.org/html/2410.24169v1/x7.png"
+        },
+        "5(b)": {
+            "figure_path": "2410.24169v1_figure_5(b).png",
+            "caption": "Figure 5: Inference runtime and memory usage comparison of EScAIP and baseline models on the OC20 dataset. Mean and standard deviation are reported across 16 randomly sampled batches per batch size. Grey lines indicate the cumulative number of atoms in the batch. EScAIP not only scales efficiently with batch size, but also exhibits minimal variation in performance across different batches. All reported results are tested on NVIDIA V100 32G.",
+            "url": "http://arxiv.org/html/2410.24169v1/x8.png"
+        },
+        "6(a)": {
+            "figure_path": "2410.24169v1_figure_6(a).png",
+            "caption": "Figure 6: Force MAE vs.Training Dataset Size for EquiformerV2 ablation study on the OC20 2M dataset. Slope is fitted by linear regression. We scale the parameters of the original L=2𝐿2L=2italic_L = 2 and L=4𝐿4L=4italic_L = 4 models from  Liao et al. (2024) through the attention mechanisms and/or spherical channels, such that the number of parameters is approximately equal to the original L=6𝐿6L=6italic_L = 6 model. As the training dataset size increases, the scaled L=2𝐿2L=2italic_L = 2 and L=4𝐿4L=4italic_L = 4 models have a steeper slope, indicating faster performance improvement with increasing data.",
+            "url": "http://arxiv.org/html/2410.24169v1/x9.png"
+        },
+        "6(b)": {
+            "figure_path": "2410.24169v1_figure_6(b).png",
+            "caption": "Figure 6: Force MAE vs.Training Dataset Size for EquiformerV2 ablation study on the OC20 2M dataset. Slope is fitted by linear regression. We scale the parameters of the original L=2𝐿2L=2italic_L = 2 and L=4𝐿4L=4italic_L = 4 models from  Liao et al. (2024) through the attention mechanisms and/or spherical channels, such that the number of parameters is approximately equal to the original L=6𝐿6L=6italic_L = 6 model. As the training dataset size increases, the scaled L=2𝐿2L=2italic_L = 2 and L=4𝐿4L=4italic_L = 4 models have a steeper slope, indicating faster performance improvement with increasing data.",
+            "url": "http://arxiv.org/html/2410.24169v1/x10.png"
+        },
+        "7(a)": {
+            "figure_path": "2410.24169v1_figure_7(a).png",
+            "caption": "Figure 7: Efficiency, performance, and scaling comparisons between EScAIP and baseline models on the Open Catalyst dataset. Energy MAE (meV ↓↓\\downarrow↓) vs. Inference Speed (Sample/Sec ↑↑\\uparrow↑) and Energy MAE vs. Memory (GB/Sample ↓↓\\downarrow↓) is reported. EScAIP achieves better performance with smaller time and memory cost.",
+            "url": "http://arxiv.org/html/2410.24169v1/x11.png"
+        },
+        "7(b)": {
+            "figure_path": "2410.24169v1_figure_7(b).png",
+            "caption": "Figure 7: Efficiency, performance, and scaling comparisons between EScAIP and baseline models on the Open Catalyst dataset. Energy MAE (meV ↓↓\\downarrow↓) vs. Inference Speed (Sample/Sec ↑↑\\uparrow↑) and Energy MAE vs. Memory (GB/Sample ↓↓\\downarrow↓) is reported. EScAIP achieves better performance with smaller time and memory cost.",
+            "url": "http://arxiv.org/html/2410.24169v1/x12.png"
+        },
+        "8(a)": {
+            "figure_path": "2410.24169v1_figure_8(a).png",
+            "caption": "Figure 8: Scaling experiment of EScAIP on OC20. Forces MAE (meV/Å) and Energy (meV) across 4 validation splits are reported. For 500k, 1M, and 2M split, the EScAIP model is trained for 30 epochs; for All+MD, the EScAIP model is trained for 8 epochs. Force and Energy MAE consistently decreases as model size and training data size increases.",
+            "url": "http://arxiv.org/html/2410.24169v1/x13.png"
+        },
+        "8(b)": {
+            "figure_path": "2410.24169v1_figure_8(b).png",
+            "caption": "Figure 8: Scaling experiment of EScAIP on OC20. Forces MAE (meV/Å) and Energy (meV) across 4 validation splits are reported. For 500k, 1M, and 2M split, the EScAIP model is trained for 30 epochs; for All+MD, the EScAIP model is trained for 8 epochs. Force and Energy MAE consistently decreases as model size and training data size increases.",
+            "url": "http://arxiv.org/html/2410.24169v1/x14.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Scaling laws for neural language models.",
+                "author": "Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec Radford, Jeffrey Wu, and Dario Amodei.",
+                "venue": "arXiv preprint arXiv:2001.08361, 2020.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "An image is worth 16x16 words: Transformers for image recognition at scale.",
+                "author": "Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby.",
+                "venue": "In International Conference on Learning Representations, 2021.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Scaling vision transformers.",
+                "author": "Xiaohua Zhai, Alexander Kolesnikov, Neil Houlsby, and Lucas Beyer.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 12104–12113, 2022.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Machine learning interatomic potentials as emerging tools for materials science.",
+                "author": "Volker L Deringer, Miguel A Caro, and Gábor Csányi.",
+                "venue": "Advanced Materials, 31(46):1902765, 2019.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Machine learning force fields.",
+                "author": "Oliver T Unke, Stefan Chmiela, Huziel E Sauceda, Michael Gastegger, Igor Poltavsky, Kristof T Schütt, Alexandre Tkatchenko, and Klaus-Robert Müller.",
+                "venue": "Chemical Reviews, 121(16):10142–10186, 2021.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "E (3)-equivariant graph neural networks for data-efficient and accurate interatomic potentials.",
+                "author": "Simon Batzner, Albert Musaelian, Lixin Sun, Mario Geiger, Jonathan P Mailoa, Mordechai Kornbluth, Nicola Molinari, Tess E Smidt, and Boris Kozinsky.",
+                "venue": "Nature communications, 13(1):2453, 2022.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Mace: Higher order equivariant message passing neural networks for fast and accurate force fields.",
+                "author": "Ilyes Batatia, David P Kovacs, Gregor Simm, Christoph Ortner, and Gábor Csányi.",
+                "venue": "Advances in Neural Information Processing Systems, 35:11423–11436, 2022.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Equiformerv2: Improved equivariant transformer for scaling to higher-degree representations.",
+                "author": "Yi-Lun Liao, Brandon M Wood, Abhishek Das, and Tess Smidt.",
+                "venue": "In The Twelfth International Conference on Learning Representations, 2024.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "e3nn: Euclidean neural networks.",
+                "author": "Mario Geiger and Tess Smidt.",
+                "venue": "arXiv preprint arXiv:2207.09453, 2022.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Reducing so (3) convolutions to so (2) for efficient equivariant gnns.",
+                "author": "Saro Passaro and C Lawrence Zitnick.",
+                "venue": "In International Conference on Machine Learning, pages 27420–27438. PMLR, 2023a.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Enabling efficient equivariant operations in the fourier basis via gaunt tensor products.",
+                "author": "Shengjie Luo, Tianlang Chen, and Aditi S. Krishnapriyan.",
+                "venue": "In The Twelfth International Conference on Learning Representations, 2024.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Directional message passing for molecular graphs.",
+                "author": "Johannes Gasteiger, Janek Groß, and Stephan Günnemann.",
+                "venue": "In International Conference on Learning Representations, 2020a.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Gemnet: Universal directional graph neural networks for molecules.",
+                "author": "Johannes Gasteiger, Florian Becker, and Stephan Günnemann.",
+                "venue": "Advances in Neural Information Processing Systems, 34:6790–6802, 2021.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Gemnet-oc: Developing graph neural networks for large and diverse molecular simulation datasets.",
+                "author": "Johannes Gasteiger, Muhammed Shuaibi, Anuroop Sriram, Stephan Günnemann, Zachary Ward Ulissi, C Lawrence Zitnick, and Abhishek Das.",
+                "venue": "Transactions on Machine Learning Research, 2022.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Open catalyst 2020 (oc20) dataset and community challenges.",
+                "author": "Lowik Chanussot, Abhishek Das, Siddharth Goyal, Thibaut Lavril, Muhammed Shuaibi, Morgane Riviere, Kevin Tran, Javier Heras-Domingo, Caleb Ho, Weihua Hu, Aini Palizhati, Anuroop Sriram, Brandon Wood, Junwoong Yoon, Devi Parikh, C. Lawrence Zitnick, and Zachary Ulissi.",
+                "venue": "ACS Catalysis, 11(10):6059–6072, 2021.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Commentary: The materials project: A materials genome approach to accelerating materials innovation.",
+                "author": "Anubhav Jain, Shyue Ping Ong, Geoffroy Hautier, Wei Chen, William Davidson Richards, Stephen Dacek, Shreyas Cholia, Dan Gunter, David Skinner, Gerbrand Ceder, et al.",
+                "venue": "APL materials, 1(1), 2013.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "xformers: A modular and hackable transformer modelling library.",
+                "author": "Benjamin Lefaudeux, Francisco Massa, Diana Liskovich, Wenhan Xiong, Vittorio Caggiano, Sean Naren, Min Xu, Jieru Hu, Marta Tintore, Susan Zhang, Patrick Labatut, Daniel Haziza, Luca Wehrstedt, Jeremy Reizenstein, and Grigory Sizov.",
+                "venue": "https://github.com/facebookresearch/xformers, 2022.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Tensor field networks: Rotation-and translation-equivariant neural networks for 3d point clouds.",
+                "author": "Nathaniel Thomas, Tess Smidt, Steven Kearnes, Lusann Yang, Li Li, Kai Kohlhoff, and Patrick Riley.",
+                "venue": "arXiv preprint arXiv:1802.08219, 2018.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Atomic cluster expansion for accurate and transferable interatomic potentials.",
+                "author": "Ralf Drautz.",
+                "venue": "Physical Review B, 99(1):014104, 2019.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Spherical channels for modeling atomic interactions.",
+                "author": "Larry Zitnick, Abhishek Das, Adeesh Kolluru, Janice Lan, Muhammed Shuaibi, Anuroop Sriram, Zachary Ulissi, and Brandon Wood.",
+                "venue": "Advances in Neural Information Processing Systems, 35:8054–8067, 2022.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Reducing so(3) convolutions to so(2) for efficient equivariant gnns.",
+                "author": "Saro Passaro and C. Lawrence Zitnick.",
+                "venue": "In International Conference on Machine Learning, 2023b.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Equiformer: Equivariant graph attention transformer for 3d atomistic graphs.",
+                "author": "Yi-Lun Liao and Tess Smidt.",
+                "venue": "In The Eleventh International Conference on Learning Representations, 2022.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Schnet: A continuous-filter convolutional neural network for modeling quantum interactions.",
+                "author": "Kristof Schütt, Pieter-Jan Kindermans, Huziel Enoc Sauceda Felix, Stefan Chmiela, Alexandre Tkatchenko, and Klaus-Robert Müller.",
+                "venue": "Advances in neural information processing systems, 30, 2017.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Fast and uncertainty-aware directional message passing for non-equilibrium molecules.",
+                "author": "Johannes Gasteiger, Shankari Giri, Johannes T Margraf, and Stephan Günnemann.",
+                "venue": "arXiv preprint arXiv:2011.14115, 2020b.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "So3krates: Equivariant attention for interactions on arbitrary length-scales in molecular systems.",
+                "author": "Thorben Frank, Oliver Unke, and Klaus-Robert Müller.",
+                "venue": "Advances in Neural Information Processing Systems, 35:29400–29413, 2022.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Fast, expressive se equivariant networks through weight-sharing in position-orientation space, 2024.",
+                "author": "Erik J Bekkers, Sharvaree Vadgama, Rob D Hesselink, Putri A van der Linden, and David W Romero.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "A universal graph deep learning interatomic potential for the periodic table.",
+                "author": "Chi Chen and Shyue Ping Ong.",
+                "venue": "Nature Computational Science, 2(11):718–728, 2022.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Cartesian atomic cluster expansion for machine learning interatomic potentials, 2024.",
+                "author": "Bingqing Cheng.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Newtonnet: a newtonian message passing network for deep learning of interatomic potentials and forces.",
+                "author": "Mojtaba Haghighatlari, Jie Li, Xingyi Guan, Oufan Zhang, Akshaya Das, Christopher J Stein, Farnaz Heidar-Zadeh, Meili Liu, Martin Head-Gordon, Luke Bertels, et al.",
+                "venue": "Digital Discovery, 1(3):333–343, 2022.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Spice, a dataset of drug-like molecules and peptides for training machine learning potentials.",
+                "author": "Peter Eastman, Pavan Kumar Behara, David L Dotson, Raimondas Galvelis, John E Herr, Josh T Horton, Yuezhi Mao, John D Chodera, Benjamin P Pritchard, Yuanqing Wang, et al.",
+                "venue": "Scientific Data, 10(1):11, 2023.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "The ani-1ccx and ani-1x data sets, coupled-cluster and density functional theory properties for molecules.",
+                "author": "Justin S Smith, Roman Zubatyuk, Benjamin Nebgen, Nicholas Lubbers, Kipton Barros, Adrian E Roitberg, Olexandr Isayev, and Sergei Tretiak.",
+                "venue": "Scientific data, 7(1):134, 2020.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "The open catalyst 2022 (oc22) dataset and challenges for oxide electrocatalysts.",
+                "author": "Richard Tran, Janice Lan, Muhammed Shuaibi, Brandon M Wood, Siddharth Goyal, Abhishek Das, Javier Heras-Domingo, Adeesh Kolluru, Ammar Rizvi, Nima Shoghi, et al.",
+                "venue": "ACS Catalysis, 13(5):3066–3084, 2023.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Open materials 2024 (omat24) inorganic materials dataset and models, 2024.",
+                "author": "Luis Barroso-Luque, Muhammed Shuaibi, Xiang Fu, Brandon M. Wood, Misko Dzamba, Meng Gao, Ammar Rizvi, C. Lawrence Zitnick, and Zachary W. Ulissi.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Mattersim: A deep learning atomistic model across elements, temperatures and pressures, 2024.",
+                "author": "Han Yang, Chenxi Hu, Yichi Zhou, Xixian Liu, Yu Shi, Jielan Li, Guanzhi Li, Zekun Chen, Shuizhou Chen, Claudio Zeni, Matthew Horton, Robert Pinsler, Andrew Fowler, Daniel Zügner, Tian Xie, Jake Smith, Lixin Sun, Qian Wang, Lingyu Kong, Chang Liu, Hongxia Hao, and Ziheng Lu.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Scaling deep learning for materials discovery.",
+                "author": "Amil Merchant, Simon Batzner, Samuel S Schoenholz, Muratahan Aykol, Gowoon Cheon, and Ekin Dogus Cubuk.",
+                "venue": "Nature, 624(7990):80–85, 2023.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "The joint automated repository for various integrated simulations (jarvis) for data-driven materials design.",
+                "author": "Kamal Choudhary, Kevin F Garrity, Andrew CE Reid, Brian DeCost, Adam J Biacchi, Angela R Hight Walker, Zachary Trautt, Jason Hattrick-Simpers, A Gilad Kusne, Andrea Centrone, et al.",
+                "venue": "npj computational materials, 6(1):173, 2020.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Smooth, exact rotational symmetrization for deep learning on point clouds.",
+                "author": "Sergey Pozdnyakov and Michele Ceriotti.",
+                "venue": "Advances in Neural Information Processing Systems, 36, 2023.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Approximately equivariant networks for imperfectly symmetric dynamics.",
+                "author": "Rui Wang, Robin Walters, and Rose Yu.",
+                "venue": "In International Conference on Machine Learning, pages 23078–23091. PMLR, 2022.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Residual pathway priors for soft equivariance constraints.",
+                "author": "Marc Finzi, Gregory Benton, and Andrew G Wilson.",
+                "venue": "Advances in Neural Information Processing Systems, 34:30037–30049, 2021.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Frame averaging for invariant and equivariant network design.",
+                "author": "Omri Puny, Matan Atzmon, Edward J. Smith, Ishan Misra, Aditya Grover, Heli Ben-Hamu, and Yaron Lipman.",
+                "venue": "In International Conference on Learning Representations, 2022.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Faenet: Frame averaging equivariant gnn for materials modeling, 2023.",
+                "author": "Alexandre Duval, Victor Schmidt, Alex Hernandez Garcia, Santiago Miret, Fragkiskos D. Malliaros, Yoshua Bengio, and David Rolnick.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Bond-orientational order in liquids and glasses.",
+                "author": "Paul J Steinhardt, David R Nelson, and Marco Ronchetti.",
+                "venue": "Physical Review B, 28(2):784, 1983.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Triton: an intermediate language and compiler for tiled neural network computations.",
+                "author": "Philippe Tillet, Hsiang-Tsung Kung, and David Cox.",
+                "venue": "In Proceedings of the 3rd ACM SIGPLAN International Workshop on Machine Learning and Programming Languages, pages 10–19, 2019.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Matbench discovery–an evaluation framework for machine learning crystal stability prediction.",
+                "author": "Janosh Riebesell, Rhys EA Goodall, Anubhav Jain, Philipp Benner, Kristin A Persson, and Alpha A Lee.",
+                "venue": "arXiv preprint arXiv:2308.14920, 2023.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Chgnet as a pretrained universal neural network potential for charge-informed atomistic modelling.",
+                "author": "Bowen Deng, Peichen Zhong, KyuJung Jun, Janosh Riebesell, Kevin Han, Christopher J Bartel, and Gerbrand Ceder.",
+                "venue": "Nature Machine Intelligence, 5(9):1031–1041, 2023.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Orb forcefield models from orbital materialsorb forcefield models from orbital materials.",
+                "author": "Orbital-Materials.",
+                "venue": "https://github.com/orbital-materials/orb-models, 2024.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Scalable parallel algorithm for graph neural network interatomic potentials in molecular dynamics simulations.",
+                "author": "Yutack Park, Jaesun Kim, Seungwoo Hwang, and Seungwu Han.",
+                "venue": "Journal of Chemical Theory and Computation, 2024.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "A foundation model for atomistic materials chemistry.",
+                "author": "Ilyes Batatia, Philipp Benner, Yuan Chiang, Alin M. Elena, Dávid P. Kovács, Janosh Riebesell, Xavier R. Advincula, Mark Asta, William J. Baldwin, Noam Bernstein, Arghya Bhowmik, Samuel M. Blau, Vlad Cărare, James P. Darby, Sandip De, Flaviano Della Pia, Volker L. Deringer, Rokas Elijošius, Zakariya El-Machachi, Edvin Fako, Andrea C. Ferrari, Annalena Genreith-Schriever, Janine George, Rhys E. A. Goodall, Clare P. Grey, Shuang Han, Will Handley, Hendrik H. Heenen, Kersti Hermansson, Christian Holm, Jad Jaafar, Stephan Hofmann, Konstantin S. Jakob, Hyunwook Jung, Venkat Kapil, Aaron D. Kaplan, Nima Karimitari, Namu Kroupa, Jolla Kullgren, Matthew C. Kuner, Domantas Kuryla, Guoda Liepuoniute, Johannes T. Margraf, Ioan-Bogdan Magdău, Angelos Michaelides, J. Harry Moore, Aakash A. Naik, Samuel P. Niblett, Sam Walton Norwood, Niamh O’Neill, Christoph Ortner, Kristin A. Persson, Karsten Reuter, Andrew S. Rosen, Lars L. Schaaf, Christoph Schran, Eric Sivonxay, Tamás K. Stenczel, Viktor Svahn, Christopher\nSutton, Cas van der Oord, Eszter Varga-Umbrich, Tejs Vegge, Martin Vondrák, Yangshuai Wang, William C. Witt, Fabian Zills, and Gábor Csányi.",
+                "venue": "2023.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "https://www.orbitalmaterials.com/post/technical-blog-introducing-the-orb-ai-based-interatomic-potential, 2024.",
+                "author": "Technical blog: Introducing the orb ai-based interatomic potential.",
+                "venue": "Accessed: 2024-10-29.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Mace-off23: Transferable machine learning force fields for organic molecules.",
+                "author": "Dávid Péter Kovács, J Harry Moore, Nicholas J Browning, Ilyes Batatia, Joshua T Horton, Venkat Kapil, William C Witt, Ioan-Bogdan Magdău, Daniel J Cole, and Gábor Csányi.",
+                "venue": "arXiv preprint arXiv:2312.15211, 2023a.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "The bitter lesson.",
+                "author": "Richard Sutton.",
+                "venue": "Incomplete Ideas (blog), 13(1):38, 2019.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Accurate global machine learning force fields for molecules with hundreds of atoms.",
+                "author": "Stefan Chmiela, Valentin Vassilev-Galindo, Oliver T Unke, Adil Kabylda, Huziel E Sauceda, Alexandre Tkatchenko, and Klaus-Robert Müller.",
+                "venue": "Science Advances, 9(2):eadf0873, 2023.",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Long-short-range message-passing: A physics-informed framework to capture non-local interaction for scalable molecular dynamics simulation.",
+                "author": "Yunyang Li, Yusong Wang, Lin Huang, Han Yang, Xinran Wei, Jia Zhang, Tong Wang, Zun Wang, Bin Shao, and Tie-Yan Liu.",
+                "venue": "In The Twelfth International Conference on Learning Representations, 2024.",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "Evaluation of the mace force field architecture: From medicinal chemistry to materials science.",
+                "author": "Dávid Péter Kovács, Ilyes Batatia, Eszter Sára Arany, and Gábor Csányi.",
+                "venue": "The Journal of Chemical Physics, 159(4), 2023b.",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Stability-aware training of neural network interatomic potentials with differentiable boltzmann estimators.",
+                "author": "Sanjeev Raja, Ishan Amin, Fabian Pedregosa, and Aditi S Krishnapriyan.",
+                "venue": "arXiv preprint arXiv:2402.13984, 2024.",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "Forces are not enough: Benchmark and critical evaluation for machine learning force fields with molecular simulations.",
+                "author": "Xiang Fu, Zhenghao Wu, Wujie Wang, Tian Xie, Sinan Keten, Rafael Gomez-Bombarelli, and Tommi S Jaakkola.",
+                "venue": "Transactions on Machine Learning Research, 2023.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.24169v1",
+    "Chart": [
+        "1(a)",
+        "1(b)",
+        "2(a)",
+        "2(b)",
+        "5(a)",
+        "5(b)",
+        "6(a)",
+        "6(b)",
+        "7(a)",
+        "7(b)",
+        "8(a)",
+        "8(b)"
+    ],
+    "extract_figure_info": {
+        "1(a)": {},
+        "1(b)": {},
+        "2(a)": {
+            "3.1": [
+                "A prevalent approach to improve the capability of NNIP models with group representation features is to increase the order of representations ().",
+                "Liao et al.",
+                "(2024 ) did a study on the EquiformerV2 model, varying to examine its impact on model performance.",
+                "However, they did not control for the total number of trainable parameters in the model.",
+                "This variation introduces discrepancies that can confound the true effect of on the model’s performance.",
+                "To clarify the impact of increasing on model performance and determine the most effective strategy for increasing parameters in NNIP models, we conduct a parameter-controlled experiment using the EquiformerV2 model on the OC20 S2EF 2M dataset.",
+                "We standardize the number of trainable parameters across different values of to isolate the effects of increasing , and systematically add parameters to different components of the original and EquiformerV2 models from Liao et al.",
+                "(2024 ).",
+                "Our approach targets four distinct configurations: increasing parameters solely in the attention mechanisms (AT), solely in the spherical channels that act on all group representations in the NN (SC), evenly across both attention mechanisms and spherical channels (AT + SC), and a configuration where spherical channels are reduced while significantly boosting attention parameters (More AT).",
+                "The comparative analysis reveals a clear hierarchy in performance gains with different parameter scaling strategies.",
+                "The More AT configuration yields the highest performance improvement, followed by AT, AT + SC, and SC.",
+                "The results, summarized in Figure 2 , show that once the number of parameters across models are controlled, many of the models have comparable error to the original model.",
+                "Increasing the parameters of the attention mechanisms is most beneficial and provides more substantial improvements than simply adding more parameters across all components."
+            ],
+            "3.2": [
+                "We explore what the most minimal representations are of the atomistic system to enable the model to learn a scalable, data-driven feature set, and find that incorporating bond directional information is useful for NNIP models.",
+                "As opposed to other domains, such as social networks, the edges (or bonds) in molecular graphs possess distinct geometric attributes, i.e., pairwise directions.",
+                "However, the raw value of the bond direction changes with the rotation and translation of the molecule, making it challenging to directly utilize these features in NNIP models.",
+                "We propose a straightforward and data-driven approach to embed the bond directional information.",
+                "To avoid the computational inefficiency of taking a tensor product, we aim to use the simplest possible representation of bond direction that is rotationally invariant.",
+                "Inspired by Steinhardt et al.",
+                "(1983 ), we use an embedding of the Bond-Orientational Order (BOO) to represent the directional features.",
+                "Formally, for a node , the BOO of order is, where is the normalized bond direction vector between node and , is the number of neighbors of , is the neighbors of , is the spherical harmonics of order and degree .",
+                "This can be interpreted as the minimum-order rotation-invariant representation of the -th moment in a multipole expansion for the distribution of bond vectors across a unit sphere.",
+                "In other words, BOO is the simplest way to encode the neighborhood directional information in a rotationally invariant manner.",
+                "The BOO features for a node is the concatenation of .",
+                "In theory, the BOO feature contains all the directional information of the neighborhood, and the embedding network can learn to extract such information.",
+                "We conduct a study to test the BOO features.",
+                "We modify the EquiformerV2 model to be and replace the spherical harmonics directional features with embeddings of the BOO features.",
+                "The results are in Figure 2 .",
+                "The model achieves comparable results with the model.",
+                "This finding suggests that the BOO features are a straightforward and effective way to incorporate bond directional information in NNIP models, and that it is also possible to learn additional information solely through scaling."
+            ]
+        },
+        "2(b)": {
+            "3.1": [
+                "A prevalent approach to improve the capability of NNIP models with group representation features is to increase the order of representations ().",
+                "Liao et al.",
+                "(2024 ) did a study on the EquiformerV2 model, varying to examine its impact on model performance.",
+                "However, they did not control for the total number of trainable parameters in the model.",
+                "This variation introduces discrepancies that can confound the true effect of on the model’s performance.",
+                "To clarify the impact of increasing on model performance and determine the most effective strategy for increasing parameters in NNIP models, we conduct a parameter-controlled experiment using the EquiformerV2 model on the OC20 S2EF 2M dataset.",
+                "We standardize the number of trainable parameters across different values of to isolate the effects of increasing , and systematically add parameters to different components of the original and EquiformerV2 models from Liao et al.",
+                "(2024 ).",
+                "Our approach targets four distinct configurations: increasing parameters solely in the attention mechanisms (AT), solely in the spherical channels that act on all group representations in the NN (SC), evenly across both attention mechanisms and spherical channels (AT + SC), and a configuration where spherical channels are reduced while significantly boosting attention parameters (More AT).",
+                "The comparative analysis reveals a clear hierarchy in performance gains with different parameter scaling strategies.",
+                "The More AT configuration yields the highest performance improvement, followed by AT, AT + SC, and SC.",
+                "The results, summarized in Figure 2 , show that once the number of parameters across models are controlled, many of the models have comparable error to the original model.",
+                "Increasing the parameters of the attention mechanisms is most beneficial and provides more substantial improvements than simply adding more parameters across all components."
+            ],
+            "3.2": [
+                "We explore what the most minimal representations are of the atomistic system to enable the model to learn a scalable, data-driven feature set, and find that incorporating bond directional information is useful for NNIP models.",
+                "As opposed to other domains, such as social networks, the edges (or bonds) in molecular graphs possess distinct geometric attributes, i.e., pairwise directions.",
+                "However, the raw value of the bond direction changes with the rotation and translation of the molecule, making it challenging to directly utilize these features in NNIP models.",
+                "We propose a straightforward and data-driven approach to embed the bond directional information.",
+                "To avoid the computational inefficiency of taking a tensor product, we aim to use the simplest possible representation of bond direction that is rotationally invariant.",
+                "Inspired by Steinhardt et al.",
+                "(1983 ), we use an embedding of the Bond-Orientational Order (BOO) to represent the directional features.",
+                "Formally, for a node , the BOO of order is, where is the normalized bond direction vector between node and , is the number of neighbors of , is the neighbors of , is the spherical harmonics of order and degree .",
+                "This can be interpreted as the minimum-order rotation-invariant representation of the -th moment in a multipole expansion for the distribution of bond vectors across a unit sphere.",
+                "In other words, BOO is the simplest way to encode the neighborhood directional information in a rotationally invariant manner.",
+                "The BOO features for a node is the concatenation of .",
+                "In theory, the BOO feature contains all the directional information of the neighborhood, and the embedding network can learn to extract such information.",
+                "We conduct a study to test the BOO features.",
+                "We modify the EquiformerV2 model to be and replace the spherical harmonics directional features with embeddings of the BOO features.",
+                "The results are in Figure 2 .",
+                "The model achieves comparable results with the model.",
+                "This finding suggests that the BOO features are a straightforward and effective way to incorporate bond directional information in NNIP models, and that it is also possible to learn additional information solely through scaling."
+            ]
+        },
+        "3": {
+            "4": [
+                "We introduce a new NNIP architecture, Efficiently Scaled Attention Interatomic Potential (EScAIP), which leverages highly optimized self-attention mechanisms for expressivity, with design choices centered around scalability and efficiency.",
+                "To avoid costly tensor products, we operate on scalar features that are invariant to rotations and translations.",
+                "This enables us to take advantage the optimized self-attention mechanisms from natural language processing, making the model substantially more time and memory efficient than equivariant group representation models such as EquiformerV2 (Liao et al., 2024 ).",
+                "An illustration of our model is shown in Figure 3 .",
+                "We describe the key components of the model and the motivation behind their design:"
+            ]
+        },
+        "4": {},
+        "5(a)": {
+            "5.1": [
+                "We evaluate the performance of our EScAIP model on the Open Catalyst dataset (Chanussot et al., 2021 ; Tran et al., 2023 ), which consists of 172 million systems with 73 atoms on average.",
+                "We evaluate on the S2EF task, which is the prediction of system energy and per-atomic force from atomistic structure.",
+                "We use three variants of the EScAIP model: Small (83M), Medium (146M), and Large (317M).",
+                "The models are trained to predict the energy and forces of each sample (S2EF task).",
+                "We train the model on the OC20 All+MD, OC20 2M, and OC22 splits.",
+                "We evaluate the performance on the four validation sets and test sets (both have 4M samples in total) and compare the results with EquiformerV2 (Liao et al., 2024 ), eSCN (Passaro and Zitnick, 2023b ), SCN (Zitnick et al., 2022 ), and GemNet-OC (Gasteiger et al., 2022 ), the best performing models on this dataset.",
+                "The results of EScAIP on the Open Catalyst dataset are summarized in Table 1 , where EScAIP achieves state-of-the-art performance across all splits: OC20 2M, OC20 All+MD, and OC22.",
+                "We note that we exclude models that train with a denoising objective (on OC22), as we focus on the performance of the model architecture itself.",
+                "There is a clear trend that increasing the model size improves the performance of EScAIP.",
+                "Notably, even the Small model achieves competitive performance against other models while remaining significantly more efficient, making it suitable for downstream, practical applications.",
+                "More results on the scalability of the EScAIP model can be found in the Appendix B.1 .",
+                "We provide the runtime and memory usage of EScAIP and other baseline models on the OC20 dataset in Table 2 .",
+                "EScAIP is approximately 10x faster and has 5x less memory usage than an EquiformerV2 (Liao et al., 2024 ) model of comparable size.",
+                "Additionally, as shown in Figure 5 , EScAIP scales effectively with batch size while maintaining minimal performance variation across batches.",
+                "This consistency is because EScAIP’s input is padded to the maximum system size, enabling efficient use of PyTorch’s compile feature.",
+                "These qualities could make EScAIP well-suited for practical applications."
+            ]
+        },
+        "5(b)": {
+            "5.1": [
+                "We evaluate the performance of our EScAIP model on the Open Catalyst dataset (Chanussot et al., 2021 ; Tran et al., 2023 ), which consists of 172 million systems with 73 atoms on average.",
+                "We evaluate on the S2EF task, which is the prediction of system energy and per-atomic force from atomistic structure.",
+                "We use three variants of the EScAIP model: Small (83M), Medium (146M), and Large (317M).",
+                "The models are trained to predict the energy and forces of each sample (S2EF task).",
+                "We train the model on the OC20 All+MD, OC20 2M, and OC22 splits.",
+                "We evaluate the performance on the four validation sets and test sets (both have 4M samples in total) and compare the results with EquiformerV2 (Liao et al., 2024 ), eSCN (Passaro and Zitnick, 2023b ), SCN (Zitnick et al., 2022 ), and GemNet-OC (Gasteiger et al., 2022 ), the best performing models on this dataset.",
+                "The results of EScAIP on the Open Catalyst dataset are summarized in Table 1 , where EScAIP achieves state-of-the-art performance across all splits: OC20 2M, OC20 All+MD, and OC22.",
+                "We note that we exclude models that train with a denoising objective (on OC22), as we focus on the performance of the model architecture itself.",
+                "There is a clear trend that increasing the model size improves the performance of EScAIP.",
+                "Notably, even the Small model achieves competitive performance against other models while remaining significantly more efficient, making it suitable for downstream, practical applications.",
+                "More results on the scalability of the EScAIP model can be found in the Appendix B.1 .",
+                "We provide the runtime and memory usage of EScAIP and other baseline models on the OC20 dataset in Table 2 .",
+                "EScAIP is approximately 10x faster and has 5x less memory usage than an EquiformerV2 (Liao et al., 2024 ) model of comparable size.",
+                "Additionally, as shown in Figure 5 , EScAIP scales effectively with batch size while maintaining minimal performance variation across batches.",
+                "This consistency is because EScAIP’s input is padded to the maximum system size, enabling efficient use of PyTorch’s compile feature.",
+                "These qualities could make EScAIP well-suited for practical applications."
+            ]
+        },
+        "6(a)": {},
+        "6(b)": {},
+        "7(a)": {},
+        "7(b)": {},
+        "8(a)": {},
+        "8(b)": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "5.1": [
+                "We evaluate the performance of our EScAIP model on the Open Catalyst dataset (Chanussot et al., 2021 ; Tran et al., 2023 ), which consists of 172 million systems with 73 atoms on average.",
+                "We evaluate on the S2EF task, which is the prediction of system energy and per-atomic force from atomistic structure.",
+                "We use three variants of the EScAIP model: Small (83M), Medium (146M), and Large (317M).",
+                "The models are trained to predict the energy and forces of each sample (S2EF task).",
+                "We train the model on the OC20 All+MD, OC20 2M, and OC22 splits.",
+                "We evaluate the performance on the four validation sets and test sets (both have 4M samples in total) and compare the results with EquiformerV2 (Liao et al., 2024 ), eSCN (Passaro and Zitnick, 2023b ), SCN (Zitnick et al., 2022 ), and GemNet-OC (Gasteiger et al., 2022 ), the best performing models on this dataset.",
+                "The results of EScAIP on the Open Catalyst dataset are summarized in Table 1 , where EScAIP achieves state-of-the-art performance across all splits: OC20 2M, OC20 All+MD, and OC22.",
+                "We note that we exclude models that train with a denoising objective (on OC22), as we focus on the performance of the model architecture itself.",
+                "There is a clear trend that increasing the model size improves the performance of EScAIP.",
+                "Notably, even the Small model achieves competitive performance against other models while remaining significantly more efficient, making it suitable for downstream, practical applications.",
+                "More results on the scalability of the EScAIP model can be found in the Appendix B.1 .",
+                "We provide the runtime and memory usage of EScAIP and other baseline models on the OC20 dataset in Table 2 .",
+                "EScAIP is approximately 10x faster and has 5x less memory usage than an EquiformerV2 (Liao et al., 2024 ) model of comparable size.",
+                "Additionally, as shown in Figure 5 , EScAIP scales effectively with batch size while maintaining minimal performance variation across batches.",
+                "This consistency is because EScAIP’s input is padded to the maximum system size, enabling efficient use of PyTorch’s compile feature.",
+                "These qualities could make EScAIP well-suited for practical applications."
+            ]
+        },
+        "2": {
+            "5.1": [
+                "We evaluate the performance of our EScAIP model on the Open Catalyst dataset (Chanussot et al., 2021 ; Tran et al., 2023 ), which consists of 172 million systems with 73 atoms on average.",
+                "We evaluate on the S2EF task, which is the prediction of system energy and per-atomic force from atomistic structure.",
+                "We use three variants of the EScAIP model: Small (83M), Medium (146M), and Large (317M).",
+                "The models are trained to predict the energy and forces of each sample (S2EF task).",
+                "We train the model on the OC20 All+MD, OC20 2M, and OC22 splits.",
+                "We evaluate the performance on the four validation sets and test sets (both have 4M samples in total) and compare the results with EquiformerV2 (Liao et al., 2024 ), eSCN (Passaro and Zitnick, 2023b ), SCN (Zitnick et al., 2022 ), and GemNet-OC (Gasteiger et al., 2022 ), the best performing models on this dataset.",
+                "The results of EScAIP on the Open Catalyst dataset are summarized in Table 1 , where EScAIP achieves state-of-the-art performance across all splits: OC20 2M, OC20 All+MD, and OC22.",
+                "We note that we exclude models that train with a denoising objective (on OC22), as we focus on the performance of the model architecture itself.",
+                "There is a clear trend that increasing the model size improves the performance of EScAIP.",
+                "Notably, even the Small model achieves competitive performance against other models while remaining significantly more efficient, making it suitable for downstream, practical applications.",
+                "More results on the scalability of the EScAIP model can be found in the Appendix B.1 .",
+                "We provide the runtime and memory usage of EScAIP and other baseline models on the OC20 dataset in Table 2 .",
+                "EScAIP is approximately 10x faster and has 5x less memory usage than an EquiformerV2 (Liao et al., 2024 ) model of comparable size.",
+                "Additionally, as shown in Figure 5 , EScAIP scales effectively with batch size while maintaining minimal performance variation across batches.",
+                "This consistency is because EScAIP’s input is padded to the maximum system size, enabling efficient use of PyTorch’s compile feature.",
+                "These qualities could make EScAIP well-suited for practical applications."
+            ]
+        },
+        "3": {
+            "5.2": [
+                "We evaluate EScAIP’s performance on the Matbench-Discovery benchmark (Riebesell et al., 2023 ), a widely recognized benchmark for assessing models in new materials discovery.",
+                "The model is trained on the MPTrj dataset (Deng et al., 2023 ), which consists of 1.6 million samples.",
+                "This approach adheres to the “compliant” setting of the Matbench-Discovery benchmark.",
+                "Given the relatively small dataset size, we use a small version of EScAIP with 45M parameters.",
+                "The model is trained to predict the energy, force, and stress of each sample.",
+                "After training for 100 training epochs, we increase the energy coefficient in the loss function and fine-tune the model for another 50 epochs.",
+                "We evaluate the performance on the Matbench-Discovery benchmark and compare the results with EquiformerV2 (Liao et al., 2024 ; Barroso-Luque et al., 2024 ), ORB MPTrj (Orbital-Materials, 2024 ), SevenNet (Park et al., 2024 ), and MACE (Batatia et al., 2023 , 2022 )—-the top compliant models on this benchmark.",
+                "We note that we exclude models that train with a denoising objective, as we focus on the performance of the model architecture itself111Based on the ORB technical report orb (2024 ), it is possible that the ORB MPTrj model result reported here was pre-trained with a denoising objective..",
+                "The results of EScAIP on the Matbench-Discovery benchmark are summarized in Table 3 .",
+                "EScAIP achieves state-of-the-art performance on this benchmark, outperforming other models.",
+                "In the code release, we also provide the EScAIP model before the energy fine-tuning step, as this may be more relevant for applications such as molecular dynamics simulations."
+            ]
+        },
+        "4": {
+            "5.3": [
+                "We evaluate the EScAIP model’s performance on the SPICE dataset (Eastman et al., 2023 ), which consists of approximately one million molecules across seven different categories.",
+                "To ensure comparability, we adopt the same training and evaluation settings as used for the MACE-OFF23 model (Kovács et al., 2023a ).",
+                "We use a smaller EScAIP model with 45M parameters, trained to predict the energy and forces of each sample.",
+                "The model’s performance is then evaluated on the different SPICE test datasets and compared directly with MACE-OFF23 (Kovács et al., 2023a ).",
+                "A summary of EScAIP’s results on the SPICE dataset is provided in Table 4 , where it outperforms MACE-OFF23 in predicting the energy and forces on the different test sets."
+            ]
+        },
+        "5": {
+            "5.4": [
+                "To assess whether EScAIP learns rotational equivariance after training on various datasets, we design the following procedure: first, a batch is randomly sampled from the validation dataset and passed through the trained model to obtain a force prediction (A).",
+                "Next, we rotate the batch by a random angle and obtain a second force prediction (B) from the model.",
+                "To quantify rotational equivariance, we calculate the cosine similarity between prediction (B) and the rotated version of prediction (A).",
+                "This process is repeated for 128 batches, and we report the average cosine similarity.",
+                "The results of the rotational equivariance analysis are presented in Table 5 , and the cosine similarity is consistently .",
+                "These findings indicate that though EScAIP is not initially rotationally equivariant, after training it is able to correctly map input system rotations to output system predictions.",
+                "This could suggest that these symmetries can be effectively learned from the data."
+            ]
+        },
+        "6": {}
+    },
+    "image_result": {
+        "2(a)": {
+            "3.1": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            },
+            "3.2": {
+                "related_sentences_ids": [
+                    14,
+                    15,
+                    16
+                ]
+            }
+        },
+        "2(b)": {
+            "3.1": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            },
+            "3.2": {
+                "related_sentences_ids": [
+                    14,
+                    15,
+                    16
+                ]
+            }
+        },
+        "5(a)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    13,
+                    14
+                ]
+            }
+        },
+        "5(b)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14,
+                    15
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5.1": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "2": {
+            "5.1": {
+                "related_sentences_ids": [
+                    11,
+                    12,
+                    13,
+                    14,
+                    15
+                ]
+            }
+        },
+        "3": {
+            "5.2": {
+                "related_sentences_ids": [
+                    8,
+                    9
+                ]
+            }
+        },
+        "4": {
+            "5.3": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "5": {
+            "5.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        }
+    }
+}

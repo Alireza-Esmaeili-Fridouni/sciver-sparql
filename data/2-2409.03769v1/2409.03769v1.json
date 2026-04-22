@@ -1,0 +1,809 @@
+{
+    "title": "Representation Learning of Complex Assemblies An Effort to Improve Corporate Scope 3 Emissions Calculation",
+    "abstract": "Climate change is a pressing global concern for governments, corporations and citizens alike. This concern underscores the necessity for these entities to accurately assess the climate impact of manufacturing goods and providing services. Tools like process Life Cycle Analysis (pLCA) are used to evaluate the climate impact of production, use and disposal, from raw material mining through end-of-life. pLCA further enables practitioners to look deeply into material choices or manufacturing processes for individual parts, sub-assemblies, assemblies and the final product. Reliable and detailed data on the Life Cycle stages and processes of the product or service under study are not always available or accessible, resulting in inaccurate assessment of climate impact. To overcome the data limitation and enhance the effectiveness of pLCA to generate an improved environmental impact profile, we are adopting an innovative strategy to identify alternative parts, products, and components that share similarities in terms of their form, function, and performance to serve as qualified substitutes. Focusing on enterprise electronics hardware, we propose a semi-supervised learning-based framework to identify substitute parts that leverages product Bill of Material (BOM) data and a small amount of component-level qualified substitute data (positive samples) to generate Machine Knowledge Graph (MKG) and learn effective embeddings of the components that constitute electronic hardware. Our methodology is grounded in attributed graph embeddings and introduces a strategy to generate biased negative samples to significantly enhance the training process. We demonstrate improved performance and generalization over existing published models.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "The impact of climate change is a significant risk to human health, biodiversity, and economic development. According to the World Health Organization (WHO), negative effects of climate change will cause approximately 250,000 additional deaths per year between 2030 and 2050 [1  ###reference_b1###]. Human activities have accelerated the global effects of climate change most commonly by increasing carbon releases to the atmosphere. In response, several nations and institutions have declared their intention to achieve carbon neutrality [2  ###reference_b2###, 3  ###reference_b3###, 4  ###reference_b4###, 5  ###reference_b5###].\nAccording to the Green House Gas (GHG) Protocol [6  ###reference_b6###], carbon accounting and reporting are divided into three major categories: Scope 1 (direct emissions from owned or controlled sources), Scope 2 (indirect emissions from the generation of purchased energy), and Scope 3 (all indirect emissions not included in Scope 2 that occur in the value chain, including both upstream and downstream emissions). While organizations have direct control over Scope 1 and Scope 2 emissions, measuring and managing Scope 3 emissions is more complex as they occur throughout the value chain, which has become more complex and diverse due to globalization.\nTwo well-known methodologies for calculating Scope 3 environmental impact are Input-output Analysis [7  ###reference_b7###, 8  ###reference_b8###, 9  ###reference_b9###] and Process Life Cycle Assessment (pLCA) [10  ###reference_b10###, 11  ###reference_b11###]. Input-output Analysis uses economic input-data to compute environmental impact, while pLCA evaluates the environmental impact of each components, sub-assemblies, assemblies to assess the environmental impact of the final product. A detailed comparison of the merits and drawbacks of these methods is beyond the scope of this paper, but relevant references are provided for further study[12  ###reference_b12###, 13  ###reference_b13###, 14  ###reference_b14###]. Although Scope 3 emission covers multiple categories, we majorly focus our attention to purchase of goods and services and capital goods. This two categories are one of the major drivers of Scope 3 emissions for many large supply-chain organizations.\nA primary challenge in calculating Scope 3 data using pLCA is to obtain necessary environmental impact information for each individual components, used in the manufacturing of complex assemblies [15  ###reference_b15###, 16  ###reference_b16###, 17  ###reference_b17###]. Addressing this challenge is essential to improve present environmental impact assessment. In the context of climate change and the necessity to reduce environmental impacts, understanding the semantic similarities among components is crucial. Our hypothesis is, learning about the similarities among components can help in estimating their environmental impacts in the case of data unavailability.\nElectronic devices are made up of interconnected components to form assemblies, sub-assemblies and ultimately the final product. This lends itself to be represented as an hierarchical structure of parent child relationships. Within the manufacturing domain, the hierarchical structure is commonly referred to as the Bill of Materials (BOM). In addition, many products are composed of shared components, sub-assemblies, and assemblies, which can be represented in a graph structure where these common components are referenced by multiple parts of the system. In this graph, an intriguing characteristic arises: no two connected components have identical labels or functional characteristics. This property makes the graph a non-homophilous one. For instance: a Motherboard (an electronic part) connects two solid-state drives (SSDs) from different manufacturers, (480 GB SSD and 480 GB SSD). There is no direct connection between these SSD components.\nGraph learning methods leverage the complex inductive biases captured in the topology of the graph [18  ###reference_b18###]. A significant amount of research, particularly involving Graph Neural Networks (GNNs), leverages the homophilic principle. This principle serves as a powerful predictive assumption, suggesting that linked nodes are likely to have similar latent representations [19  ###reference_b19###]. However, such assumptions of homophily do not always hold true in many real world datasets [20  ###reference_b20###, 21  ###reference_b21###]. Further, while new GNNs that work better in non-homophilous settings [22  ###reference_b22###, 23  ###reference_b23###, 24  ###reference_b24###, 25  ###reference_b25###] are either small in size [26  ###reference_b26###, 27  ###reference_b27###] or have been validate with datasets with small number of classes [28  ###reference_b28###, 29  ###reference_b29###].\nMoreover, a complex assembly is made up of hundreds of different type of components, classifying the components to specific classes is not sufficient to identify similar components. We introduce a semi-supervised learning framework that relies on a non-homophilous graph structure and a minimal set of positive samples to establish a general representations of components to identify substitute components. Additionally, we suggest a method for generating biased negative samples to enhance the component representation. We provide empirical support to demonstrate that our proposed methodology can learn representations of components, even those with highly complex constructs. The main contributions of this paper can be summarized as follows:\nWe introduce an semi-supervised based ensemble machine learning framework that leverages the machine knowledge graph (MKG) in a non-homophilous setting, to discern similarities among components.\nWe construct a machine knowledge graph (MKG) to represent the structure of complex assemblies.\nWe reformulate the problem of similar component identification as a Link Prediction problem and use the qualified substitute dataset as a source for semi-supervised learning.\nOur methodology exhibits generalizability for various types of components not included in the training set."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": "Scope 3 Emission calculation. Scope 3 emissions are one of the major contributors to overall emission footprint and the hardest to measure due to limited availability. Recently, [30  ###reference_b30###] discusses the challenge and opportunities of measuring Scope 3 emissions. The paper provides recommendations for improving the measurement and management of Scope 3 emissions, such as, harmonizing standards and methodologies, enhancing data collection and disclosure, developing tools and models for estimation and optimization and engaging with value chain partners. The paper [31  ###reference_b31###] compares the Scope 3 emission datasets of three of the largest data providers and finds considerable divergence among them, making it difficult for investors to know their true exposure to Scope 3 emissions.\nGraph Representation Learning. Graph neural networks [32  ###reference_b32###, 33  ###reference_b33###, 34  ###reference_b34###] have proven to be effective across a wide range of graph-based machine learning tasks. Most GNNs are designed by stacking layers that propagate transformed node features, which are then aggregated via different mechanism. The neighborhood aggregation is used in many existing GNN implicitly leverage homophily, so they often fail to generalize on non-homophilous graphs [22  ###reference_b22###, 35  ###reference_b35###]. These models operate as a low-pass graph filters [36  ###reference_b36###, 37  ###reference_b37###, 35  ###reference_b35###] that smooth features over the graph topology, which produces similar representations for neighboring nodes.\nNon-Homophilous methods. Various GNNs have been proposed to achieve higher performance in low-homophily setting [38  ###reference_b38###, 39  ###reference_b39###, 24  ###reference_b24###, 23  ###reference_b23###, 40  ###reference_b40###, 41  ###reference_b41###, 42  ###reference_b42###]. Geom-GCM [26  ###reference_b26###] presents a geometric aggregation scheme, while MixHOP [43  ###reference_b43###] introduces a graph convolutional layer, is designed to mix various powers of the adjacency matrix. GPR-GNN [39  ###reference_b39###] integrates learnable weights capable of assuming both positive and negative values during feature propagation. Furthermore, GCNII [38  ###reference_b38###] accommodates deep convolutional networks by easing over-smoothing, a technique that demonstrates superior empirical performance in non-homophilous settings. H2GNN [22  ###reference_b22###] reveals that by separating ego and neighbor embeddings, aggregating in higher-order neighborhoods, and combining intermediate representations, the performance of GNNs can be improved. Meanwhile, LINKX [28  ###reference_b28###] introduces a straightforward approach to incorporate both topological and node features for downstream node classification tasks on large scale non-homophilous graphs. DSSL [29  ###reference_b29###] presents a decoupled self-supervised learning strategy to challenge the assumption of homophily and highlights the scarcity of available labeled data.\nLink Prediction. Link prediction is an important task, aims to predict if two nodes in a network are likely to have a link. Various approaches have been proposed to learn latent representations of nodes and edges [44  ###reference_b44###, 45  ###reference_b45###, 46  ###reference_b46###] and perform well in homophily settings. LiteralIE [47  ###reference_b47###] extends existing the latent representation methods to incorporate literal information, to increase the link prediction performance. Recently, DisenLink [48  ###reference_b48###] introduces a disentangled representation learning framework by modeling the link formation and perform factor-aware message passing to facilitate link prediction on Heterophilic Graphs.\nA number of design choices across these methods enhance the performance in non-homophilous settings. However, none of these works have investigated the generalization potential of the learned embeddings in discerning node similarities. This gap serves as the primary impetus for our research, as we aim to explore the generalization capacity of non-homophilous graphs. General representation of nodes can help to identify similar components with greater accuracy and aid in eliminating some of the challenges faced while computing scope 3 emission data."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Datasets",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Machine Knowledge Graph (MKG)",
+            "text": "A Bill of Material (BOM), is a multilevel hierarchical tree, enumerates the necessary parts or components for constructing a machine or assembly, along with unique identifiers and corresponding quantities for each components. We use standardized part identifiers to merge different Bills of Materials (BOMs) and build a Machine Knowledge Graph (MKG). We represent the connection between components with \"connectedTo\" relationship in the graph. This method helps us track components that are commonly used in multiple assemblies. Figure 1  ###reference_### illustrates the process of merging two BOMs and shows that no two connected components are similar in function or form (non-homophilous graph property). Generally, all BOMs are integrated into a single graph structure to produce the final Machine Knowledge Graph (MKG). Each node in the graph represents an individual machine component, while the edges indicate whether one component is composed of another. To simplify the knowledge graph and enable the application of existing algorithms for evaluation, we have omitted the quantity information for each components.\n###figure_1### Additionally, each node in the graph has associated metadata represented as key-value pairs. For example, a SSD is described with its form factor (e.g., 2.5 IN), height (e.g., 6.8), height unit (e.g., mm), interface bandwidth (e.g., 6), interface bandwidth unit (e.g., Gbit/s), interface type (e.g., SATA), storage capacity (e.g., 960), and storage capacity unit (e.g., GB) etc.\nIn our work, we consider BOMs of computing machines (Servers), that consist of more than 250+ different component types. The depth of a server BOM is a maximum of 10, encompassing components ranging from Solid State Drives and Processors to smaller components such as Capacitors and Resistors. However, as with other knowledge graphs, many metadata entries are not informative, missing or inaccurate."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Qualified Substitute Components (QS)",
+            "text": "In supply chain management, the utilization of qualified substitute components mitigates risk associated with disruptions, component obsolescence, and single-source dependencies, thereby ensuring operational continuity. However, these components may be limited to specific types. For instance, in a computing machine, Solid State Drives and Hard Disk Drives have qualified substitutes, while Resistors and Capacitors do not. Nonetheless, these limitations can still provide valuable insights for understanding the construction of complex components. For instance, a functionally similar 2 TB hard disk, might be sourced from various suppliers and represented as a distinct node on the graph. We incorporate this dataset to generate a new \"similarTo\" relationship on MKG. Our goal is to identify new \"similarTo\" relationships as part of a graph completion task. This approach will assist us in identifying functionally similar components more efficiently."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Methodology",
+            "text": "In this section, we introduce the methods used for learning latent representation of assembly components."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Problem Setup",
+            "text": "An attributed graph, denoted as , is a collection of nodes and edges, where nodes represent entities with associated attributes and edges indicate relationships between these entities. More formally,  of  nodes,  edges and  as the feature vector of nodes, where  be the set of nodes,  be the set of edges connecting two nodes,  be the set of feature vectors. Each node  corresponds to a feature vector  that encapsulates the node’s attributes. The problem of finding similar nodes can then be formalized as a function  that assigns a score to each possible triplet . A higher score indicates a greater likelihood that the nodes in the triplet are similar."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "An Ensemble Framework to Learn about Component Similarities",
+            "text": "Latent feature methods are a class of approaches that learns low-dimensional vector representations, also known as embeddings or latent features, for both entities and relations. Let  denote the dimensions of the entity and relation embeddings. A score function  is defined, that maps a triplet of embeddings  to a score  that correlates with the truth value of the triple. The score of a triple  in latent feature methods is defined as .\nThis formulation is a well-established method for link prediction in graphs. The impetus for our research is largely derived from the study conducted by [28  ###reference_b28###]. In this investigation, the authors effectively enhanced node prediction in large non-homophilous graphs by independently utilizing graph topology and node attributes.\nWe adopt the existing link prediction algorithms to learn the latent feature representations of nodes and edges. Additionally, we fine-tune these embeddings to address the challenges presented by non-homophilous settings. The approach involves two key stages:\nGenerating Node and Edge embeddings based on Graph Topology.\nNode Feature induced fine-Tuning of Embeddings."
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1 Generating node and edge embeddings based on Graph Topology.",
+            "text": "We leverage well-known latent feature techniques, such as TransE [44  ###reference_b44###], DistMult [45  ###reference_b45###], and ComplEX [46  ###reference_b46###], to learn features of nodes and edges from the structure of the graph. TransE [44  ###reference_b44###] is a method that interprets relationships as translations in the embedding space, providing a simple yet effective means of learning from complex graph structures. DistMult [45  ###reference_b45###], on the other hand, is a bilinear model capturing symmetric relationships in the graph through a diagonal tensor. ComplEX [46  ###reference_b46###] is an advancement over DistMult, capable of encoding complex and asymmetric relationships by employing complex-valued embeddings."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2 Node Feature induced fine-Tuning of Embeddings.",
+            "text": "We further extend the latent features models and incorporate node feature information. We combine the two simple baselines through simple linear transformations and nonlinearities to learn effective embeddings of nodes.\nLet  represent a matrix where each entry, , contains the -th metadata value of the -th entity and zero otherwise. We denote the -th row of  as the metadata feature vector  of the -th entity. Figure 2  ###reference_### illustrates the workflow of combining graph topology feature and node features into a single latent representation. The workflow consists of two subflows: the first subflow (Refer Section 4.2.1  ###reference_.SSS1###) takes the graph as input and generates low-dimensional embeddings based on the graph structure, while the second subflow maps node metadata features into low-dimensional features using Principal Component Decomposition (PCD).\nWe observe that this approach has a striking similarity to fusion architectures utilized in multi-modal networks [28  ###reference_b28###, 49  ###reference_b49###]. In such networks, data from diverse modalities are processed and amalgamated within a neural network framework. In our settings, we can view topology induced node embeddings and node feature as separate modalities. We further use the QS dataset as positive samples and and construct negative instances to align these two modalities. In this study, we implement two strategies for negative sampling. Our first approach involves leveraging the graph’s edge information to corrupt either the head or tail entity, thereby generating negative samples. Our second approach, which we refer to as ’biased negative samples’, involves executing a data distance algorithm using node features to identify node pairs that are likely to exhibit high dissimilarity. We make use of the Jaccard similarity coefficient to distinguish node pairs with low similarity."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Optimization",
+            "text": "Given a set of node embeddings  and a set of edge embeddings , where  is the number of nodes and  is the number of edges, our goal is to fine-tune these embeddings such that similar nodes have similar representations, while dissimilar nodes have distinct representations. Let  denote a triple consisting of similar nodes  and a defined relationship  between them. Let  denote a set containing dissimilar node pairs. We wish to optimize the embeddings such that positive samples come closer and negative samples move further apart. Let  and  be the functions that map each node and edge to its corresponding -dimensional embedding vector:\nTherefore, if nodes  and  are similar and connected by edge , we want to maximize the probability of predicting node  given the embeddings of node  and edge :\nComputing the similarity across all  triples is very costly. To reduce this, we sample nodes from negative pairs:\nIn practice, for each positive triple , we draw  negative pairs, denoted by , where  and . The final loss function is formulated as:\nTo compute the similarity score  between two node embeddings  and  and relation embeddings , we use a two-layer neural network-based function . Let  be the node embeddings matrix,  be the edge embeddings matrix,  be the weight matrix of the first layer, and  be the weight matrix of the second layer.  defines concatenation operation of metrics. The function  is defined as:\nThe function  is designed to learn a more expressive similarity measure between the node embeddings, as it is capable of capturing complex, non-linear relationships between them. This results in improved fine-tuned node embeddings that align the vector spaces."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "In the following we will describe the dataset statistics, training approach, the experimental setup and the evaluation metrics applied in our experiments."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Dataset Statistics",
+            "text": "The Product Bill of Material (BOM) data is of a highly sensitive nature and, as such, is not readily accessible in open-source forums for research purposes. In order to assess the performance of our proposed model, we constructed a Machine Knowledge Graph encompassing various computing machine configurations. This graph encompasses more than 1700 BOM structures, derived from internal sources. Each individual component within the BOM is characterized by both numerical and textual features, such as Capacity, Capacity Unit, Processor Core Count, Processor Brand, and Processor Clock Speed, among others. Comprehensive statistics of the dataset are provided in the accompanying table, with the dataset’s statistics presented in Table 1  ###reference_###.\nTo ensure a robust comparison with existing Link Prediction models, inclusive of those incorporating node feature information, we have considered the edges in the BOM as directed and assigned them with a \"connectedTo\" edge type. For components that qualify as substitutes, we have assigned a \"similarTo\" edge type. This methodology ensures that our model’s performance can be evaluated in a manner that is consistent with established methodologies."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "Experimental Setup",
+            "text": "We implement our codebase on the publicly available LitealE’s codebase [47  ###reference_b47###]111https://github.com/SmartDataAnalytics/LiteralE  ###reference_ralE###, focusing our evaluation on models that incorporate Node feature information. We employ a 1-1 training approach with negative samples, differing from LiteralE’s 1-N approach. As a result, we adapt the prediction method to compute identical metrics: Hit Rate, Mean Reciprocal Rate (MRR), and Mean Rank (MR).\nWe investigate two strategies for negative sample generation: \"Ensemble\" for random sampling, and \"Ensemble (biased)\" for biased negative sampling. The latter aims to differentiate similar type components within a machine, potentially improving the performance metrics and generalization. We train the model on all \"connectedTo\" edges and use 70% \"similarTo\" edges for training. Furthermore we divide \"simialrTo\" edges in 15% development and 15% in testing.\nThe hyperparameters for latent feature models are: learning rate 0.001, batch size 128, node and edge embedding size 100, node feature embedding size 100, and dropout probability 0.2. The hyperparameters for fine tuning experiments are: learning rate 0.001, batch size 128, dropout probability 0.2, input feature 300, hidden feature dimension 128, output dimension 1, negative sample size is 5  batch size and ReLu non-linearity on each layer. We apply early stopping based on the Mean Reciprocal Rank (MRR) metric on the validation set. We run all experiments ten times and report the mean and standard deviation of all metrics on test dataset."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Result",
+            "text": ""
+        },
+        {
+            "section_id": "6.1",
+            "parent_section_id": "6",
+            "section_name": "Link Prediction",
+            "text": "The outcomes of our experiments on the Link Prediction task are consolidated in Table 2  ###reference_###.\nLiteralIE [47  ###reference_b47###] improves latent feature methods with node features, hence we have only reported the results of literal enriched feature methods. Our proposed approach shows significantly improved results. Our findings indicate that biased negative sampling further improves the metrics than random sampling methods. By incorporating node feature information and negative samples, as depicted in Figure 3  ###reference_###, our approach refines the embeddings of nodes in non-homophilous setting.\n###table_1### ###figure_2### ###figure_3###"
+        },
+        {
+            "section_id": "6.2",
+            "parent_section_id": "6",
+            "section_name": "Negative Sampling Effect",
+            "text": "In this section, we explore the impact of negative sample selection on the Mean Reciprocal Rank (MRR) by varying  from 1 to 10. Conducting experiments under the conditions outlined in the Experimental Setup section, we find that biased negative sampling consistently outperforms random sampling and led to faster convergence, as depicted in Figure 4  ###reference_###.\n###figure_4### ###figure_5###"
+        },
+        {
+            "section_id": "6.3",
+            "parent_section_id": "6",
+            "section_name": "Nearest Neighbour Analysis",
+            "text": "We analyze the latent space learned by DistMult-Ensemble and DistMult-Ensemble (Biased) samples for qualitative investigations. We analyzed three components: a processor, a hard disk drive, and a resistor, each with varying units of attributes. Using the component’s embeddings and cosine distance as a measure, we found similar components. The model successfully identified similar processors based on core count without explicit signals. The model recognized unit equivalences of hard disk drive, matching 2000GB drives with 2TB and 7200 RPM with 7.2K RPM ones. (Please refer to Table 3  ###reference_###)\nThe resistor, not often altered post-manufacturing, provides a unique case. It lacks positive samples, but our model with negative samples still offers a solid match, underscoring the importance of negative samples in identifying similar components without existence of positive dataset. Our top three results demonstrate that the model learns effective latent representation. The model results are utilized to identify similar components with environmental impact data, estimating the environmental impact of components with no or limited data."
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Conclusion and Future Work",
+            "text": "In this study, we have introduced a framework designed to learn effective latent representation of electronic hardware components by extending graph based latent feature methods. We incorporated node features and negative sample-based training to improve representation in non-homophilous graph thus enabling accurate assessment of climate impact on the manufacture of electronic goods and services. Our work enables identification of substitute component lacking environmental impact data and improve pLCA environmental assessment thus enable improved Scope 3 impact calculation. Looking ahead, we aim to leverage the outputs of our framework to tackle more complex challenges in manufacturing and sustainability. These include identifying data gaps reported by different suppliers and conducting more nuanced studies on the environmental impact of electronic product consumption.\nThis approach represents a pioneering effort in tackling the data challenges related to assessing the environmental impact of complex assemblies. Our research on electronic hardware serves as a demonstration, illustrating its applicability to various complex products such as batteries, smartphones, automobiles, and more. In addition, our powerful latent representations have wide-ranging applications, including enabling early error detection, optimizing design configurations, improving spare parts inventory management, and much more."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Measuring Homophily",
+            "text": "We evaluate edge homophily [22  ###reference_b22###] and the graph homophily measure [28  ###reference_b28###] as discussed in a previous study. Given the significant class imbalance in our dataset, the graph homophily measure presented in [28  ###reference_b28###] is particularly well-suited for our analysis. We present these measures using the MKG dataset, considering only \"connectedTo\" edges, and additionally incorporating \"similarTo\" edges. Table 4  ###reference_### illustrates that the data exhibits a lack of homophily, indicating significant dissimilarity among its elements. However, the incorporation of \"similarTo\" edges leads to an improvement in the measure, as evidenced by a notable margin.\nIn an extension to the previous research [22  ###reference_b22###], this study introduces the concept of homophily via a compatibility matrix. This approach integrates  values, offering a more nuanced view compared to the conventional single scalar metric. This methodology is applicable for a graph  composed of  node classes. We define a  compatibility matrix, denoted by H, as follows:\nIn this expression,  represents the proportion of edges originating from nodes of class  and connected to nodes of class . Here,  and  are nodes in the edge set , while  and  signify the class of nodes  and  respectively. The compatibility matrix, thus, offers a granular insight into the label-topology relationships within the graph. For instance, in a homophilous graph, the diagonal values  of each class  are high, reflecting high connectivity within classes.\nFigure 5  ###reference_### presents a compatibility matrix visualization with diverse edge types. The left-hand side of the figure reveals lower values across the diagonal matrix, implying a lack of homophily. However, upon incorporation of ’similarTo’ edges, we observe a noticeable increase in certain diagonal matrix values. This suggests that these edges foster connectivity and, hence, homophily within specific node classes.\nThis demonstrates non-homophily in our network, more broadly across complex assemblies.\n###figure_6### ###figure_7###"
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Experimental Details",
+            "text": "We implement our methods and run experiments in PyTorch [50  ###reference_b50###] (3-clause BSD License) and utilize PyTorch-Geometric library [51  ###reference_b51###] (MIT License) for graph representation learning. We run all our experiments in Nvidia GeForce GTX 1660 Ti with 24 GB Memory and total system RAM size of 32 GB."
+        },
+        {
+            "section_id": "Appendix 3",
+            "parent_section_id": null,
+            "section_name": "Appendix C Extended Experiment Results",
+            "text": "We further present the 2-D Projection of embeddings in Figure 6  ###reference_### with ComplEx and TransE knowledge graph embeddings and our extensions. The figures shows the improved representations across different knowledge graph embeddings with our extension.\n###figure_8### ###figure_9### ###figure_10### ###figure_11###"
+        },
+        {
+            "section_id": "Appendix 4",
+            "parent_section_id": null,
+            "section_name": "Appendix D Extended Qualitative Analysis",
+            "text": "In an effort to expand upon the qualitative results shared in Table 3  ###reference_###, we offer additional results utilizing ComplEx and TransE knowledge graph embeddings, illustrated in Table 5  ###reference_### and Table 6  ###reference_###, respectively. These results are obtained by incorporating random negative samples and our proposed extension which involves biased negative samples.\nOur comprehensive qualitative assessment provides strong evidence that our approach successfully generates superior embeddings within a non-homophilous setting. We define ’superior’ based on the precision of embedding representation and their ability to capture the underlying relationships between different nodes.\nMoreover, the introduction of biased negative sampling further improves these outcomes, indicating its effectiveness in refining the quality of the embeddings. Highlighted entries in the tables denote the successful matches or accurate predictions made for the given input, further showcasing the effectiveness of our approach. This demonstration of efficacy substantiates the potential of our proposed extension in improving knowledge graph embeddings, particularly within non-homophilous settings."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T1.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T1.2.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.2.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.2.1.1.1.1\" style=\"font-size:90%;\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.2.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.2.1.1.2.1\" style=\"font-size:90%;\">MKG</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T1.2.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T1.2.2.1.1\"><span class=\"ltx_text\" id=\"S5.T1.2.2.1.1.1\" style=\"font-size:90%;\"># Computing Machine Configuration</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.2.2.1.2\"><span class=\"ltx_text\" id=\"S5.T1.2.2.1.2.1\" style=\"font-size:90%;\">1721</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.2.3.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.2.3.2.1\"><span class=\"ltx_text\" id=\"S5.T1.2.3.2.1.1\" style=\"font-size:90%;\"># Entities</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.2.3.2.2\"><span class=\"ltx_text\" id=\"S5.T1.2.3.2.2.1\" style=\"font-size:90%;\">11,270</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.2.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.2.4.3.1\"><span class=\"ltx_text\" id=\"S5.T1.2.4.3.1.1\" style=\"font-size:90%;\"># Entity Types</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.2.4.3.2\"><span class=\"ltx_text\" id=\"S5.T1.2.4.3.2.1\" style=\"font-size:90%;\">254</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.2.5.4\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.2.5.4.1\"><span class=\"ltx_text\" id=\"S5.T1.2.5.4.1.1\" style=\"font-size:90%;\"># Relation Types</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.2.5.4.2\"><span class=\"ltx_text\" id=\"S5.T1.2.5.4.2.1\" style=\"font-size:90%;\">2</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.2.6.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.2.6.5.1\"><span class=\"ltx_text\" id=\"S5.T1.2.6.5.1.1\" style=\"font-size:90%;\"># connectedTo Relation Triplets</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.2.6.5.2\"><span class=\"ltx_text\" id=\"S5.T1.2.6.5.2.1\" style=\"font-size:90%;\">50,251</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.2.7.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T1.2.7.6.1\"><span class=\"ltx_text\" id=\"S5.T1.2.7.6.1.1\" style=\"font-size:90%;\"># similarTo Relation Triplets</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.2.7.6.2\"><span class=\"ltx_text\" id=\"S5.T1.2.7.6.2.1\" style=\"font-size:90%;\">1613</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.2.8.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S5.T1.2.8.7.1\"><span class=\"ltx_text\" id=\"S5.T1.2.8.7.1.1\" style=\"font-size:90%;\"># Node Features</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S5.T1.2.8.7.2\"><span class=\"ltx_text\" id=\"S5.T1.2.8.7.2.1\" style=\"font-size:90%;\">1019</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>MKG Dataset Statistics</figcaption>\n</figure>",
+            "capture": "Table 1: MKG Dataset Statistics"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S6.T2.49\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T2.49.50.1\">\n<td class=\"ltx_td ltx_border_t\" id=\"S6.T2.49.50.1.1\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S6.T2.49.50.1.2\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.49.50.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.49.50.1.3.1\" style=\"font-size:90%;\">MKG</span></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S6.T2.49.50.1.4\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S6.T2.49.50.1.5\"></td>\n<td class=\"ltx_td ltx_border_t\" id=\"S6.T2.49.50.1.6\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.49.51.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.49.51.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.49.51.2.1.1\" style=\"font-size:90%;\">Models</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.49.51.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.49.51.2.2.1\" style=\"font-size:90%;\">MR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.49.51.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.49.51.2.3.1\" style=\"font-size:90%;\">MRR</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.49.51.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.49.51.2.4.1\" style=\"font-size:90%;\">Hits@1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.49.51.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.49.51.2.5.1\" style=\"font-size:90%;\">Hits@3</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.49.51.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.49.51.2.6.1\" style=\"font-size:90%;\">Hits@10</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.5.5.6\"><span class=\"ltx_text\" id=\"S6.T2.5.5.6.1\" style=\"font-size:90%;\">DistMult-LiteralIE</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.1.1.1\">\n<span class=\"ltx_text\" id=\"S6.T2.1.1.1.1\" style=\"font-size:90%;\">351 </span><span class=\"ltx_text\" id=\"S6.T2.1.1.1.2\" style=\"font-size:90%;\"> 22</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.2.2.2\">\n<span class=\"ltx_text\" id=\"S6.T2.2.2.2.1\" style=\"font-size:90%;\">0.321 </span><span class=\"ltx_text\" id=\"S6.T2.2.2.2.2\" style=\"font-size:90%;\"> 0.018</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.3.3.3\">\n<span class=\"ltx_text\" id=\"S6.T2.3.3.3.1\" style=\"font-size:90%;\">0.175 </span><span class=\"ltx_text\" id=\"S6.T2.3.3.3.2\" style=\"font-size:90%;\"> 0.021</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.4.4.4\">\n<span class=\"ltx_text\" id=\"S6.T2.4.4.4.1\" style=\"font-size:90%;\">0.413 </span><span class=\"ltx_text\" id=\"S6.T2.4.4.4.2\" style=\"font-size:90%;\"> 0.019</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.5.5.5\">\n<span class=\"ltx_text\" id=\"S6.T2.5.5.5.1\" style=\"font-size:90%;\">0.588 </span><span class=\"ltx_text\" id=\"S6.T2.5.5.5.2\" style=\"font-size:90%;\"> 0.020</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.10.10\">\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.10.10.6\"><span class=\"ltx_text\" id=\"S6.T2.10.10.6.1\" style=\"font-size:90%;\">DistMult-LiteralIE-glin</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.6.6.1\">\n<span class=\"ltx_text\" id=\"S6.T2.6.6.1.1\" style=\"font-size:90%;\">513 </span><span class=\"ltx_text\" id=\"S6.T2.6.6.1.2\" style=\"font-size:90%;\"> 54</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.7.7.2\">\n<span class=\"ltx_text\" id=\"S6.T2.7.7.2.1\" style=\"font-size:90%;\">0.257 </span><span class=\"ltx_text\" id=\"S6.T2.7.7.2.2\" style=\"font-size:90%;\"> 0.013</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.8.8.3\">\n<span class=\"ltx_text\" id=\"S6.T2.8.8.3.1\" style=\"font-size:90%;\">0.157 </span><span class=\"ltx_text\" id=\"S6.T2.8.8.3.2\" style=\"font-size:90%;\"> 0.018</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.9.9.4\">\n<span class=\"ltx_text\" id=\"S6.T2.9.9.4.1\" style=\"font-size:90%;\">0.281 </span><span class=\"ltx_text\" id=\"S6.T2.9.9.4.2\" style=\"font-size:90%;\"> 0.013</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.10.10.5\">\n<span class=\"ltx_text\" id=\"S6.T2.10.10.5.1\" style=\"font-size:90%;\">0.472 </span><span class=\"ltx_text\" id=\"S6.T2.10.10.5.2\" style=\"font-size:90%;\"> 0.022</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.15.15\">\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.15.15.6\"><span class=\"ltx_text\" id=\"S6.T2.15.15.6.1\" style=\"font-size:90%;\">DistMult-Ensemble</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.11.11.1\">\n<span class=\"ltx_text\" id=\"S6.T2.11.11.1.1\" style=\"font-size:90%;\">63 </span><span class=\"ltx_text\" id=\"S6.T2.11.11.1.2\" style=\"font-size:90%;\"> 5</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.12.12.2\">\n<span class=\"ltx_text\" id=\"S6.T2.12.12.2.1\" style=\"font-size:90%;\">0.405 </span><span class=\"ltx_text\" id=\"S6.T2.12.12.2.2\" style=\"font-size:90%;\"> 0.025</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.13.13.3\">\n<span class=\"ltx_text\" id=\"S6.T2.13.13.3.1\" style=\"font-size:90%;\">0.282 </span><span class=\"ltx_text\" id=\"S6.T2.13.13.3.2\" style=\"font-size:90%;\"> 0.025</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.14.14.4\">\n<span class=\"ltx_text\" id=\"S6.T2.14.14.4.1\" style=\"font-size:90%;\">0.456 </span><span class=\"ltx_text\" id=\"S6.T2.14.14.4.2\" style=\"font-size:90%;\"> 0.033</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.15.15.5\">\n<span class=\"ltx_text\" id=\"S6.T2.15.15.5.1\" style=\"font-size:90%;\">0.659 </span><span class=\"ltx_text\" id=\"S6.T2.15.15.5.2\" style=\"font-size:90%;\"> 0.028</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.20.20\">\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.20.20.6\"><span class=\"ltx_text\" id=\"S6.T2.20.20.6.1\" style=\"font-size:90%;\">DistMult-Ensemble (Biased)</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.16.16.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.16.16.1.1\" style=\"font-size:90%;\">47  29</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.17.17.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.17.17.2.1\" style=\"font-size:90%;\">0.464  0.019</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.18.18.3\">\n<span class=\"ltx_text\" id=\"S6.T2.18.18.3.1\" style=\"font-size:90%;\">0.331 </span><span class=\"ltx_text\" id=\"S6.T2.18.18.3.2\" style=\"font-size:90%;\"> 0.026</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.19.19.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.19.19.4.1\" style=\"font-size:90%;\">0.534  0.019</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.20.20.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.20.20.5.1\" style=\"font-size:90%;\">0.724  0.014</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.25.25\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.25.25.6\"><span class=\"ltx_text\" id=\"S6.T2.25.25.6.1\" style=\"font-size:90%;\">ComplEx-LiteralIE</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.21.21.1\">\n<span class=\"ltx_text\" id=\"S6.T2.21.21.1.1\" style=\"font-size:90%;\">288 </span><span class=\"ltx_text\" id=\"S6.T2.21.21.1.2\" style=\"font-size:90%;\"> 43</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.22.22.2\">\n<span class=\"ltx_text\" id=\"S6.T2.22.22.2.1\" style=\"font-size:90%;\">0.367 </span><span class=\"ltx_text\" id=\"S6.T2.22.22.2.2\" style=\"font-size:90%;\"> 0.011</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.23.23.3\">\n<span class=\"ltx_text\" id=\"S6.T2.23.23.3.1\" style=\"font-size:90%;\">0.233 </span><span class=\"ltx_text\" id=\"S6.T2.23.23.3.2\" style=\"font-size:90%;\"> 0.023</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.24.24.4\">\n<span class=\"ltx_text\" id=\"S6.T2.24.24.4.1\" style=\"font-size:90%;\">0.438 </span><span class=\"ltx_text\" id=\"S6.T2.24.24.4.2\" style=\"font-size:90%;\"> 0.019</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.25.25.5\">\n<span class=\"ltx_text\" id=\"S6.T2.25.25.5.1\" style=\"font-size:90%;\">0.627 </span><span class=\"ltx_text\" id=\"S6.T2.25.25.5.2\" style=\"font-size:90%;\"> 0.021</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.30.30\">\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.30.30.6\"><span class=\"ltx_text\" id=\"S6.T2.30.30.6.1\" style=\"font-size:90%;\">ComplEx-LiteralIE-glin</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.26.26.1\">\n<span class=\"ltx_text\" id=\"S6.T2.26.26.1.1\" style=\"font-size:90%;\">370 </span><span class=\"ltx_text\" id=\"S6.T2.26.26.1.2\" style=\"font-size:90%;\"> 65</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.27.27.2\">\n<span class=\"ltx_text\" id=\"S6.T2.27.27.2.1\" style=\"font-size:90%;\">0.346 </span><span class=\"ltx_text\" id=\"S6.T2.27.27.2.2\" style=\"font-size:90%;\"> 0.014</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.28.28.3\">\n<span class=\"ltx_text\" id=\"S6.T2.28.28.3.1\" style=\"font-size:90%;\">0.256 </span><span class=\"ltx_text\" id=\"S6.T2.28.28.3.2\" style=\"font-size:90%;\"> 0.021</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.29.29.4\">\n<span class=\"ltx_text\" id=\"S6.T2.29.29.4.1\" style=\"font-size:90%;\">0.382 </span><span class=\"ltx_text\" id=\"S6.T2.29.29.4.2\" style=\"font-size:90%;\"> 0.016</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.30.30.5\">\n<span class=\"ltx_text\" id=\"S6.T2.30.30.5.1\" style=\"font-size:90%;\">0.518 </span><span class=\"ltx_text\" id=\"S6.T2.30.30.5.2\" style=\"font-size:90%;\"> 0.019</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.35.35\">\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.35.35.6\"><span class=\"ltx_text\" id=\"S6.T2.35.35.6.1\" style=\"font-size:90%;\">ComplEx-Ensemble</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.31.31.1\">\n<span class=\"ltx_text\" id=\"S6.T2.31.31.1.1\" style=\"font-size:90%;\">71 </span><span class=\"ltx_text\" id=\"S6.T2.31.31.1.2\" style=\"font-size:90%;\"> 15</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.32.32.2\">\n<span class=\"ltx_text\" id=\"S6.T2.32.32.2.1\" style=\"font-size:90%;\">0.389 </span><span class=\"ltx_text\" id=\"S6.T2.32.32.2.2\" style=\"font-size:90%;\"> 0.018</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.33.33.3\">\n<span class=\"ltx_text\" id=\"S6.T2.33.33.3.1\" style=\"font-size:90%;\">0.268 </span><span class=\"ltx_text\" id=\"S6.T2.33.33.3.2\" style=\"font-size:90%;\"> 0.024</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.34.34.4\">\n<span class=\"ltx_text\" id=\"S6.T2.34.34.4.1\" style=\"font-size:90%;\">0.431 </span><span class=\"ltx_text\" id=\"S6.T2.34.34.4.2\" style=\"font-size:90%;\"> 0.019</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.35.35.5\">\n<span class=\"ltx_text\" id=\"S6.T2.35.35.5.1\" style=\"font-size:90%;\">0.657 </span><span class=\"ltx_text\" id=\"S6.T2.35.35.5.2\" style=\"font-size:90%;\"> 0.023</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.40.40\">\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.40.40.6\"><span class=\"ltx_text\" id=\"S6.T2.40.40.6.1\" style=\"font-size:90%;\">ComplEx-Ensemble (Biased)</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.36.36.1\">\n<span class=\"ltx_text\" id=\"S6.T2.36.36.1.1\" style=\"font-size:90%;\">54 </span><span class=\"ltx_text\" id=\"S6.T2.36.36.1.2\" style=\"font-size:90%;\"> 27</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.37.37.2\">\n<span class=\"ltx_text\" id=\"S6.T2.37.37.2.1\" style=\"font-size:90%;\">0.458 </span><span class=\"ltx_text\" id=\"S6.T2.37.37.2.2\" style=\"font-size:90%;\"> 0.017</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.38.38.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T2.38.38.3.1\" style=\"font-size:90%;\">0.344  0.025</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.39.39.4\">\n<span class=\"ltx_text\" id=\"S6.T2.39.39.4.1\" style=\"font-size:90%;\">0.505 </span><span class=\"ltx_text\" id=\"S6.T2.39.39.4.2\" style=\"font-size:90%;\"> 0.015</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S6.T2.40.40.5\">\n<span class=\"ltx_text\" id=\"S6.T2.40.40.5.1\" style=\"font-size:90%;\">0.70 </span><span class=\"ltx_text\" id=\"S6.T2.40.40.5.2\" style=\"font-size:90%;\"> 0.013</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.44.44\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.44.44.5\"><span class=\"ltx_text\" id=\"S6.T2.44.44.5.1\" style=\"font-size:90%;\">TransE-Ensemble</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.41.41.1\">\n<span class=\"ltx_text\" id=\"S6.T2.41.41.1.1\" style=\"font-size:90%;\">235 </span><span class=\"ltx_text\" id=\"S6.T2.41.41.1.2\" style=\"font-size:90%;\"> 31</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.42.42.2\">\n<span class=\"ltx_text\" id=\"S6.T2.42.42.2.1\" style=\"font-size:90%;\">0.287 </span><span class=\"ltx_text\" id=\"S6.T2.42.42.2.2\" style=\"font-size:90%;\"> 0.022</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.44.44.6\"><span class=\"ltx_text\" id=\"S6.T2.44.44.6.1\" style=\"font-size:90%;\">0.184 +- 0.021</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.43.43.3\">\n<span class=\"ltx_text\" id=\"S6.T2.43.43.3.1\" style=\"font-size:90%;\">0.306 </span><span class=\"ltx_text\" id=\"S6.T2.43.43.3.2\" style=\"font-size:90%;\"> 0.032</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S6.T2.44.44.4\">\n<span class=\"ltx_text\" id=\"S6.T2.44.44.4.1\" style=\"font-size:90%;\">0.512 </span><span class=\"ltx_text\" id=\"S6.T2.44.44.4.2\" style=\"font-size:90%;\"> 0.032</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T2.49.49\">\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S6.T2.49.49.6\"><span class=\"ltx_text\" id=\"S6.T2.49.49.6.1\" style=\"font-size:90%;\">TransE-Ensemble (Biased)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S6.T2.45.45.1\">\n<span class=\"ltx_text\" id=\"S6.T2.45.45.1.1\" style=\"font-size:90%;\">222 </span><span class=\"ltx_text\" id=\"S6.T2.45.45.1.2\" style=\"font-size:90%;\"> 34</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S6.T2.46.46.2\">\n<span class=\"ltx_text\" id=\"S6.T2.46.46.2.1\" style=\"font-size:90%;\">0.447 </span><span class=\"ltx_text\" id=\"S6.T2.46.46.2.2\" style=\"font-size:90%;\"> 0.022</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S6.T2.47.47.3\">\n<span class=\"ltx_text\" id=\"S6.T2.47.47.3.1\" style=\"font-size:90%;\">0.338 </span><span class=\"ltx_text\" id=\"S6.T2.47.47.3.2\" style=\"font-size:90%;\"> 0.026</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S6.T2.48.48.4\">\n<span class=\"ltx_text\" id=\"S6.T2.48.48.4.1\" style=\"font-size:90%;\">0.50 </span><span class=\"ltx_text\" id=\"S6.T2.48.48.4.2\" style=\"font-size:90%;\"> 0.021</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S6.T2.49.49.5\">\n<span class=\"ltx_text\" id=\"S6.T2.49.49.5.1\" style=\"font-size:90%;\">0.66 </span><span class=\"ltx_text\" id=\"S6.T2.49.49.5.2\" style=\"font-size:90%;\"> 0.022</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Link Prediction Result on MKG Dataset. The best values are highlighted in bold text.</figcaption>\n</figure>",
+            "capture": "Table 2: Link Prediction Result on MKG Dataset. The best values are highlighted in bold text."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S6.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S6.T3.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"S6.T3.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.1.1.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.1.1.1.1.1.1\" style=\"font-size:90%;\">Input</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_th ltx_th_column ltx_border_tt\" id=\"S6.T3.2.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.1.1.2.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.1.1.2.1.1\"><span class=\"ltx_text\" id=\"S6.T3.2.1.1.2.1.1.1\" style=\"font-size:90%;\">DistMult-Ensemble</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_th ltx_th_column ltx_border_tt\" id=\"S6.T3.2.1.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.1.1.3.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.1.1.3.1.1\"><span class=\"ltx_text\" id=\"S6.T3.2.1.1.3.1.1.1\" style=\"font-size:90%;\">DistMult-Ensemble (Biased)</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T3.2.2.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.2.1.1.1.1.1\" style=\"font-size:90%;\">PROCSR,CPU,INTEL,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"S6.T3.2.2.1.1.1.1.2\" style=\"font-size:90%;\">XEON PLATINUM, </span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"S6.T3.2.2.1.1.1.1.3\" style=\"font-size:90%;\">24Cores,2.7GHz,205W</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"S6.T3.2.2.1.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"S6.T3.2.2.1.2.1\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.2.1.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.2.1.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) PROCSR,CPU,INTEL,XEON PLATINUM,24Cores,2.7GHz</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.2.1.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.2.1.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) PROCSR,CPU,AMD,32Cores,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"S6.T3.2.2.1.2.1.2.1.1.1.2\" style=\"font-size:90%;\">2000MHz,180W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.2.1.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.2.1.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) PROCSR,CAVIUM,32Cores,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"S6.T3.2.2.1.2.1.3.1.1.1.2\" style=\"font-size:90%;\">2.2GHZ</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"S6.T3.2.2.1.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"S6.T3.2.2.1.3.1\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.2.1.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.2.1.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1)PROCSR,CPU,INTEL,XEON PLATINUM, \n<br class=\"ltx_break\"/>24Cores,2.7GHz</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.2.1.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.2.1.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) PROCSR,CPU,INTEL,XEON PLATINUM,24Cores,2.7GHz, 205W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.2.1.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.2.1.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.2.1.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.2.1.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.2.1.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3)PROCSR,CPU,INTEL,XEON E5-2673 V4,20Cores,2.3GHz,135W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S6.T3.2.3.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.3.2.1.1.1.1\" style=\"font-size:90%;\">HDD,3.5 IN,SATA,2000GB</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"S6.T3.2.3.2.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"S6.T3.2.3.2.2.1\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.3.2.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.3.2.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) 6TB 7.2K 6G SATA MDL 3.5</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.3.2.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.3.2.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) 2TB 6G 7.2K SATA 3.5IN</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.3.2.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.3.2.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) 1TB,7.2K,6G, ATA,3.5 DRIVES</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"S6.T3.2.3.2.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"S6.T3.2.3.2.3.1\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.3.2.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.3.2.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) 2TB 6G 7.2K SATA 3.5IN</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.3.2.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.3.2.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) 2TB, 7.2K, 6G, SATA, MDL, 3.5 DRIVES</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.3.2.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.3.2.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.3.2.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.3.2.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.3.2.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) HDD,3.5 IN,SATA,2TB,7200rpm</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_t\" id=\"S6.T3.2.4.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.4.3.1.1.1.1\" style=\"font-size:90%;\">RES,FIX,5.49kOhm,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"S6.T3.2.4.3.1.1.1.2\" style=\"font-size:90%;\">0.05W</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_bb ltx_border_t\" id=\"S6.T3.2.4.3.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"S6.T3.2.4.3.2.1\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.4.3.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.4.3.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) RES,FIX,2.37kOhm,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.4.3.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.4.3.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) RES,FIX,10Ohm,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.4.3.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.4.3.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) RES,FIX,604Ohm,0.063W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_bb ltx_border_t\" id=\"S6.T3.2.4.3.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"S6.T3.2.4.3.3.1\">\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.4.3.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"S6.T3.2.4.3.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) RES,FIX,2.37kOhm,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.4.3.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.4.3.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) RES,FIX,6.04kOhm,0.063W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S6.T3.2.4.3.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"S6.T3.2.4.3.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S6.T3.2.4.3.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"S6.T3.2.4.3.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S6.T3.2.4.3.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) RES,FIX,4.49kOhm,0.063W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Nearest Neighbor Analysis of Components</figcaption>\n</figure>",
+            "capture": "Table 3: Nearest Neighbor Analysis of Components"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T4.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T4.1.1.2\"><span class=\"ltx_text\" id=\"A1.T4.1.1.2.1\" style=\"font-size:90%;\">Edges Type</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T4.1.1.3\"><span class=\"ltx_text\" id=\"A1.T4.1.1.3.1\" style=\"font-size:90%;\">Edge hom.</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"A1.T4.1.1.1\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T4.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T4.1.2.1.1\"><span class=\"ltx_text\" id=\"A1.T4.1.2.1.1.1\" style=\"font-size:90%;\"># MKG (connectedTo Edges)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T4.1.2.1.2\"><span class=\"ltx_text\" id=\"A1.T4.1.2.1.2.1\" style=\"font-size:90%;\">0.01</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"A1.T4.1.2.1.3\"><span class=\"ltx_text\" id=\"A1.T4.1.2.1.3.1\" style=\"font-size:90%;\">0.025</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A1.T4.1.3.2.1\"><span class=\"ltx_text\" id=\"A1.T4.1.3.2.1.1\" style=\"font-size:90%;\"># MKG (connectedTo + similarTo Edges)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A1.T4.1.3.2.2\"><span class=\"ltx_text\" id=\"A1.T4.1.3.2.2.1\" style=\"font-size:90%;\">0.04</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"A1.T4.1.3.2.3\"><span class=\"ltx_text\" id=\"A1.T4.1.3.2.3.1\" style=\"font-size:90%;\">0.077</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>MKG Homophilous Measure</figcaption>\n</figure>",
+            "capture": "Table 4: MKG Homophilous Measure"
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A4.T5\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A4.T5.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"A4.T5.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.1.1.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.1.1.1.1.1.1\" style=\"font-size:90%;\">Input</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_th ltx_th_column ltx_border_tt\" id=\"A4.T5.2.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.1.1.2.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.1.1.2.1.1\"><span class=\"ltx_text\" id=\"A4.T5.2.1.1.2.1.1.1\" style=\"font-size:90%;\">ComplEx-Ensemble</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_th ltx_th_column ltx_border_tt\" id=\"A4.T5.2.1.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.1.1.3.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.1.1.3.1.1\"><span class=\"ltx_text\" id=\"A4.T5.2.1.1.3.1.1.1\" style=\"font-size:90%;\">ComplEx-Ensemble (Biased)</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A4.T5.2.2.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.2.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.2.1.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.2.1.1.1.1.1\" style=\"font-size:90%;\">PROCSR,CPU,INTE,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"A4.T5.2.2.1.1.1.1.2\" style=\"font-size:90%;\">XEON PLATINUM, </span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"A4.T5.2.2.1.1.1.1.3\" style=\"font-size:90%;\">24Cores, 2.7GHz,205W</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T5.2.2.1.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T5.2.2.1.2.1\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.1.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.2.1.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.2.1.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.2.1.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.2.1.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) PROCSR,CPU,INTEL,XEON PLATINUM,26Cores,2.6GHz, 205W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.1.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.2.1.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.2.1.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.2.1.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.2.1.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) PROCSR,CPU,INTEL,XEON PLATINUM,24Cores,2.7GHz</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.1.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.2.1.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.2.1.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.2.1.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.2.1.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) PROCSR,CPU,INTEL,XEON PLATINUM,24Cores,2.7GHz</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T5.2.2.1.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T5.2.2.1.3.1\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.1.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.2.1.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.2.1.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.2.1.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.2.1.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1)PROCSR,CPU,INTEL,XEON PLATINUM, 24Cores,2.6GHz</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.1.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.2.1.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.2.1.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.2.1.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.2.1.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) PROCSR,CPU,INTEL,XEON PLATINUM, 24Cores,2.7GHz</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.2.1.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.2.1.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.2.1.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.2.1.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.2.1.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) PROCSR,CPU,INTEL,XEON PLATINUM, 26Cores,2.7GHz, 205W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.3.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A4.T5.2.3.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.3.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.3.2.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.3.2.1.1.1.1\" style=\"font-size:90%;\">HDD,3.5 IN,SATA,2000GB</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T5.2.3.2.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T5.2.3.2.2.1\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.3.2.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.3.2.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.3.2.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.3.2.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.3.2.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) 2TB 7.2K 6G SATA MDL 3.5</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.3.2.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.3.2.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.3.2.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.3.2.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.3.2.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) 2TB 6G 7.2K SATA 3.5IN</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.3.2.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.3.2.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.3.2.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.3.2.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.3.2.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) 2TB,7.2K,6G, SATA,3.5</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T5.2.3.2.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T5.2.3.2.3.1\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.3.2.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.3.2.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.3.2.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.3.2.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.3.2.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) 2TB 7.2K 6G SATA MDL 3.5</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.3.2.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.3.2.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.3.2.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.3.2.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.3.2.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) 2TB 6G 7.2K SATA 3.5IN</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.3.2.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.3.2.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.3.2.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.3.2.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.3.2.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) 2TB,7.2K,6G, SATA,3.5</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.4.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_t\" id=\"A4.T5.2.4.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.4.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.4.3.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.4.3.1.1.1.1\" style=\"font-size:90%;\">RES,FIX,5.49kOhm,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"A4.T5.2.4.3.1.1.1.2\" style=\"font-size:90%;\">0.05W</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_bb ltx_border_t\" id=\"A4.T5.2.4.3.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T5.2.4.3.2.1\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.4.3.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.4.3.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.4.3.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.4.3.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.4.3.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) RES,FIX,40.2kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.4.3.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.4.3.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.4.3.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.4.3.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.4.3.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) RES,FIX,59kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.4.3.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.4.3.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.4.3.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.4.3.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.4.3.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) RES,FIX,2.37kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_bb ltx_border_t\" id=\"A4.T5.2.4.3.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T5.2.4.3.3.1\">\n<tr class=\"ltx_tr\" id=\"A4.T5.2.4.3.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.4.3.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.4.3.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.4.3.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.4.3.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) RES,FIX,59kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.4.3.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.4.3.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.4.3.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.4.3.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T5.2.4.3.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) RES,FIX,4.99kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T5.2.4.3.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T5.2.4.3.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T5.2.4.3.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T5.2.4.3.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T5.2.4.3.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) RES,FIX,2.37kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Nearest Neighbor Analysis of Components with ComplEx</figcaption>\n</figure>",
+            "capture": "Table 5: Nearest Neighbor Analysis of Components with ComplEx"
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A4.T6\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A4.T6.2\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"A4.T6.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.1.1.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.1.1.1.1.1.1\" style=\"font-size:90%;\">Input</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_th ltx_th_column ltx_border_tt\" id=\"A4.T6.2.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.1.1.2.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.1.1.2.1.1\"><span class=\"ltx_text\" id=\"A4.T6.2.1.1.2.1.1.1\" style=\"font-size:90%;\">TransE-Ensemble</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_th ltx_th_column ltx_border_tt\" id=\"A4.T6.2.1.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.1.1.3.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.1.1.3.1.1\"><span class=\"ltx_text\" id=\"A4.T6.2.1.1.3.1.1.1\" style=\"font-size:90%;\">TransE-Ensemble (Biased)</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.2.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A4.T6.2.2.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.2.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.2.1.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.2.1.1.1.1.1\" style=\"font-size:90%;\">PROCSR,CPU,INTE,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"A4.T6.2.2.1.1.1.1.2\" style=\"font-size:90%;\">XEON PLATINUM, </span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"A4.T6.2.2.1.1.1.1.3\" style=\"font-size:90%;\">24Cores, 2.7GHz,205W</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T6.2.2.1.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T6.2.2.1.2.1\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.2.1.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.2.1.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.2.1.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.2.1.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.2.1.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) PROCSR,CPU,INTEL,XEON PLATINUM, 12Cores,2.4GHz, 105W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.2.1.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.2.1.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.2.1.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.2.1.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.2.1.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) PROCSR,CPU,INTEL,XEON PLATINUM, 28Cores,2.7GHz</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.2.1.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.2.1.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.2.1.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.2.1.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.2.1.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) PROCSR,CPU,INTEL,XEON PLATINUM, 28Cores,2.7GHz, 205W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T6.2.2.1.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T6.2.2.1.3.1\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.2.1.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.2.1.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.2.1.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.2.1.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.2.1.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) PROCSR,CPU,INTEL,XEON PLATINUM, 26Cores,2.1GHz, 150W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.2.1.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.2.1.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.2.1.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.2.1.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.2.1.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) PROCSR,CPU,INTEL,XEON PLATINUM,24Cores,2.1GHz, 150W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.2.1.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.2.1.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.2.1.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.2.1.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.2.1.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) PROCSR,CPU,INTEL,XEON PLATINUM, 28Cores,2.7GHz, 205W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.3.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A4.T6.2.3.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.3.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.3.2.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.3.2.1.1.1.1\" style=\"font-size:90%;\">HDD,3.5 IN,SATA,2000GB</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T6.2.3.2.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T6.2.3.2.2.1\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.3.2.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.3.2.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.3.2.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.3.2.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.3.2.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) 2TB 7.2K 6G SATA 3.5</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.3.2.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.3.2.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.3.2.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.3.2.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.3.2.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) 2TB 6G 7.2K SATA 3.5IN</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.3.2.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.3.2.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.3.2.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.3.2.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.3.2.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) 2TB,7.2K,6G, SATA MDL 3.5</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_t\" id=\"A4.T6.2.3.2.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T6.2.3.2.3.1\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.3.2.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.3.2.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.3.2.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.3.2.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.3.2.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) 2TB 7.2K 6G SATA MDL 3.5</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.3.2.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.3.2.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.3.2.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.3.2.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.3.2.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) 2TB 6G 7.2K SATA 3.5IN</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.3.2.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.3.2.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.3.2.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.3.2.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.3.2.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) 2TB,7.2K,6G, SATA 3.5</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.4.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_t\" id=\"A4.T6.2.4.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.4.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.4.3.1.1.1\" style=\"width:85.4pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.4.3.1.1.1.1\" style=\"font-size:90%;\">RES,FIX,5.49kOhm,</span>\n<br class=\"ltx_break\"/><span class=\"ltx_text\" id=\"A4.T6.2.4.3.1.1.1.2\" style=\"font-size:90%;\">0.05W</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_bb ltx_border_t\" id=\"A4.T6.2.4.3.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T6.2.4.3.2.1\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.4.3.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.4.3.2.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.4.3.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.4.3.2.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.4.3.2.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) RES,FIX,40.2kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.4.3.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.4.3.2.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.4.3.2.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.4.3.2.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.4.3.2.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) RES,FIX,1.58kOhm,1%,0.063W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.4.3.2.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.4.3.2.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.4.3.2.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.4.3.2.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.4.3.2.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) RES,FIX,1.2kOhm,1%,0.063W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_border_bb ltx_border_t\" id=\"A4.T6.2.4.3.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"A4.T6.2.4.3.3.1\">\n<tr class=\"ltx_tr\" id=\"A4.T6.2.4.3.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.4.3.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.4.3.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.4.3.3.1.1.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.4.3.3.1.1.1.1.1.1\" style=\"font-size:90%;\">(1) RES,FIX,10kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.4.3.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.4.3.3.1.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.4.3.3.1.2.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.4.3.3.1.2.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A4.T6.2.4.3.3.1.2.1.1.1.1\" style=\"font-size:90%;\">(2) RES,FIX,4.99kOhm,1%,0.05W</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A4.T6.2.4.3.3.1.3\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_justify ltx_align_top\" id=\"A4.T6.2.4.3.3.1.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A4.T6.2.4.3.3.1.3.1.1\">\n<span class=\"ltx_p\" id=\"A4.T6.2.4.3.3.1.3.1.1.1\" style=\"width:433.6pt;\"><span class=\"ltx_text\" id=\"A4.T6.2.4.3.3.1.3.1.1.1.1\" style=\"font-size:90%;\">(3) RES,FIX,1.58kOhm,1%,0.063W</span></span>\n</span>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>Nearest Neighbor Analysis of Components with TransE</figcaption>\n</figure>",
+            "capture": "Table 6: Nearest Neighbor Analysis of Components with TransE"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.03769v1_figure_1.png",
+            "caption": "Figure 1: Machine Knowledge Graph Creation",
+            "url": "http://arxiv.org/html/2409.03769v1/x1.png"
+        },
+        "3(a)": {
+            "figure_path": "2409.03769v1_figure_3(a).png",
+            "caption": "(a) 2-D Embeddings Projection Latent Feature Model: DistMult (before fine-tuning)\nFigure 3: Comparison of Embeddings projection before (left) and after (right) fine-tuning. Different colors represents different component type.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/distmult_before_finetuning.png"
+        },
+        "3(b)": {
+            "figure_path": "2409.03769v1_figure_3(b).png",
+            "caption": "(b) 2-D Embeddings Projection after Fine-Tuning: DistMult-Ensemble (Biased)\nFigure 3: Comparison of Embeddings projection before (left) and after (right) fine-tuning. Different colors represents different component type.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/distmult_after_finetuning_biased.png"
+        },
+        "4(a)": {
+            "figure_path": "2409.03769v1_figure_4(a).png",
+            "caption": "(a) MRR change with different number of K\nFigure 4: Empirical study on the impact of Negative samples selection.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/MRR_with_different_K.png"
+        },
+        "4(b)": {
+            "figure_path": "2409.03769v1_figure_4(b).png",
+            "caption": "(b) MRR convergence with Random vs Biased Negative Samples. (K=5)\nFigure 4: Empirical study on the impact of Negative samples selection.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/MRR_convergance.png"
+        },
+        "5(a)": {
+            "figure_path": "2409.03769v1_figure_5(a).png",
+            "caption": "(a) MKG Compatibility Measure with only connectedTo edges\nFigure 5: MKG Compatibility Measure",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/matrix_plot.png"
+        },
+        "5(b)": {
+            "figure_path": "2409.03769v1_figure_5(b).png",
+            "caption": "(b) MKG Compatibility Measure with all edges\nFigure 5: MKG Compatibility Measure",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/output.png"
+        },
+        "6(a)": {
+            "figure_path": "2409.03769v1_figure_6(a).png",
+            "caption": "(a) 2-D Embeddings Projection of Latent Feature Models: ComplEx\nFigure 6: Comparison of Embeddings projection before (left) and after (right) fine-tuning. Different colors represents different component type.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/complex_before_finetuning.png"
+        },
+        "6(b)": {
+            "figure_path": "2409.03769v1_figure_6(b).png",
+            "caption": "(b) 2-D Embeddings Projection after Fine-Tuning: ComplEx-Ensemble (Biased)\nFigure 6: Comparison of Embeddings projection before (left) and after (right) fine-tuning. Different colors represents different component type.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/complex_after_finetuning_biased.png"
+        },
+        "6(c)": {
+            "figure_path": "2409.03769v1_figure_6(c).png",
+            "caption": "(c) 2-D Embeddings Projection of Latent Feature Models: TransE\nFigure 6: Comparison of Embeddings projection before (left) and after (right) fine-tuning. Different colors represents different component type.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/transe_before_finetuning.png"
+        },
+        "6(d)": {
+            "figure_path": "2409.03769v1_figure_6(d).png",
+            "caption": "(d) 2-D Embeddings Projection after Fine-Tuning: TransE-Ensemble (Biased)\nFigure 6: Comparison of Embeddings projection before (left) and after (right) fine-tuning. Different colors represents different component type.",
+            "url": "http://arxiv.org/html/2409.03769v1/extracted/5804338/transe_after_finetuning_biased.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Health and climate change, 2018.",
+                "author": "World Health Organization.",
+                "venue": "URL\nhttps://www.who.int/news-room/facts-in-pictures/detail/health-and-climate-change.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "News updates, 2021.",
+                "author": "The White House.",
+                "venue": "URL https://www.whitehouse.gov/ceq/news-updates/2021/12/13/.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "An energy sector roadmap to carbon neutrality in china, 2021.",
+                "author": "International Energy Agency.",
+                "venue": "URL\nhttps://www.iea.org/reports/an-energy-sector-roadmap-to-carbon-neutrality-in-china.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Our commitments, 2007.",
+                "author": "Google.",
+                "venue": "URL https://sustainability.google/commitments/.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Microsoft will be carbon negative by 2030, 2020.",
+                "author": "Microsoft.",
+                "venue": "URL https://blogs.microsoft.com/blog/2020/01/16/microsoft.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Ghg protocol revised standard, 2021.",
+                "author": "Greenhouse Gas Protocol.",
+                "venue": "URL\nhttps://ghgprotocol.org/sites/default/files/standards/ghg-protocol-revised.pdf.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Mapping flows of embodied emissions in the global production system.",
+                "author": "Andrew Skelton, Dabo Guan, Glen P. Peters, and Douglas Crawford-Brown.",
+                "venue": "Environmental Science & Technology, 45(24):10516–10523, 2011.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Growth in emission transfers via international trade from 1990 to\n2008.",
+                "author": "Glen P. Peters, Jan C. Minx, Christopher L. Weber, and Ottmar Edenhofer.",
+                "venue": "Proceedings of the National Academy of Sciences, 108(21):8903–8908, 2011.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Consumption-based ghg emission accounting: a uk case study.",
+                "author": "John Barrett, Glen Peters, Thomas Wiedmann, Kate Scott, Manfred Lenzen, Katy\nRoelich, and Corinne Le Quéré.",
+                "venue": "Climate Policy, 13(4):451–470, 2013.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Fong p et al corporate value chain (scope3) accounting and reporting\nstandard (geneva: World resources institute and world business council for\nsustainable development.",
+                "author": "Fong P et al.",
+                "venue": "GREENHOUSE GAS PROTOCOL, 2011.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Emerging approaches, challenges and opportunities in life cycle\nassessment.",
+                "author": "Stefanie Hellweg and Llorenç Milà i Canals.",
+                "venue": "Science, 344(6188):1109–1113, 2014.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Input–output and life-cycle emissions accounting: applications in\nthe real world.",
+                "author": "Sophia Kokoni and Jim Skea.",
+                "venue": "Climate Policy, 14(3):372–396, 2014.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Double-counting in life cycle calculations.",
+                "author": "Manfred Lenzen.",
+                "venue": "Journal of Industrial Ecology, 12(4):583–599, 2008.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "The growing importance of scope 3 greenhouse gas emissions from\nindustry.",
+                "author": "Edgar G Hertwich and Richard Wood.",
+                "venue": "Environmental Research Letters, 13(10):104013, oct 2018.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Scope 3 emissions: Four major challenges, 2022.",
+                "author": "PwC.",
+                "venue": "URL\nhttps://www.pwc.com/gx/en/services/sustainability/climate/scope-three-challenge.html.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Reducing scope 3 value chain emissions, 2021.",
+                "author": "Deloitte.",
+                "venue": "URL\nhttps://www2.deloitte.com/uk/en/focus/climate-change/reducing-scope-3-value-chain-emissions.html.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Calculating scope 1, 2 and 3 emissions: An overview, 2022.",
+                "author": "Sustainserv.",
+                "venue": "URL\nhttps://sustainserv.com/en/insights/calculating-scope-1-2-and-3-emissions-an-overview/.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Relational inductive biases, deep learning, and graph networks.",
+                "author": "Peter Battaglia, Jessica Blake Chandler Hamrick, Victor Bapst, Alvaro Sanchez,\nVinicius Zambaldi, Mateusz Malinowski, Andrea Tacchetti, David Raposo, Adam\nSantoro, Ryan Faulkner, Caglar Gulcehre, Francis Song, Andy Ballard, Justin\nGilmer, George E. Dahl, Ashish Vaswani, Kelsey Allen, Charles Nash,\nVictoria Jayne Langston, Chris Dyer, Nicolas Heess, Daan Wierstra, Pushmeet\nKohli, Matt Botvinick, Oriol Vinyals, Yujia Li, and Razvan Pascanu.",
+                "venue": "arXiv, 2018.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Birds of a feather: Homophily in social networks.",
+                "author": "Miller McPherson, Lynn Smith-Lovin, and James M Cook.",
+                "venue": "Annual Review of Sociology, 27(1):415–444, 2001.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Friend or faux: Graph-based early detection of fake accounts on\nsocial networks.",
+                "author": "Adam Breuer, Roee Eilat, and Udi Weinsberg.",
+                "venue": "In Proceedings of The Web Conference 2020, WWW ’20, page\n1287–1297, New York, NY, USA, 2020. Association for Computing Machinery.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Detecting fraudulent personalities in networks of online auctioneers.",
+                "author": "Duen Horng Chau, Shashank Pandit, and Christos Faloutsos.",
+                "venue": "In Johannes Fürnkranz, Tobias Scheffer, and Myra Spiliopoulou,\neditors, Knowledge Discovery in Databases: PKDD 2006, pages 103–114,\nBerlin, Heidelberg, 2006. Springer Berlin Heidelberg.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Beyond homophily in graph neural networks: Current limitations and\neffective designs, 2020.",
+                "author": "Jiong Zhu, Yujun Yan, Lingxiao Zhao, Mark Heimann, Leman Akoglu, and Danai\nKoutra.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Graph neural networks with heterophily, 2021.",
+                "author": "Jiong Zhu, Ryan A. Rossi, Anup Rao, Tung Mai, Nedim Lipka, Nesreen K. Ahmed,\nand Danai Koutra.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Non-local graph neural networks.",
+                "author": "Meng Liu, Zhengyang Wang, and Shuiwang Ji.",
+                "venue": "IEEE Transactions on Pattern Analysis and Machine\nIntelligence, 44(12):10270–10276, dec 2022.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Node similarity preserving graph convolutional networks,\n2021a.",
+                "author": "Wei Jin, Tyler Derr, Yiqi Wang, Yao Ma, Zitao Liu, and Jiliang Tang.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Geom-gcn: Geometric graph convolutional networks, 2020.",
+                "author": "Hongbin Pei, Bingzhe Wei, Kevin Chen-Chuan Chang, Yu Lei, and Bo Yang.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Multi-scale attributed node embedding, 2021.",
+                "author": "Benedek Rozemberczki, Carl Allen, and Rik Sarkar.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Large scale learning on non-homophilous graphs: New benchmarks and\nstrong simple methods.",
+                "author": "Derek Lim, Felix Matthew Hohne, Xiuyu Li, Sijia Linda Huang, Vaishnavi Gupta,\nOmkar Prasad Bhalerao, and Ser-Nam Lim.",
+                "venue": "In A. Beygelzimer, Y. Dauphin, P. Liang, and J. Wortman Vaughan,\neditors, Advances in Neural Information Processing Systems, 2021.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Decoupled self-supervised learning for graphs.",
+                "author": "Teng Xiao, Zhengyu Chen, Zhimeng Guo, Zeyang Zhuang, and Suhang Wang.",
+                "venue": "In Alice H. Oh, Alekh Agarwal, Danielle Belgrave, and Kyunghyun Cho,\neditors, Advances in Neural Information Processing Systems, 2022.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Scope 3 emissions: Measurement and management.",
+                "author": "Gireesh Shrimali.",
+                "venue": "The Journal of Impact and ESG Investing, 2022.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Scope 3 emissions: Data quality and machine learning prediction\naccuracy.",
+                "author": "Quyen Nguyen, Ivan Diaz-Rainey, Adam Kitto, Ben McNeil, Nicholas Pittman, and\nRenzhu Zhang.",
+                "venue": "USAEE Working Paper, (22-562), 2022.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Inductive representation learning on large graphs, 2018.",
+                "author": "William L. Hamilton, Rex Ying, and Jure Leskovec.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Semi-supervised classification with graph convolutional networks.",
+                "author": "Thomas N. Kipf and Max Welling.",
+                "venue": "In International Conference on Learning Representations, 2017.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Graph attention networks, 2018.",
+                "author": "Petar Veličković, Guillem Cucurull, Arantxa Casanova, Adriana Romero, Pietro\nLiò, and Yoshua Bengio.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Analyzing the expressive power of graph neural networks in a spectral\nperspective.",
+                "author": "Muhammet Balcilar, Guillaume Renton, Pierre Héroux, Benoit Gaüzère,\nSébastien Adam, and Paul Honeine.",
+                "venue": "In International Conference on Learning Representations, 2021.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Simplifying graph convolutional networks, 2019.",
+                "author": "Felix Wu, Tianyi Zhang, Amauri Holanda de Souza Jr. au2, Christopher Fifty, Tao\nYu, and Kilian Q. Weinberger.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Revisiting graph neural networks: All we have is low-pass filters,\n2019.",
+                "author": "Hoang NT and Takanori Maehara.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Simple and deep graph convolutional networks.",
+                "author": "Ming Chen, Zhewei Wei, Zengfeng Huang, Bolin Ding, and Yaliang Li.",
+                "venue": "In Hal Daumé III and Aarti Singh, editors, Proceedings of the\n37th International Conference on Machine Learning, volume 119 of\nProceedings of Machine Learning Research, pages 1725–1735. PMLR,\n13–18 Jul 2020.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Adaptive universal generalized pagerank graph neural network.",
+                "author": "Eli Chien, Jianhao Peng, Pan Li, and Olgica Milenkovic.",
+                "venue": "In International Conference on Learning Representations, 2021.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Two sides of the same coin: Heterophily and oversmoothing in graph\nconvolutional neural networks, 2022.",
+                "author": "Yujun Yan, Milad Hashemi, Kevin Swersky, Yaoqing Yang, and Danai Koutra.",
+                "venue": "URL https://openreview.net/forum?id=R2aCiGQ9Qc.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "How to find your friendly neighborhood: Graph attention design with\nself-supervision.",
+                "author": "Dongkwan Kim and Alice Oh.",
+                "venue": "In International Conference on Learning Representations, 2021.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Node similarity preserving graph convolutional networks.",
+                "author": "Wei Jin, Tyler Derr, Yiqi Wang, Yao Ma, Zitao Liu, and Jiliang Tang.",
+                "venue": "In Proceedings of the 14th ACM International Conference on Web\nSearch and Data Mining. ACM, 2021b.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Mixhop: Higher-order graph convolutional architectures via sparsified\nneighborhood mixing.",
+                "author": "Sami Abu-El-Haija, Bryan Perozzi, Amol Kapoor, Hrayr Harutyunyan, Nazanin\nAlipourfard, Kristina Lerman, Greg Ver Steeg, and Aram Galstyan.",
+                "venue": "In The Thirty-sixth International Conference on Machine\nLearning (ICML), 2019.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Translating embeddings for modeling multi-relational data.",
+                "author": "Antoine Bordes, Nicolas Usunier, Alberto Garcia-Duran, Jason Weston, and Oksana\nYakhnenko.",
+                "venue": "In C.J. Burges, L. Bottou, M. Welling, Z. Ghahramani, and K.Q.\nWeinberger, editors, Advances in Neural Information Processing\nSystems, volume 26. Curran Associates, Inc., 2013.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Embedding entities and relations for learning and inference in\nknowledge bases.",
+                "author": "Bishan Yang, Wen-tau Yih, Xiaodong He, Jianfeng Gao, and Li Deng.",
+                "venue": "In Yoshua Bengio and Yann LeCun, editors, 3rd International\nConference on Learning Representations, ICLR 2015, San Diego, CA, USA, May\n7-9, 2015, Conference Track Proceedings, 2015.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Complex embeddings for simple link prediction.",
+                "author": "Théo Trouillon, Johannes Welbl, Sebastian Riedel, Eric Gaussier, and Guillaume\nBouchard.",
+                "venue": "In Maria Florina Balcan and Kilian Q. Weinberger, editors,\nProceedings of The 33rd International Conference on Machine Learning,\nvolume 48 of Proceedings of Machine Learning Research, pages\n2071–2080, New York, New York, USA, 20–22 Jun 2016. PMLR.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Incorporating literals into knowledge graph embeddings.",
+                "author": "Agustinus Kristiadi, Mohammad Asif Khan, Denis Lukovnikov, Jens Lehmann, and\nAsja Fischer.",
+                "venue": "In Chiara Ghidini, Olaf Hartig, Maria Maleshkova, Vojtěch\nSvátek, Isabel Cruz, Aidan Hogan, Jie Song, Maxime Lefrançois, and\nFabien Gandon, editors, The Semantic Web – ISWC 2019, pages 347–363,\nCham, 2019. Springer International Publishing.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Link prediction on heterophilic graphs via disentangled\nrepresentation learning, 2022.",
+                "author": "Shijie Zhou, Zhimeng Guo, Charu Aggarwal, Xiang Zhang, and Suhang Wang.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Early vs late fusion in multimodal convolutional neural networks.",
+                "author": "Konrad Gadzicki, Razieh Khamsehashari, and Christoph Zetzsche.",
+                "venue": "In 2020 IEEE 23rd International Conference on Information\nFusion (FUSION), pages 1–6, 2020.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Pytorch: An imperative style, high-performance deep learning library,\n2019.",
+                "author": "Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory\nChanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, Alban\nDesmaison, Andreas Köpf, Edward Yang, Zach DeVito, Martin Raison, Alykhan\nTejani, Sasank Chilamkurthy, Benoit Steiner, Lu Fang, Junjie Bai, and Soumith\nChintala.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Fast graph representation learning with PyTorch Geometric.",
+                "author": "Matthias Fey and Jan E. Lenssen.",
+                "venue": "In ICLR Workshop on Representation Learning on Graphs and\nManifolds, 2019.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.03769v1",
+    "Chart": [
+        "3(a)",
+        "3(b)",
+        "4(a)",
+        "4(b)",
+        "5(a)",
+        "5(b)",
+        "6(a)",
+        "6(b)",
+        "6(d)"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "3.1": [
+                "A Bill of Material (BOM), is a multilevel hierarchical tree, enumerates the necessary parts or components for constructing a machine or assembly, along with unique identifiers and corresponding quantities for each components.",
+                "We use standardized part identifiers to merge different Bills of Materials (BOMs) and build a Machine Knowledge Graph (MKG).",
+                "We represent the connection between components with \"connectedTo\" relationship in the graph.",
+                "This method helps us track components that are commonly used in multiple assemblies.",
+                "Figure 1 illustrates the process of merging two BOMs and shows that no two connected components are similar in function or form (non-homophilous graph property).",
+                "Generally, all BOMs are integrated into a single graph structure to produce the final Machine Knowledge Graph (MKG).",
+                "Each node in the graph represents an individual machine component, while the edges indicate whether one component is composed of another.",
+                "To simplify the knowledge graph and enable the application of existing algorithms for evaluation, we have omitted the quantity information for each components.",
+                "Additionally, each node in the graph has associated metadata represented as key-value pairs.",
+                "For example, a SSD is described with its form factor (e.g., 2.5 IN), height (e.g., 6.8), height unit (e.g., mm), interface bandwidth (e.g., 6), interface bandwidth unit (e.g., Gbit/s), interface type (e.g., SATA), storage capacity (e.g., 960), and storage capacity unit (e.g., GB) etc.",
+                "In our work, we consider BOMs of computing machines (Servers), that consist of more than 250+ different component types.",
+                "The depth of a server BOM is a maximum of 10, encompassing components ranging from Solid State Drives and Processors to smaller components such as Capacitors and Resistors.",
+                "However, as with other knowledge graphs, many metadata entries are not informative, missing or inaccurate."
+            ]
+        },
+        "3(a)": {
+            "6.1": [
+                "The outcomes of our experiments on the Link Prediction task are consolidated in Table 2 .",
+                "LiteralIE [47 ] improves latent feature methods with node features, hence we have only reported the results of literal enriched feature methods.",
+                "Our proposed approach shows significantly improved results.",
+                "Our findings indicate that biased negative sampling further improves the metrics than random sampling methods.",
+                "By incorporating node feature information and negative samples, as depicted in Figure 3 , our approach refines the embeddings of nodes in non-homophilous setting."
+            ]
+        },
+        "3(b)": {
+            "6.1": [
+                "The outcomes of our experiments on the Link Prediction task are consolidated in Table 2 .",
+                "LiteralIE [47 ] improves latent feature methods with node features, hence we have only reported the results of literal enriched feature methods.",
+                "Our proposed approach shows significantly improved results.",
+                "Our findings indicate that biased negative sampling further improves the metrics than random sampling methods.",
+                "By incorporating node feature information and negative samples, as depicted in Figure 3 , our approach refines the embeddings of nodes in non-homophilous setting."
+            ]
+        },
+        "4(a)": {
+            "6.2": [
+                "In this section, we explore the impact of negative sample selection on the Mean Reciprocal Rank (MRR) by varying from 1 to 10.",
+                "Conducting experiments under the conditions outlined in the Experimental Setup section, we find that biased negative sampling consistently outperforms random sampling and led to faster convergence, as depicted in Figure 4 ."
+            ]
+        },
+        "4(b)": {
+            "6.2": [
+                "In this section, we explore the impact of negative sample selection on the Mean Reciprocal Rank (MRR) by varying from 1 to 10.",
+                "Conducting experiments under the conditions outlined in the Experimental Setup section, we find that biased negative sampling consistently outperforms random sampling and led to faster convergence, as depicted in Figure 4 ."
+            ]
+        },
+        "5(a)": {},
+        "5(b)": {},
+        "6(a)": {},
+        "6(b)": {},
+        "6(c)": {},
+        "6(d)": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "5.1": [
+                "The Product Bill of Material (BOM) data is of a highly sensitive nature and, as such, is not readily accessible in open-source forums for research purposes.",
+                "In order to assess the performance of our proposed model, we constructed a Machine Knowledge Graph encompassing various computing machine configurations.",
+                "This graph encompasses more than 1700 BOM structures, derived from internal sources.",
+                "Each individual component within the BOM is characterized by both numerical and textual features, such as Capacity, Capacity Unit, Processor Core Count, Processor Brand, and Processor Clock Speed, among others.",
+                "Comprehensive statistics of the dataset are provided in the accompanying table, with the dataset’s statistics presented in Table 1 .",
+                "To ensure a robust comparison with existing Link Prediction models, inclusive of those incorporating node feature information, we have considered the edges in the BOM as directed and assigned them with a \"connectedTo\" edge type.",
+                "For components that qualify as substitutes, we have assigned a \"similarTo\" edge type.",
+                "This methodology ensures that our model’s performance can be evaluated in a manner that is consistent with established methodologies."
+            ]
+        },
+        "2": {
+            "6.1": [
+                "The outcomes of our experiments on the Link Prediction task are consolidated in Table 2 .",
+                "LiteralIE [47 ] improves latent feature methods with node features, hence we have only reported the results of literal enriched feature methods.",
+                "Our proposed approach shows significantly improved results.",
+                "Our findings indicate that biased negative sampling further improves the metrics than random sampling methods.",
+                "By incorporating node feature information and negative samples, as depicted in Figure 3 , our approach refines the embeddings of nodes in non-homophilous setting."
+            ]
+        },
+        "3": {
+            "6.3": [
+                "We analyze the latent space learned by DistMult-Ensemble and DistMult-Ensemble (Biased) samples for qualitative investigations.",
+                "We analyzed three components: a processor, a hard disk drive, and a resistor, each with varying units of attributes.",
+                "Using the component’s embeddings and cosine distance as a measure, we found similar components.",
+                "The model successfully identified similar processors based on core count without explicit signals.",
+                "The model recognized unit equivalences of hard disk drive, matching 2000GB drives with 2TB and 7200 RPM with 7.2K RPM ones.",
+                "(Please refer to Table 3 ) The resistor, not often altered post-manufacturing, provides a unique case.",
+                "It lacks positive samples, but our model with negative samples still offers a solid match, underscoring the importance of negative samples in identifying similar components without existence of positive dataset.",
+                "Our top three results demonstrate that the model learns effective latent representation.",
+                "The model results are utilized to identify similar components with environmental impact data, estimating the environmental impact of components with no or limited data."
+            ]
+        },
+        "4": {},
+        "5": {},
+        "6": {}
+    },
+    "image_result": {
+        "3(a)": {
+            "6.1": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "3(b)": {
+            "6.1": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "4(a)": {
+            "6.2": {
+                "related_sentences_ids": [
+                    0,
+                    1
+                ]
+            }
+        },
+        "4(b)": {
+            "6.2": {
+                "related_sentences_ids": [
+                    1
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5.1": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "2": {
+            "6.1": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3,
+                    4
+                ]
+            }
+        },
+        "3": {
+            "6.3": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,723 @@
+{
+    "title": "Enhancing Fine-Grained Visual Recognition in the Low-Data Regime Through Feature Magnitude Regularization",
+    "abstract": "Training a fine-grained image recognition model with limited data presents a significant challenge, as the subtle differences between categories may not be easily discernible amidst distracting noise patterns. One commonly employed strategy is to leverage pretrained neural networks, which can generate effective feature representations for constructing an image classification model with a restricted dataset. However, these pretrained neural networks are typically trained for different tasks than the fine-grained visual recognition (FGVR) task at hand, which can lead to the extraction of less relevant features. Moreover, in the context of building FGVR models with limited data, these irrelevant features can dominate the training process, overshadowing more useful, generalizable discriminative features.\nOur research has identified a surprisingly simple solution to this challenge: we introduce a regularization technique to ensure that the magnitudes of the extracted features are evenly distributed. This regularization is achieved by maximizing the uniformity of feature magnitude distribution, measured through the entropy of the normalized features. The motivation behind this regularization is to remove bias in feature magnitudes from pretrained models, where some features may be more prominent and, consequently, more likely to be used for classification. Additionally, we have developed a dynamic weighting mechanism to adjust the strength of this regularization throughout the learning process. Despite its apparent simplicity, our approach has demonstrated significant performance improvements across various fine-grained visual recognition datasets.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "###figure_1### Fine-grained visual recognition (FGVR) involves the classification of a large number of groups that differ only subtly from each other. Differentiating these classes often requires sensitivity to specific features in small regions of an image. For a bird, the difference between the two species may lie in the subtle differences between their beaks or feather-tips [32  ###reference_b32###]. Training a model to discover these features is further complicated by the fact that there is often a dearth of data available for training. The more specialized the dataset, the more difficult it is to find the expertise to label the images [30  ###reference_b30###, 31  ###reference_b31###]. A model trained on a limited FGVR dataset can often be sidetracked by irrelevant details, such as background features in an image.\nMany foundational vision models exist and have demonstrated success across various downstream tasks [2  ###reference_b2###, 5  ###reference_b5###, 4  ###reference_b4###, 13  ###reference_b13###]. When applied to FGVR tasks, these models can deliver reasonable results even though they are not specifically tailored for FGVR [29  ###reference_b29###, 33  ###reference_b33###, 18  ###reference_b18###]. The challenge arises because these models, while robust, are not optimized for FGVR’s unique requirements. Consequently, when these models are fine-tuned using a limited number of labeled samples for FGVR, there is a risk that the most transferable and distinctive features crucial for FGVR may not be effectively emphasized. Additionally, there is a concern that these models may inherit bias from their pretraining phase. One particular form of bias manifests in the feature magnitudes, where certain dimensions of the feature space are more likely to exhibit significant values. Consequently, these dimensions are more likely to be utilized if they exhibit discriminative patterns within the training dataset. However, when dealing with a small training dataset, the identified discriminative features may not generalize well to unseen test images. For instance, these features may overly focus on background regions, which is not conducive to accurate FGVR, as presented in Figure 1  ###reference_###.\nIn this study, we propose a compellingly straightforward approach to enhance fine-grained image recognition when working with sparse data. Our method introduces a regularization strategy known as Feature Magnitude Regularization (FMR), which aims to equalize the distribution of feature magnitudes across the model.\nBy computing the entropy of normalized features and striving to maximize this entropy, we ensure a more balanced feature representation. This approach is specifically designed to encourage an equitable importance among all features during the training process, thus mitigating potential biases in feature magnitudes. An important consideration when applying this regularization is how to adjust its strength effectively.\nInstead of employing a fixed weight for the regularization, we have developed a dynamic weighting mechanism that adapts the strength of regularization as the learning process unfolds. To achieve this, we set the regularization strength in proportion to the disparity between the current entropy of feature magnitude distribution and its maximum value. This encourages stronger regularization when the feature magnitude distribution deviates significantly from uniformity, ensuring that our approach remains effective throughout the whole training procedure.\nWe performed extensive experimental evaluations on several popular fine-grained visual recognition benchmarks. Our experiments clearly demonstrate that the proposed method yields substantial improvements over conventional fine-tuning techniques when working with limited data. Furthermore, our approach exhibits favorable performance compared to other methods specifically designed to enhance the fine-tuning of pretrained models with a limited amount of data."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Works",
+            "text": "FGVR is concerned with the classification of multiple fine-subcategories of a larger group. There have been attempts to address this problem as far back as 25 years ago [17  ###reference_b17###, 32  ###reference_b32###]. The advent of deep learning [20  ###reference_b20###] provided a powerful tool to address this problem.\nApproaches tend to be grouped into the following two areas: Recognition by Localization-Classification Sub-networks [28  ###reference_b28###, 34  ###reference_b34###] and Recognition by End-to-End Feature Encoding [24  ###reference_b24###, 36  ###reference_b36###, 23  ###reference_b23###].\nRecognition by Localization-Classification Sub-networks work [28  ###reference_b28###, 34  ###reference_b34###] by attempting to locate key parts of an image, such as a bird’s beak, and extracting feature vectors describing each part. These feature vectors, along with feature vectors describing global aspects of the image, are then passed to sub-networks, whose job is to perform classification. Examples include R-CNN [12  ###reference_b12###], FCN [25  ###reference_b25###], and Faster R-CNN [27  ###reference_b27###]. Another more recent example is SAM-Bilinear [29  ###reference_b29###], which uses a self-boosting mechanism to build up an understanding of which regions of an image are relevant for the FGVR task.\nRecognition by End-to-End Feature Encoding is about guiding convolutional neural networks (CNNs) to learn features from an input that provides enough discriminative information to allow for distinguishing subtle differences between similar classes. Methods of achieving this include higher-order feature interactions and novel loss functions. Higher-order feature interaction-based methods involve mining higher-order feature statistics from deeper convolution layers to extract useful descriptions of object parts [24  ###reference_b24###, 36  ###reference_b36###]. Bilinear Convolutional Neural Networks (B-CNNs) [23  ###reference_b23###] use two CNNs whose outputs at each location combined to form a bilinear feature representation.\nAnother popular method for boosting FGVR performance is through the introduction of loss functions. These functions may attempt to reduce the confidence of predictions by the model [9  ###reference_b9###] or to learn correlations between feature regions [11  ###reference_b11###, 38  ###reference_b38###]. In addition, there are techniques like MC-Loss [3  ###reference_b3###], which attempt to locate harder classes and boost their gradients to encourage learning of the harder classes. Finally, there are losses that attempt to do a better job exploiting the knowledge already contained in a pre-trained model. L2-SP [21  ###reference_b21###] uses a simple L2 penalty to encourage similarity between the final weights after target dataset training and the initial weights before training. DELTA [22  ###reference_b22###] encourages a similarity between the output of the encoder before and after training on carefully selected features using channel-wise attention. Batch Spectral Shrinkage (BSS) [6  ###reference_b6###] attempts to avoid negative transfer by suppressing smaller singular value components. Co-Tuning [35  ###reference_b35###] sets out to establish the relationship between the source dataset classes and the target dataset classes, converting one-hot vectors across the logits for one dataset to probability distributions across the logits for the other dataset. It then trains both tasks in tandem. MaxEnt [10  ###reference_b10###] used Kullback–Leibler divergence to encourage the entropy across the logits to be as high as possible, thus reducing unwarranted confidence in the classifier.\nThese loss-based techniques are the most similar to our own work and will form a basis of comparison in Section 4  ###reference_###."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Method Overview",
+            "text": "Our method tackles the challenge of training a fine-grained image classification model when the available dataset has a limited number of training samples.\nThe overall structure of our technique is depicted in Figure 2  ###reference_###. As illustrated, our approach involves the introduction of an extra loss term alongside the standard cross-entropy loss typically used in supervised learning. After extracting features from the network backbone , we begin by applying softmax normalization to these features, transforming them into a representation resembling a probability distribution. Subsequently, we calculate the negative entropy of this distribution-like representation and employ it as a form of regularization loss, using a dynamically calculated weighting.\nThe following sub-sections describe our proposed network and go into more detail about the feature magnitude regularization (FMR) training process."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Feature Magnitude Bias",
+            "text": "Utilizing pretrained models has become a common practice when developing image classification systems with limited training data [1  ###reference_b1###, 15  ###reference_b15###, 29  ###reference_b29###]. These pretrained models provide high-quality feature representations and effectively capture the visual content of images. Nevertheless, it is important to notice that pretrained models are typically trained on image datasets that may differ significantly from the specific fine-grained recognition task at hand. This disparity can potentially introduce bias into the feature representations, where certain visual elements are more prominently represented in the resulting features. However, these visually dominant elements may not necessarily be relevant or useful for the downstream task. It might be expected that these features would either go unused by a classifier trained on the downstream task data or be suppressed during training. However, our initial investigations indicate otherwise.\nFigure 1  ###reference_### illustrates a specific scenario to highlight our observations. The upper portion of Figure 1  ###reference_### displays a feature magnitude histogram derived from the pretrained model (i.e., ResNet-50). It is evident that certain feature dimensions exhibit significantly higher magnitudes compared to others. When we employ class activation mapping (CAM) [37  ###reference_b37###] to investigate the image regions contributing to these features, we discover that some of these features (highlighted in red dashed boxes) do not correspond to regions of interest on the object.\nHowever, when we proceed to train a linear classifier using these features (a.k.a linear probing), we notice that the classifier does not heavily downweight these particular features, as shown in the middle row of Figure 1  ###reference_###. This suggests that despite these features being less relevant to the intended concept for recognition, they can still appear to be discriminative in the context of a small-size training dataset. This situation can mislead the model into relying on these less pertinent features for making final predictions."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Feature Magnitude Regularization",
+            "text": "To mitigate the feature magnitude bias inherent in a pre-trained model, we introduce a feature magnitude regularization loss. Initially, we normalize the features using the Softmax operation, which can be expressed as:\nwhere  indicates the value of the -th dimension of the feature .\nThis operation produces a pseudo-probability distribution . We then apply the negative entropy to form a loss term :\nwhere  is a weighting coefficient.\nPlease note that when we minimize , we are essentially encouraging the pseudo-distribution  to closely resemble a uniform distribution. In other words, this optimization aims to ensure that the distribution of magnitudes for the unnormalized features becomes as uniform as possible.\n###figure_2###"
+        },
+        {
+            "section_id": "3.3.1",
+            "parent_section_id": "3.3",
+            "section_name": "3.3.1 Dynamic Coefficient Tuning",
+            "text": "The choice of  for  is very important to the successful application of FMR when fine-tuning. A  that is too strong will clobber even useful features, resulting in an uninteresting uniform feature distribution. Moreover, the optimal  value varies from dataset to dataset and throughout the training process itself. In Subsection 4.3.2  ###reference_.SSS2### below, we explore this in more detail.\nTo address these challenges, we introduce a dynamic weighting mechanism to adjust the value of  throughout the learning process as follows:\nwhere  is a constant,  is determined by a running average of recent feature vectors’ calculated entropies and  is the maximum possible entropy for a given feature vector size, calculated by:\nThe initial entropy is obtained before the training begins by:\nwhere  is the total number of training dataset.\nWe have set the value of  to  in this study, which is optimal in all cases.\nThe above dynamic weighting scheme can be intuitively understood as follows:  is the maximal amount of entropy increase we could have during the optimization process and  denotes the progress that is still to be made toward the target. The effect of this equation is that the value of  is high when there is a large difference between  and  and reduces as  increases. The reduced pressure allows  to do its job unmolested.\nThrough empirical analysis, we observe that this dynamic weighting scheme leads to substantial performance improvements compared to its static counterpart, as detailed in Section 4.3.2  ###reference_.SSS2###. This finding implies that it may be necessary to apply varying levels of regularization during different stages of optimization. In the initial phases, stronger regularization is required to correct feature magnitude bias. As the feature magnitude distribution becomes more uniform, it becomes unnecessary to further pursue uniformity."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "In this section, we evaluate the performance of FMR for three fine-grained visual recognition datasets, as well as on a much larger dataset. The details of these datasets are described in Subsection 4.1  ###reference_###. In Subsection 4.2  ###reference_###, we present our obtained performance, along with comparisons to other state-of-the-art methods. In Subsection 4.3.1  ###reference_.SSS1###, we explore how the pretraining source can affect FMR’s usefulness.\nIn Subsection 4.3.2  ###reference_.SSS2###, we explore the effect that varying the weighting of the FMR loss has on training outcomes.\nFinally, in Subsection 4.4  ###reference_###, we discuss how FMR leads to better classification outcomes. The source code behind these experiments is available at\nhttps://github.com/avichapman/feature-magnitude-regularization  ###reference_itude-regularization###."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Datasets and Experimental Details",
+            "text": ""
+        },
+        {
+            "section_id": "4.1.1",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.1 Datasets",
+            "text": "We applied FMR to four popular FGVR datasets: CUB200 [32  ###reference_b32###], Stanford Cars [19  ###reference_b19###], FGVC-Aircraft [26  ###reference_b26###] and iNaturalist [16  ###reference_b16###]. Due to limited computing resources, we used a subset of iNaturalist consisting of the Order Passeriformes. Please see Table 1  ###reference_### for details.\nTo explore the applicability of FMR in low data regimes, we used subsets of the datasets consisting of 15%, 30%, 50% and 100% of the data.\n###table_1###"
+        },
+        {
+            "section_id": "4.1.2",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.2 Implementation Details",
+            "text": "Our experiments were conducted using PyTorch, employing a ResNet-50 [14  ###reference_b14###] pretrained on ImageNet [8  ###reference_b8###] as the backbone network denoted as . Each experimental configuration was repeated three times with and without utilizing the FMR loss. The trade-off parameter  for the dynamic loss is set to 50 for all datasets and experiments.\nFollowing [29  ###reference_b29###], the training images were resized to 256256 pixels and randomly cropped into 224224 pixel patches. These patches were then subjected to random horizontal flips and RandAugment [7  ###reference_b7###]. We utilized an SGD Optimizer with a batch size of , a learning rate of , a momentum of , and a weight decay of .\nDuring testing, we followed the approach of [29  ###reference_b29###], which involved taking five patches and their horizontal reflections, subsequently averaging the predictions obtained from all ten patches."
+        },
+        {
+            "section_id": "4.1.3",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.3 Compared Algorithms",
+            "text": "We conducted a performance comparison between FMR and several popular methods for supervised fine-grained visual recognition techniques:\nSAM - Bilinear [29  ###reference_b29###], described above, is the state-of-the-art method for FGVR in the low data regime111\nIt is important to clarify that our experiment aims to assess learning algorithms in scenarios with limited data availability. As such, we do not engage in direct comparisons with studies that concentrate on the development of network architectures specifically for the FGVR task. Furthermore, SAM-Bilinear [29  ###reference_b29###] has already demonstrated superior performance over various existing FGVR approaches. To maintain a focused and succinct comparison, we have chosen not to include the performance of those additional methods in this study.\n. Bilinear Convolutional Neural Networks (B-CNNs) [23  ###reference_b23###] involve passing an image through two Convolutional Neural Networks (CNNs). We compared our results with those reported by Shu et al. [29  ###reference_b29###] who re-implemented this technique using ResNet-50. We also compared against\nL2-SP [21  ###reference_b21###],\nDELTA [22  ###reference_b22###] and\nBatch Spectral Shrinkage (BSS) [6  ###reference_b6###], which are all described above.\nCo-Tuning [35  ###reference_b35###] establishes a relationship between the source dataset classes and the target dataset classes. It converts one-hot vectors across the logits for one dataset into probability distributions across the logits for the other dataset and trains both tasks simultaneously. MaxEnt [10  ###reference_b10###] is most similar to our work. We implemented their technique for comparison with ours.\nMeanwhile, the performance of naive Fine-Tuning of a pretrained model on the training data is also reported for a reference base and denoted as FT Baseline."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Standard FGVR Benchmarks",
+            "text": "Our experimental results demonstrate the efficacy of FMR. We first present our results on CUB200, Stanford Cars and FGVC-Aircraft in Table 2  ###reference_###.\nAs seen, the proposed methods achieve superior performance compared to existing approaches. For example, at the 15% training set size for CUB200, FMR achieves a significant lead with an accuracy of 61.30%, outperforming the next best method (MaxEnt) by nearly +7%. This trend of superior performance continues across all training set sizes. These results highlight the exceptional ability of the proposed FMR to enhance FGVR with various degrees of data availability, demonstrating its robustness and effectiveness in different training contexts.\nWe also set out to demonstrate the use of FMR on a much larger dataset. We tested FMR on the subset order Passeriformes in the iNaturalist Dataset [16  ###reference_b16###] with the same label percentages as we used above. The results can be found in the right-most columns of Table 2  ###reference_###. FMR again demonstrates superior performance. These results show that FMR works in datasets with larger scale as well.\n###figure_3###"
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Ablation Studies",
+            "text": ""
+        },
+        {
+            "section_id": "4.3.1",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.1 The Impact of Pretraining Paradigm",
+            "text": "Given the effectiveness of the proposed FMR in mitigating bias in pretrained models, it’s pertinent to explore its impact in relation to the pretraining paradigm used for initial model training.\nWe conducted two experimental trials to examine this: one where FMR was applied to DINO [2  ###reference_b2###], a widely recognized self-supervised (unsupervised) method for pretraining a model, and another involving a model with randomly initialized weights, which lacks pretraining and, theoretically, any inherent feature magnitude bias from such a process. To prevent overfitting, especially given our smaller dataset compared to ImageNet, we opted for ResNet-18 for training from scratch.\nThe results, as illustrated in Table 3  ###reference_###, are revealing. FMR demonstrated a comparable level of improvement in both supervised and DINO pretrained models, suggesting that the issue of feature magnitude bias might be present even in self-supervised learning models. Intriguingly, when applied to the model trained from scratch, FMR’s contribution was minimal, leading to similar outcomes regardless of its use. This aligns with our hypothesis that FMR effectively counters feature magnitude bias inherent in the pretrained models; absent such pretraining, this bias diminishes, rendering FMR less impactful."
+        },
+        {
+            "section_id": "4.3.2",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.2 Dynamic Weighting vs. Static Weighting",
+            "text": "###figure_4### In this section, we explore the impact of employing a dynamic weighting scheme for the proposed feature magnitude regularization module. Specifically, we compare it with an alternative approach that employs a static weighting scheme. We conduct experiments on two datasets, CUB200 and FGVC Aircraft, using two different pretrained backbones. For these experiments, we focus on the scenario where only 10% of the labeled training data is available. In total, we perform four experiments, varying the FMR weighting coefficient  from 10 to 1000. We record the performance achieved under each  value, generating a performance curve. Additionally, we plot a dash line representing the accuracy obtained by using our proposed dynamic weighting scheme (with ) for comparison. The results are depicted in Figure 3  ###reference_###.\nFigure 3  ###reference_### clearly illustrates that the choice of  significantly impacts the performance. Interestingly, we observe that irrespective of the static  value chosen, its highest performance consistently falls below that achieved using the dynamic weighting scheme. The performance gap can be substantial, reaching almost 10% in cases such as when the experiments are conducted with the CUB200 dataset using DINO pretrained ResNet-50 as the backbone. These results provide compelling evidence for the advantages of our proposed dynamic weighting scheme."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Analysis of FMR",
+            "text": ""
+        },
+        {
+            "section_id": "4.4.1",
+            "parent_section_id": "4.4",
+            "section_name": "4.4.1 Encouraging Learning of Generalizable Features",
+            "text": "The motivation behind the proposed method is to address the feature magnitude bias problem commonly encountered in pretrained models. The underlying expectation is that by incorporating the proposed Feature Magnitude Regularization, the model can focus on utilizing more generalizable features while filtering out distracting ones. To quantitatively assess the impact of FMR on the acquisition of more generalizable features, we devise the following experiment.\nFor both the baseline fine-tuning method and the FMR method, we fix the feature extractor after training on the downstream task dataset. Subsequently, we train two linear classifiers using the features extracted from the backbone: one is trained on the training set, and the other is trained on the testing set. This approach allows us to assess the significance of each feature in distinguishing between data points in the training set and the testing set. Specifically, the weight of the first linear classifier indicates the feature’s importance in separating data from the training set, while the weight of the second linear classifier reflects its importance in separating data from the testing set. If a feature exhibits a high degree of generalizability, both classifier weights should have large values, indicating that the feature is deemed important for distinguishing both training and testing data.\nWe introduce a measurement that assesses the percentage of top-k weighted features from the training set that also appear in the top-k weighted features of the testing set. A higher percentage indicates the identification of more generalizable features. We present the results for various values of k, and these results are visualized in Figure 5  ###reference_###. Observing the results, it is evident that the curve associated with the FMR consistently remains above that of the fine-tuning baseline. This trend implies that FMR contributes to the model’s ability to recognize more generalizable features\nWe therefore selected the top- features by magnitude (averaged across the classes) from the classifier trained on the training set and counted the number  of features that also appeared in the top- for the testing set. This gave us a percentage - . We repeated this exercise with many values of .\n###figure_5### The results can be seen in Figure 5  ###reference_###. This shows that FMR consistently results in the selection of more generalizable features with higher weightings."
+        },
+        {
+            "section_id": "4.4.2",
+            "parent_section_id": "4.4",
+            "section_name": "4.4.2 Visualization of the contribution of the top features",
+            "text": "Finally, we employ visualization techniques to gain insights into the image regions that influence the top features learned through different methods. To quantitatively measure the contribution of these top features, we establish the following approach.\nFor a sample belonging to a specific class, we compute the element-wise product between the feature and its corresponding class weight. This element-wise product reveals the contribution of each dimension to the logit score for that particular class, effectively creating a dimension-wise contribution vector (DCV). Subsequently, we calculate the class-wise mean of the DCV and rank the top-k dimensions within this mean vector. For each sample within the class, we compute the average of the top 5 DCVs to assess the contribution of the top features to the prediction score. We then apply CAM using this average of the top 5 DCVs to identify the corresponding image regions.\nFigure 4  ###reference_### displays the heat maps visualizing the corresponding image regions obtained from both the fine-tuning baseline approach and our FMR approach. It is evident that our FMR method frequently attend object region whereas the fine-tuned counterpart occasionally directs attention to areas outside of the object.\nCombining the outcomes presented in Figure 5  ###reference_### with the visualizations in Figure 4  ###reference_###, these findings provide insights into the characteristics of FMR and its effectiveness in enhancing the generalization performance for fine-grained visual recognition."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusions",
+            "text": "In this study, a novel approach named Feature Magnitude Regularization (FMR) was introduced to improve fine-grained image recognition, especially in low-data scenarios. FMR effectively equalizes feature magnitudes, addressing issues arising from dominant features in pre-trained models. This method dynamically adjusts regularization strength based on feature magnitude distribution, leading to more balanced feature representations and improved model performance. Experimental results across various datasets confirmed FMR’s superiority over traditional fine-tuning methods, showcasing its potential to enhance image recognition accuracy and generalizability in challenging data-limited environments."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S4.T1.1\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll ltx_border_t\" id=\"S4.T1.1.1.1\" style=\"padding-bottom:0.0pt;\">Dataset</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.2\" style=\"padding-bottom:0.0pt;\">Classes</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T1.1.1.3\" style=\"padding-bottom:0.0pt;\">Training Set</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" id=\"S4.T1.1.1.4\" style=\"padding-bottom:0.0pt;\">Test Set</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll ltx_border_tt\" id=\"S4.T1.1.2.1\">CUB200 <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib32\" title=\"\">32</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.1.2.2\">200</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T1.1.2.3\">5,994</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_tt\" id=\"S4.T1.1.2.4\">5,794</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll\" id=\"S4.T1.1.3.1\">Stanford Cars <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib19\" title=\"\">19</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.2\">196</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.3.3\">8,144</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T1.1.3.4\">8,041</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll\" id=\"S4.T1.1.4.1\">FGVC-Aircraft <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib26\" title=\"\">26</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.2\">100</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T1.1.4.3\">6,667</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T1.1.4.4\">3,333</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_ll\" id=\"S4.T1.1.5.1\">\n<span class=\"ltx_text\" id=\"S4.T1.1.5.1.1\"></span> <span class=\"ltx_text\" id=\"S4.T1.1.5.1.2\">\n<span class=\"ltx_tabular ltx_align_middle\" id=\"S4.T1.1.5.1.2.1\">\n<span class=\"ltx_tr\" id=\"S4.T1.1.5.1.2.1.1\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S4.T1.1.5.1.2.1.1.1\">iNaturalist</span></span>\n<span class=\"ltx_tr\" id=\"S4.T1.1.5.1.2.1.2\">\n<span class=\"ltx_td ltx_nopad_r ltx_align_center\" id=\"S4.T1.1.5.1.2.1.2.1\">(Passeriformes)</span></span>\n</span></span> <span class=\"ltx_text\" id=\"S4.T1.1.5.1.3\"></span> <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib16\" title=\"\">16</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.1.5.2\">678</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T1.1.5.3\">33,900</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_rr\" id=\"S4.T1.1.5.4\">6,780</td>\n</tr>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Fine-Grained Visual Recognition Dataset Details</figcaption>\n</figure>",
+            "capture": "Table 1: Fine-Grained Visual Recognition Dataset Details"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T2.3\" style=\"width:575.6pt;height:158.4pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-71.9pt,19.8pt) scale(0.8,0.8) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S4.T2.3.1\">\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.1\">\n<td class=\"ltx_td ltx_border_ll ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S4.T2.3.1.1.2\">CUB200</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S4.T2.3.1.1.3\">Stanford Cars</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S4.T2.3.1.1.4\">FGVC Aircraft</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" colspan=\"4\" id=\"S4.T2.3.1.1.5\">iNaturalist (Passeriformes)</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.2\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r\" id=\"S4.T2.3.1.2.1\" style=\"padding-bottom:0.0pt;\">Method</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.2\" style=\"padding-bottom:0.0pt;\">15%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.3\" style=\"padding-bottom:0.0pt;\">30%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.4\" style=\"padding-bottom:0.0pt;\">50%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.2.5\" style=\"padding-bottom:0.0pt;\">100%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.6\" style=\"padding-bottom:0.0pt;\">15%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.7\" style=\"padding-bottom:0.0pt;\">30%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.8\" style=\"padding-bottom:0.0pt;\">50%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.2.9\" style=\"padding-bottom:0.0pt;\">100%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.10\" style=\"padding-bottom:0.0pt;\">15%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.11\" style=\"padding-bottom:0.0pt;\">30%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.12\" style=\"padding-bottom:0.0pt;\">50%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.2.13\" style=\"padding-bottom:0.0pt;\">100%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.14\" style=\"padding-bottom:0.0pt;\">15%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.15\" style=\"padding-bottom:0.0pt;\">30%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.2.16\" style=\"padding-bottom:0.0pt;\">50%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T2.3.1.2.17\" style=\"padding-bottom:0.0pt;\">100%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.3\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r ltx_border_tt\" id=\"S4.T2.3.1.3.1\">L<sup class=\"ltx_sup\" id=\"S4.T2.3.1.3.1.1\">2</sup>-SP <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib21\" title=\"\">21</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.2\">45.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.3\">57.78</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.4\">69.47</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T2.3.1.3.5\">78.44</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.6\">36.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.7\">60.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.8\">75.48</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T2.3.1.3.9\">86.58</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.10\">39.27</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.11\">57.12</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.12\">67.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T2.3.1.3.13\">80.98</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.14\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.15\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T2.3.1.3.16\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_tt\" id=\"S4.T2.3.1.3.17\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r\" id=\"S4.T2.3.1.4.1\">DELTA <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib22\" title=\"\">22</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.2\">46.83</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.3\">60.37</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.4\">71.38</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.4.5\">78.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.6\">39.37</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.7\">63.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.8\">76.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.4.9\">86.32</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.10\">42.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.11\">58.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.12\">68.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.4.13\">80.44</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.14\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.15\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.4.16\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T2.3.1.4.17\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.5\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r\" id=\"S4.T2.3.1.5.1\">BSS <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib6\" title=\"\">6</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.2\">47.74</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.3\">63.38</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.4\">72.56</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.5.5\">78.85</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.6\">40.57</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.7\">64.13</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.8\">76.78</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.5.9\">87.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.10\">40.41</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.11\">59.23</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.12\">69.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.5.13\">81.48</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.14\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.15\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.5.16\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T2.3.1.5.17\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.6\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r\" id=\"S4.T2.3.1.6.1\">Co-Tuning <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib35\" title=\"\">35</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.2\">52.58</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.3\">66.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.4\">74.64</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.6.5\">81.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.6\">46.02</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.7\">69.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.8\">80.66</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.6.9\">89.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.10\">44.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.11\">61.65</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.12\">72.73</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.6.13\">83.87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.14\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.15\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.6.16\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T2.3.1.6.17\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.7.1\">B-CNNs <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib23\" title=\"\">23</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.2\">49.12</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.3\">63.27</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.4\">73.70</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.7.5\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.6\">55.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.7\">76.42</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.8\">85.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.7.9\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.10\">55.06</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.11\">72.12</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.12\">79.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.7.13\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.14\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.15\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.7.16\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" id=\"S4.T2.3.1.7.17\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.8\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r\" id=\"S4.T2.3.1.8.1\">SAM bilinear <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib29\" title=\"\">29</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.2\">52.35</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.3\">65.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.4\">74.54</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.8.5\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.6\">57.42</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.7\">77.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.8\">85.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.8.9\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.10\">57.47</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.11\">73.43</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.12\">80.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.8.13\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.14\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.15\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.8.16\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T2.3.1.8.17\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r\" id=\"S4.T2.3.1.9.1\">MaxEnt <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01672v2#bib.bib10\" title=\"\">10</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.2\">54.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.3\">67.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.4\">75.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.9.5\">80.90</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.6\">60.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.7\">77.60</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.8\">85.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.9.9\">91.20</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.10\">54.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.11\">71.30</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.12\">78.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.3.1.9.13\">86.00</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.14\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.15\">-</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.3.1.9.16\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T2.3.1.9.17\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_ll ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.10.1\">FT Baseline</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.2\">50.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.3\">64.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.4\">74.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.10.5\">81.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.6\">52.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.7\">73.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.8\">83.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.10.9\">90.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.10\">53.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.11\">70.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.12\">77.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.3.1.10.13\">86.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.14\">15.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.15\">29.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.3.1.10.16\">39.60</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" id=\"S4.T2.3.1.10.17\">50.10</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.3.1.11\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_ll ltx_border_r\" id=\"S4.T2.3.1.11.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.1.1\">FMR (Ours)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.2.1\">61.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.3.1\">71.80</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.4.1\">78.20</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.3.1.11.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.5.1\">83.10</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.6.1\">64.40</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.7.1\">80.40</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.8.1\">87.20</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.3.1.11.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.9.1\">91.80</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.10.1\">60.20</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.11.1\">75.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.12\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.12.1\">81.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S4.T2.3.1.11.13\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.13.1\">87.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.14\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.14.1\">21.70</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.15\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.15.1\">35.50</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T2.3.1.11.16\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.16.1\">43.90</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_rr\" id=\"S4.T2.3.1.11.17\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.3.1.11.17.1\">52.80</span></td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Classification accuracy (%)  on four datasets.</figcaption>\n</figure>",
+            "capture": "Table 2: Classification accuracy (%)  on four datasets."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T3.1\" style=\"width:483.6pt;height:108pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(0.0pt,0.0pt) scale(1.0,1.0) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S4.T3.1.1\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.1\">\n<td class=\"ltx_td ltx_border_ll ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.1.1\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T3.1.1.1.2\">ResNet-50 Unsupervised with DINO</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T3.1.1.1.3\">ResNet-50 Supervised Pretrained</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_tt\" colspan=\"2\" id=\"S4.T3.1.1.1.4\">ResNet-18 With No Pretraining</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.2.1\" style=\"padding-bottom:0.0pt;\">Data Ratio</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.2\" style=\"padding-bottom:0.0pt;\">FT Baseline</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.2.3\" style=\"padding-bottom:0.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.2.3.1\">FMR (Ours)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.4\" style=\"padding-bottom:0.0pt;\">FT Baseline</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.2.5\" style=\"padding-bottom:0.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.2.5.1\">FMR (Ours)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.1.1.2.6\" style=\"padding-bottom:0.0pt;\">FT Baseline</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_t\" id=\"S4.T3.1.1.2.7\" style=\"padding-bottom:0.0pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.2.7.1\">FMR (Ours)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.3.1\">15%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T3.1.1.3.2\">30.30 ± 0.20</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.3.3.1\">45.30 ± 0.80</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T3.1.1.3.4\">50.90 ± 0.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.3.5.1\">61.30 ± 1.00</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S4.T3.1.1.3.6\">10.50 ± 0.50%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr ltx_border_tt\" id=\"S4.T3.1.1.3.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.3.7.1\">11.40 ± 0.40%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll ltx_border_r\" id=\"S4.T3.1.1.4.1\">30%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.2\">49.30 ± 0.50</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.1.1.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.4.3.1\">63.60 ± 1.20</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.4\">64.60 ± 0.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.1.1.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.4.5.1\">71.80 ± 0.30</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.4.6\">19.10 ± 0.40%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T3.1.1.4.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.4.7.1\">21.30 ± 0.30%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_ll ltx_border_r\" id=\"S4.T3.1.1.5.1\">50%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.2\">63.70 ± 0.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.1.1.5.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.3.1\">73.00 ± 0.20</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.4\">74.10 ± 0.40</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T3.1.1.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.5.1\">78.20 ± 0.30</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T3.1.1.5.6\">31.70 ± 0.60%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_rr\" id=\"S4.T3.1.1.5.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.5.7.1\">33.10 ± 0.70%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_ll ltx_border_r\" id=\"S4.T3.1.1.6.1\">100%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.6.2\">75.10 ± 1.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T3.1.1.6.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.3.1\">79.30 ± 1.00</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.6.4\">81.20 ± 0.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S4.T3.1.1.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.5.1\">83.10 ± 0.30</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S4.T3.1.1.6.6\">49.20 ± 1.00%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_rr\" id=\"S4.T3.1.1.6.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.1.1.6.7.1\">50.60 ± 0.30%</span></td>\n</tr>\n</table>\n</span></div>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>\nPerformance comparison of our FMR and fine-tuning baseline on CUB200 dataset under different pretrained methods.\n</figcaption>\n</figure>",
+            "capture": "Table 3: \nPerformance comparison of our FMR and fine-tuning baseline on CUB200 dataset under different pretrained methods.\n"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.01672v2_figure_1.png",
+            "caption": "Figure 1: Pre-existing bias in a training dataset can lead to classifiers focusing on features that are not important, often to the detriment of useful features. See more explanation in Section 3.2.",
+            "url": "http://arxiv.org/html/2409.01672v2/extracted/5839342/images/feature_weighting_problem_horizontal.png"
+        },
+        "2": {
+            "figure_path": "2409.01672v2_figure_2.png",
+            "caption": "Figure 2: Our approach introduces an auxiliary task that encourages the magnitudes of the feature vectors to have less variability. The weighting of the task is dynamically set during training.",
+            "url": "http://arxiv.org/html/2409.01672v2/extracted/5839342/images/fmr_model_with_dynamic_tuning.png"
+        },
+        "3": {
+            "figure_path": "2409.01672v2_figure_3.png",
+            "caption": "Figure 3: \nTest accuracy (%) ↑↑\\uparrow↑ comparison of FMR with the proposed dynamic coefficient tuning and with various fixed hyperparameter λ𝜆\\lambdaitalic_λ on CUB200 10% and FGVC Aircraft 10% datasets.",
+            "url": "http://arxiv.org/html/2409.01672v2/extracted/5839342/images/10_pc_lambda_plot.png"
+        },
+        "4": {
+            "figure_path": "2409.01672v2_figure_4.png",
+            "caption": "Figure 4: Some sample visualizations of FMR vs. Fine-Tuning Baseline. The FMR results are in column (c), while fine-tuning Baseline results are in column (b). In many cases, the fine-tuning baseline concentrates on incidental details of the background.",
+            "url": "http://arxiv.org/html/2409.01672v2/extracted/5839342/images/fmr_cam_mixed_4_datasets_2.png"
+        },
+        "5": {
+            "figure_path": "2409.01672v2_figure_5.png",
+            "caption": "Figure 5: The percentage of top-k𝑘kitalic_k weighted features from the training set that also appear in the top-k𝑘kitalic_k weighted features of the testing set.",
+            "url": "http://arxiv.org/html/2409.01672v2/extracted/5839342/images/cars_10pc_good_feature_percentage_in_top_k.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Big self-supervised models advance medical image classification.",
+                "author": "S. Azizi, B. Mustafa, F. Ryan, Z. Beaver, J. Freyberg, J. Deaton, A. Loh, A. Karthikesalingam, S. Kornblith, T. Chen, et al.",
+                "venue": "In Proceedings of the IEEE/CVF international conference on computer vision, pages 3478–3488, 2021.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Emerging properties in self-supervised vision transformers, 2021.",
+                "author": "M. Caron, H. Touvron, I. Misra, H. Jégou, J. Mairal, P. Bojanowski, and A. Joulin.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "The devil is in the channels: Mutual-channel loss for fine-grained image classification.",
+                "author": "D. Chang, Y. Ding, J. Xie, A. K. Bhunia, X. Li, Z. Ma, M. Wu, J. Guo, and Y.-Z. Song.",
+                "venue": "IEEE Transactions on Image Processing, 29:4683–4695, 2020.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "A simple framework for contrastive learning of visual representations, 2020.",
+                "author": "T. Chen, S. Kornblith, M. Norouzi, and G. Hinton.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Improved baselines with momentum contrastive learning, 2020.",
+                "author": "X. Chen, H. Fan, R. Girshick, and K. He.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Catastrophic forgetting meets negative transfer: Batch spectral shrinkage for safe transfer learning.",
+                "author": "X. Chen, S. Wang, B. Fu, M. Long, and J. Wang.",
+                "venue": "In H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett, editors, Advances in Neural Information Processing Systems, volume 32. Curran Associates, Inc., 2019.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Randaugment: Practical automated data augmentation with a reduced search space, 2019.",
+                "author": "E. D. Cubuk, B. Zoph, J. Shlens, and Q. V. Le.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Imagenet: A large-scale hierarchical image database.",
+                "author": "J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li, and L. Fei-Fei.",
+                "venue": "In 2009 IEEE Conference on Computer Vision and Pattern Recognition, pages 248–255, 2009.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Pairwise confusion for fine-grained visual classification, 2018.",
+                "author": "A. Dubey, O. Gupta, P. Guo, R. Raskar, R. Farrell, and N. Naik.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Maximum-entropy fine grained classification.",
+                "author": "A. Dubey, O. Gupta, R. Raskar, and N. Naik.",
+                "venue": "In S. Bengio, H. Wallach, H. Larochelle, K. Grauman, N. Cesa-Bianchi, and R. Garnett, editors, Advances in Neural Information Processing Systems, volume 31. Curran Associates, Inc., 2018.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Channel interaction networks for fine-grained image categorization, 2020.",
+                "author": "Y. Gao, X. Han, X. Wang, W. Huang, and M. R. Scott.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Rich feature hierarchies for accurate object detection and semantic segmentation, 2014.",
+                "author": "R. Girshick, J. Donahue, T. Darrell, and J. Malik.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Bootstrap your own latent: A new approach to self-supervised learning, 2020.",
+                "author": "J.-B. Grill, F. Strub, F. Altché, C. Tallec, P. H. Richemond, E. Buchatskaya, C. Doersch, B. A. Pires, Z. D. Guo, M. G. Azar, B. Piot, K. Kavukcuoglu, R. Munos, and M. Valko.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Deep residual learning for image recognition, 2015.",
+                "author": "K. He, X. Zhang, S. Ren, and J. Sun.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Fine-grained image classification via combining vision and language.",
+                "author": "X. He and Y. Peng.",
+                "venue": "In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition, pages 5994–6002, 2017.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "The inaturalist species classification and detection dataset, 2018.",
+                "author": "G. V. Horn, O. M. Aodha, Y. Song, Y. Cui, C. Sun, A. Shepard, H. Adam, P. Perona, and S. Belongie.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Effects of knowledge and development on subordinate level categorization.",
+                "author": "K. E. Johnson and A. T. Eilers.",
+                "venue": "Cognitive Development, 13(4):515–545, 1998.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "How to Fine-tune Models with Few Samples: Update, Data Augmentation, and Test-time Augmentation.",
+                "author": "Y. Kim, J. Oh, S. Kim, and S.-Y. Yun.",
+                "venue": "2022.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "3d object representations for fine-grained categorization.",
+                "author": "J. Krause, M. Stark, J. Deng, and L. Fei-Fei.",
+                "venue": "In 2013 IEEE International Conference on Computer Vision Workshops, pages 554–561, 2013.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Deep learning.",
+                "author": "Y. LeCun, Y. Bengio, and G. Hinton.",
+                "venue": "Nature, 521:436–44, 05 2015.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Explicit inductive bias for transfer learning with convolutional networks, 2018.",
+                "author": "X. Li, Y. Grandvalet, and F. Davoine.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Delta: Deep learning transfer using feature map with attention for convolutional networks, 2020.",
+                "author": "X. Li, H. Xiong, H. Wang, Y. Rao, L. Liu, Z. Chen, and J. Huan.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Bilinear cnns for fine-grained visual recognition, 2017.",
+                "author": "T.-Y. Lin, A. RoyChowdhury, and S. Maji.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "The treasure beneath convolutional layers: Cross-convolutional-layer pooling for image classification, 2014.",
+                "author": "L. Liu, C. Shen, and A. van den Hengel.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Fully convolutional networks for semantic segmentation, 2015.",
+                "author": "J. Long, E. Shelhamer, and T. Darrell.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Fine-grained visual classification of aircraft, 2013.",
+                "author": "S. Maji, E. Rahtu, J. Kannala, M. Blaschko, and A. Vedaldi.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Faster r-cnn: Towards real-time object detection with region proposal networks, 2016.",
+                "author": "S. Ren, K. He, R. Girshick, and J. Sun.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Focus longer to see better: Recursively refined attention for fine-grained image classification.",
+                "author": "P. Shroff, T. Chen, Y. Wei, and Z. Wang.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops, pages 868–869, 2020.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Improving Fine-Grained Visual Recognition in Low Data Regimes via Self-boosting Attention Mechanism.",
+                "author": "Y. Shu, B. Yu, H. Xu, and L. Liu.",
+                "venue": "Lecture Notes in Computer Science (including subseries Lecture Notes in Artificial Intelligence and Lecture Notes in Bioinformatics), 13685 LNCS:449–465, 2022.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Training convolutional networks with noisy labels.",
+                "author": "S. Sukhbaatar, J. Bruna, M. Paluri, L. Bourdev, and R. Fergus.",
+                "venue": "3rd International Conference on Learning Representations, ICLR 2015 - Workshop Track Proceedings, pages 1–11, 2015.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Learning from massive noisy labeled data for image classification.",
+                "author": "Tong Xiao, Tian Xia, Yi Yang, Chang Huang, and Xiaogang Wang.",
+                "venue": "In 2015 IEEE Conference on Computer Vision and Pattern Recognition (CVPR), pages 2691–2699. IEEE, jun 2015.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "The Caltech-UCSD Birds-200-2011 Dataset.",
+                "author": "C. Wah, S. Branson, P. Welinder, P. Perona, and S. Belongie.",
+                "venue": "Jul 2011.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Self-Tuning for Data-Efficient Deep Learning.",
+                "author": "X. Wang, J. Gao, J. Wang, and M. Long.",
+                "venue": "2021.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Learning a discriminative filter bank within a cnn for fine-grained recognition.",
+                "author": "Y. Wang, V. I. Morariu, and L. S. Davis.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 4148–4157, 2018.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Co-tuning for transfer learning.",
+                "author": "K. You, Z. Kou, M. Long, and J. Wang.",
+                "venue": "In H. Larochelle, M. Ranzato, R. Hadsell, M. Balcan, and H. Lin, editors, Advances in Neural Information Processing Systems, volume 33, pages 17236–17246. Curran Associates, Inc., 2020.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Adaptive deconvolutional networks for mid and high level feature learning.",
+                "author": "M. D. Zeiler, G. W. Taylor, and R. Fergus.",
+                "venue": "2011 International Conference on Computer Vision, pages 2018–2025, 2011.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Learning deep features for discriminative localization.",
+                "author": "B. Zhou, A. Khosla, A. Lapedriza, A. Oliva, and A. Torralba.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 2921–2929, 2016.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Learning attentive pairwise interaction for fine-grained classification, 2020.",
+                "author": "P. Zhuang, Y. Wang, and Y. Qiao.",
+                "venue": null,
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.01672v2",
+    "Chart": [
+        "1",
+        "3",
+        "5"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Fine-grained visual recognition (FGVR) involves the classification of a large number of groups that differ only subtly from each other.",
+                "Differentiating these classes often requires sensitivity to specific features in small regions of an image.",
+                "For a bird, the difference between the two species may lie in the subtle differences between their beaks or feather-tips [32 ].",
+                "Training a model to discover these features is further complicated by the fact that there is often a dearth of data available for training.",
+                "The more specialized the dataset, the more difficult it is to find the expertise to label the images [30 , 31 ].",
+                "A model trained on a limited FGVR dataset can often be sidetracked by irrelevant details, such as background features in an image.",
+                "Many foundational vision models exist and have demonstrated success across various downstream tasks [2 , 5 , 4 , 13 ].",
+                "When applied to FGVR tasks, these models can deliver reasonable results even though they are not specifically tailored for FGVR [29 , 33 , 18 ].",
+                "The challenge arises because these models, while robust, are not optimized for FGVR’s unique requirements.",
+                "Consequently, when these models are fine-tuned using a limited number of labeled samples for FGVR, there is a risk that the most transferable and distinctive features crucial for FGVR may not be effectively emphasized.",
+                "Additionally, there is a concern that these models may inherit bias from their pretraining phase.",
+                "One particular form of bias manifests in the feature magnitudes, where certain dimensions of the feature space are more likely to exhibit significant values.",
+                "Consequently, these dimensions are more likely to be utilized if they exhibit discriminative patterns within the training dataset.",
+                "However, when dealing with a small training dataset, the identified discriminative features may not generalize well to unseen test images.",
+                "For instance, these features may overly focus on background regions, which is not conducive to accurate FGVR, as presented in Figure 1 .",
+                "In this study, we propose a compellingly straightforward approach to enhance fine-grained image recognition when working with sparse data.",
+                "Our method introduces a regularization strategy known as Feature Magnitude Regularization (FMR), which aims to equalize the distribution of feature magnitudes across the model.",
+                "By computing the entropy of normalized features and striving to maximize this entropy, we ensure a more balanced feature representation.",
+                "This approach is specifically designed to encourage an equitable importance among all features during the training process, thus mitigating potential biases in feature magnitudes.",
+                "An important consideration when applying this regularization is how to adjust its strength effectively.",
+                "Instead of employing a fixed weight for the regularization, we have developed a dynamic weighting mechanism that adapts the strength of regularization as the learning process unfolds.",
+                "To achieve this, we set the regularization strength in proportion to the disparity between the current entropy of feature magnitude distribution and its maximum value.",
+                "This encourages stronger regularization when the feature magnitude distribution deviates significantly from uniformity, ensuring that our approach remains effective throughout the whole training procedure.",
+                "We performed extensive experimental evaluations on several popular fine-grained visual recognition benchmarks.",
+                "Our experiments clearly demonstrate that the proposed method yields substantial improvements over conventional fine-tuning techniques when working with limited data.",
+                "Furthermore, our approach exhibits favorable performance compared to other methods specifically designed to enhance the fine-tuning of pretrained models with a limited amount of data."
+            ],
+            "3.2": [
+                "Utilizing pretrained models has become a common practice when developing image classification systems with limited training data [1 , 15 , 29 ].",
+                "These pretrained models provide high-quality feature representations and effectively capture the visual content of images.",
+                "Nevertheless, it is important to notice that pretrained models are typically trained on image datasets that may differ significantly from the specific fine-grained recognition task at hand.",
+                "This disparity can potentially introduce bias into the feature representations, where certain visual elements are more prominently represented in the resulting features.",
+                "However, these visually dominant elements may not necessarily be relevant or useful for the downstream task.",
+                "It might be expected that these features would either go unused by a classifier trained on the downstream task data or be suppressed during training.",
+                "However, our initial investigations indicate otherwise.",
+                "Figure 1 illustrates a specific scenario to highlight our observations.",
+                "The upper portion of Figure 1 displays a feature magnitude histogram derived from the pretrained model (i.e., ResNet-50).",
+                "It is evident that certain feature dimensions exhibit significantly higher magnitudes compared to others.",
+                "When we employ class activation mapping (CAM) [37 ] to investigate the image regions contributing to these features, we discover that some of these features (highlighted in red dashed boxes) do not correspond to regions of interest on the object.",
+                "However, when we proceed to train a linear classifier using these features (a.k.a linear probing), we notice that the classifier does not heavily downweight these particular features, as shown in the middle row of Figure 1 .",
+                "This suggests that despite these features being less relevant to the intended concept for recognition, they can still appear to be discriminative in the context of a small-size training dataset.",
+                "This situation can mislead the model into relying on these less pertinent features for making final predictions."
+            ]
+        },
+        "2": {
+            "3.1": [
+                "Our method tackles the challenge of training a fine-grained image classification model when the available dataset has a limited number of training samples.",
+                "The overall structure of our technique is depicted in Figure 2 .",
+                "As illustrated, our approach involves the introduction of an extra loss term alongside the standard cross-entropy loss typically used in supervised learning.",
+                "After extracting features from the network backbone , we begin by applying softmax normalization to these features, transforming them into a representation resembling a probability distribution.",
+                "Subsequently, we calculate the negative entropy of this distribution-like representation and employ it as a form of regularization loss, using a dynamically calculated weighting.",
+                "The following sub-sections describe our proposed network and go into more detail about the feature magnitude regularization (FMR) training process."
+            ]
+        },
+        "3": {
+            "4.3.2": [
+                "In this section, we explore the impact of employing a dynamic weighting scheme for the proposed feature magnitude regularization module.",
+                "Specifically, we compare it with an alternative approach that employs a static weighting scheme.",
+                "We conduct experiments on two datasets, CUB200 and FGVC Aircraft, using two different pretrained backbones.",
+                "For these experiments, we focus on the scenario where only 10% of the labeled training data is available.",
+                "In total, we perform four experiments, varying the FMR weighting coefficient from 10 to 1000.",
+                "We record the performance achieved under each value, generating a performance curve.",
+                "Additionally, we plot a dash line representing the accuracy obtained by using our proposed dynamic weighting scheme (with ) for comparison.",
+                "The results are depicted in Figure 3 .",
+                "Figure 3 clearly illustrates that the choice of significantly impacts the performance.",
+                "Interestingly, we observe that irrespective of the static value chosen, its highest performance consistently falls below that achieved using the dynamic weighting scheme.",
+                "The performance gap can be substantial, reaching almost 10% in cases such as when the experiments are conducted with the CUB200 dataset using DINO pretrained ResNet-50 as the backbone.",
+                "These results provide compelling evidence for the advantages of our proposed dynamic weighting scheme."
+            ]
+        },
+        "4": {
+            "4.4.2": [
+                "Finally, we employ visualization techniques to gain insights into the image regions that influence the top features learned through different methods.",
+                "To quantitatively measure the contribution of these top features, we establish the following approach.",
+                "For a sample belonging to a specific class, we compute the element-wise product between the feature and its corresponding class weight.",
+                "This element-wise product reveals the contribution of each dimension to the logit score for that particular class, effectively creating a dimension-wise contribution vector (DCV).",
+                "Subsequently, we calculate the class-wise mean of the DCV and rank the top-k dimensions within this mean vector.",
+                "For each sample within the class, we compute the average of the top 5 DCVs to assess the contribution of the top features to the prediction score.",
+                "We then apply CAM using this average of the top 5 DCVs to identify the corresponding image regions.",
+                "Figure 4 displays the heat maps visualizing the corresponding image regions obtained from both the fine-tuning baseline approach and our FMR approach.",
+                "It is evident that our FMR method frequently attend object region whereas the fine-tuned counterpart occasionally directs attention to areas outside of the object.",
+                "Combining the outcomes presented in Figure 5 with the visualizations in Figure 4 , these findings provide insights into the characteristics of FMR and its effectiveness in enhancing the generalization performance for fine-grained visual recognition."
+            ]
+        },
+        "5": {
+            "4.4.1": [
+                "The motivation behind the proposed method is to address the feature magnitude bias problem commonly encountered in pretrained models.",
+                "The underlying expectation is that by incorporating the proposed Feature Magnitude Regularization, the model can focus on utilizing more generalizable features while filtering out distracting ones.",
+                "To quantitatively assess the impact of FMR on the acquisition of more generalizable features, we devise the following experiment.",
+                "For both the baseline fine-tuning method and the FMR method, we fix the feature extractor after training on the downstream task dataset.",
+                "Subsequently, we train two linear classifiers using the features extracted from the backbone: one is trained on the training set, and the other is trained on the testing set.",
+                "This approach allows us to assess the significance of each feature in distinguishing between data points in the training set and the testing set.",
+                "Specifically, the weight of the first linear classifier indicates the feature’s importance in separating data from the training set, while the weight of the second linear classifier reflects its importance in separating data from the testing set.",
+                "If a feature exhibits a high degree of generalizability, both classifier weights should have large values, indicating that the feature is deemed important for distinguishing both training and testing data.",
+                "We introduce a measurement that assesses the percentage of top-k weighted features from the training set that also appear in the top-k weighted features of the testing set.",
+                "A higher percentage indicates the identification of more generalizable features.",
+                "We present the results for various values of k, and these results are visualized in Figure 5 .",
+                "Observing the results, it is evident that the curve associated with the FMR consistently remains above that of the fine-tuning baseline.",
+                "This trend implies that FMR contributes to the model’s ability to recognize more generalizable features We therefore selected the top- features by magnitude (averaged across the classes) from the classifier trained on the training set and counted the number of features that also appeared in the top- for the testing set.",
+                "This gave us a percentage - .",
+                "We repeated this exercise with many values of .",
+                "The results can be seen in Figure 5 .",
+                "This shows that FMR consistently results in the selection of more generalizable features with higher weightings."
+            ],
+            "4.4.2": [
+                "Finally, we employ visualization techniques to gain insights into the image regions that influence the top features learned through different methods.",
+                "To quantitatively measure the contribution of these top features, we establish the following approach.",
+                "For a sample belonging to a specific class, we compute the element-wise product between the feature and its corresponding class weight.",
+                "This element-wise product reveals the contribution of each dimension to the logit score for that particular class, effectively creating a dimension-wise contribution vector (DCV).",
+                "Subsequently, we calculate the class-wise mean of the DCV and rank the top-k dimensions within this mean vector.",
+                "For each sample within the class, we compute the average of the top 5 DCVs to assess the contribution of the top features to the prediction score.",
+                "We then apply CAM using this average of the top 5 DCVs to identify the corresponding image regions.",
+                "Figure 4 displays the heat maps visualizing the corresponding image regions obtained from both the fine-tuning baseline approach and our FMR approach.",
+                "It is evident that our FMR method frequently attend object region whereas the fine-tuned counterpart occasionally directs attention to areas outside of the object.",
+                "Combining the outcomes presented in Figure 5 with the visualizations in Figure 4 , these findings provide insights into the characteristics of FMR and its effectiveness in enhancing the generalization performance for fine-grained visual recognition."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1.1": [
+                "We applied FMR to four popular FGVR datasets: CUB200 [32 ], Stanford Cars [19 ], FGVC-Aircraft [26 ] and iNaturalist [16 ].",
+                "Due to limited computing resources, we used a subset of iNaturalist consisting of the Order Passeriformes.",
+                "Please see Table 1 for details.",
+                "To explore the applicability of FMR in low data regimes, we used subsets of the datasets consisting of 15%, 30%, 50% and 100% of the data."
+            ]
+        },
+        "2": {
+            "4.2": [
+                "Our experimental results demonstrate the efficacy of FMR.",
+                "We first present our results on CUB200, Stanford Cars and FGVC-Aircraft in Table 2 .",
+                "As seen, the proposed methods achieve superior performance compared to existing approaches.",
+                "For example, at the 15% training set size for CUB200, FMR achieves a significant lead with an accuracy of 61.30%, outperforming the next best method (MaxEnt) by nearly +7%.",
+                "This trend of superior performance continues across all training set sizes.",
+                "These results highlight the exceptional ability of the proposed FMR to enhance FGVR with various degrees of data availability, demonstrating its robustness and effectiveness in different training contexts.",
+                "We also set out to demonstrate the use of FMR on a much larger dataset.",
+                "We tested FMR on the subset order Passeriformes in the iNaturalist Dataset [16 ] with the same label percentages as we used above.",
+                "The results can be found in the right-most columns of Table 2 .",
+                "FMR again demonstrates superior performance.",
+                "These results show that FMR works in datasets with larger scale as well."
+            ]
+        },
+        "3": {
+            "4.3.1": [
+                "Given the effectiveness of the proposed FMR in mitigating bias in pretrained models, it’s pertinent to explore its impact in relation to the pretraining paradigm used for initial model training.",
+                "We conducted two experimental trials to examine this: one where FMR was applied to DINO [2 ], a widely recognized self-supervised (unsupervised) method for pretraining a model, and another involving a model with randomly initialized weights, which lacks pretraining and, theoretically, any inherent feature magnitude bias from such a process.",
+                "To prevent overfitting, especially given our smaller dataset compared to ImageNet, we opted for ResNet-18 for training from scratch.",
+                "The results, as illustrated in Table 3 , are revealing.",
+                "FMR demonstrated a comparable level of improvement in both supervised and DINO pretrained models, suggesting that the issue of feature magnitude bias might be present even in self-supervised learning models.",
+                "Intriguingly, when applied to the model trained from scratch, FMR’s contribution was minimal, leading to similar outcomes regardless of its use.",
+                "This aligns with our hypothesis that FMR effectively counters feature magnitude bias inherent in the pretrained models; absent such pretraining, this bias diminishes, rendering FMR less impactful."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "1": {
+                "related_sentences_ids": [
+                    14,
+                    15
+                ]
+            },
+            "3.2": {
+                "related_sentences_ids": [
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "3": {
+            "4.3.2": {
+                "related_sentences_ids": [
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "5": {
+            "4.4.1": {
+                "related_sentences_ids": [
+                    8,
+                    10,
+                    11,
+                    15,
+                    16
+                ]
+            },
+            "4.4.2": {
+                "related_sentences_ids": [
+                    9
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3
+                ]
+            }
+        },
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    1,
+                    3,
+                    4,
+                    5,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "3": {
+            "4.3.1": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        }
+    }
+}

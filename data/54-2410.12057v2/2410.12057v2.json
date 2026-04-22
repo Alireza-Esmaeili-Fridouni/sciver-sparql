@@ -1,0 +1,921 @@
+{
+    "title": "Large-scale cloze evaluation reveals that token prediction tasks are neither lexically nor semantically aligned",
+    "abstract": "In this work we compare the generative behavior at the next token prediction level in several language models by comparing them to human productions in the cloze task.\nWe find that while large models trained for longer are typically better estimators of human productions, but they reliably under-estimate the probabilities of human responses, over-rank rare responses, under-rank top responses, and produce highly distinct semantic spaces.\nAltogether, this work demonstrates in a tractable, interpretable domain that LM generations can not be used as replacements of or models of the cloze task.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Many language models are trained to a cloze-like objective Taylor (1953  ###reference_b44###), in which they perform next-word prediction (NWP) or masked language modeling (MLM), producing a distribution of probabilities of these tokens given the surrounding context.\nEffective language models (LMs) assign the greatest probability to words using the surrounding context.\nHumans similarly can perform this cloze task, such as when we try to guess what others are about to say.\nBy aggregating across many human responses to produce a proportion, one can also obtain a probability distribution over words that fit to a given linguistic context or situation.\nDespite major advances in word prediction in context, however, it is generally understood that token prediction tasks cannot fully capture all of the factors that affect human responses, such as real-world knowledge, or syntactic relationships, even when fine tuned Bender and Koller (2020  ###reference_b3###).\nCloze productions, while instrumental in understanding language processing, are nevertheless poorly understood as a means of evaluating LM outputs.\nGiven the continued gap in understanding what makes generated “language” natural and human-like, this work aims to better characterize the linguistic-distributional and semantic properties that distinguish LMs from humans in cloze-like tasks.\nBy better understanding the properties of human productions from a probabilistic perspective, we believe it is possible to bridge the gap between LMs and humans.\nHere111All the code used to produce this analysis is available at https://github.com/calicolab/clamp  ###reference_###. we compare machine-generated predictions for sentence-final completions against a large-scale human cloze response dataset Peelle et al. (2020  ###reference_b35###).\nSuch a cloze dataset allows us to specifically target single-token generations, which allows us to sidestep the high degree of uncertainty in multiword utterance production, and the many algorithms used to solve these problems Giulianelli et al. (2023  ###reference_b13###).\nThat is, not only is multiword utterance production a computationally intractable problem, but different models use different parameters and decoding strategies for the production of longer texts – effectively dynamical systems – which makes them difficult to compare and analyze.\nFurthermore, selecting high-quality multiword utterances depends on accurately estimating the probabilities of words given the prior context, leading to the explosion of error Valmari (1998  ###reference_b49###).\nSystems that cannot perform single word production cannot be trusted to generate longer, more complex language more accurately.\nWe therefore present analyses of single-word and single-token response data to provide an estimate of the best case scenario for language modeling."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Human cloze and language modeling",
+            "text": "The present work examines single-word production in cloze tasks to compare human and LM productions on an identical task.\nNote that the term “cloze” is used in psycholinguistics and natural language processing with close but distinct meanings.\nIt always consists of a task setting where an agent (either a human subject or a computer model) is given a context, typically a sentence where a word has been removed, and is asked to complete it with their best guess as to what the original was.\nA probability distribution over the possible completions can optionally be deduced from this process.\nHowever, while these probabilities are meant to estimate some kind of likelihood of occurrence  of a word  in context, they are obtained in significantly different ways.\nFor the human cloze task in psycholinguistics, every human subject in a pool will normally provide one completion  for every context  (though see Roland et al., 2012  ###reference_b38### for an example with multiple responses).\n is estimated as the relative frequency of  among all the completions observed for .\nFor the purposes of simplicity, cloze probabilities are computed under the strong but usually implicit assumption that the choice of a completion by a subject is a non-deterministic process that is identical and identically parameterized across all subjects, so that  can be estimated simply as the prevalence of  among all responses to  (Smith and Levy, 2011  ###reference_b40###).\nFor language models, and in particular for recent neural ones (NLM), the cloze task is cast as classification task, where the inputs are the contexts, the classes are the words in a vocabulary, and the classification is done by assigning a score to each possible word using a neural network and choosing the one with the maximal score.\nA probability distribution over words can be obtained by applying the  function to the output layer of this neural network, which is usually trained by using a variant of the stochastic gradient descent algorithm to minimize the negative log-likelihood of the removed word for every context in a large training corpus.\nWhile there is no guarantee of it222Neither theoretically nor empirically, especially without explicitly optimizing for it — see e.g. Kong et al. (2020  ###reference_b22###) or Ulmer et al. (2024  ###reference_b47###), it is often333This is for instance the assumption made by Radford et al. (2019  ###reference_b37###) and Devlin et al. (2019  ###reference_b9###). assumed that this probability distribution is learned to fit a latent likelihood of occurrence of a word in context.\nCloze data are significantly more sparse than language model predictions.\nEven the largest cloze datasets collect  to  human responses per context only and the number of unique responses is often much lower (Lowder et al., 2018  ###reference_b25###; Luke and Christianson, 2018  ###reference_b26###; Peelle et al., 2020  ###reference_b35###). NLMs, on the other hand, typically generate predictions for over tens of thousands of tokens at once.\nIt is precisely this estimation of the “long tail” of uncommon or improbable words that has been argued to account for the majority of their strength over human cloze data Szewczyk and Federmeier (2022  ###reference_b43###); Shain et al. (2024  ###reference_b39###); Oh and Schuler (2023b  ###reference_b30###).\nUnder these assumptions, the probability distributions obtained from a NLM (provided that a suitable one exists) should be highly correlated to those obtained from human cloze experiments and easier to obtain, leading to their use as a proxy in psycholinguistics works Luke and Christianson (2018  ###reference_b26###); Staub et al. (2015  ###reference_b42###); de Varda et al. (2024  ###reference_b8###).\nConversely, human cloze datasets can serve as benchmarks for NLMs: if it does indeed learn human-like probability distributions, a good NLM should provide distributions that are highly correlated to those obtained from human cloze data."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Data",
+            "text": "We experiment on Peelle et al.  ###reference_b35###’s (2020  ###reference_b35###) completion norms dataset. It consists of  English sentences for which human participants were asked to provide a final word, with each sentence receiving at least  manually validated responses in order produce reliable cloze probability estimates.\nThe stimuli varied between eight and ten words in length, and varied in the degree of final-word predictability.\nThe sentences are importantly long enough that LMs should be able to reliably guess appropriate words for the context.\nWe compare the cloze probabilities reported by Peelle et al. (2020  ###reference_b35###) to probabilities extracted from several neural language models: GPT-2 (Radford et al., 2019  ###reference_b37###), RoBERTa (Liu et al., 2019  ###reference_b24###) in its “base” configuration, and the Pythia suite of language models (Biderman et al., 2023  ###reference_b4###).\nAll of these models use a subword vocabulary size of approximately  and thus have the same capacity for long tail effects, though they differ in their training datasets and subword vocabularies.\nIn contrast to GPT-2 and RoBERTa, the Pythia models provide a way of exploring the influence of several hyperparameters on their behavior, namely model size, training time, and data deduplication.\nPythia models are trained to perform NWP on the Pile (Gao et al., 2020  ###reference_b12###) using a training procedure similar to GPT-2 and have been used extensively to evaluate LM fit to human reading data Oh et al. (2024  ###reference_b33###); Oh and Schuler (2023c  ###reference_b31###).\nThese models are also interesting because their embedding (first) and projection (last) matrices are untied, in contrast to other models such as GPT-2, which could in principle produce different kinds of predictions.\nWe note that due to their more recent release and because they were not designed for downstream task performance such as natural language inference, Pythia models could provide a poor baseline that will not generalize well to non-language modeling tasks (although the evaluations provided by Biderman et al. (2023  ###reference_b4###) show that it is in fact not the case).\nIn Experiments 1  ###reference_proba### and 2  ###reference_rank###, we include only Pythia-160M because it contains a similar number of parameters as GPT-2 and RoBERTa and because the highest-performing, largest models are impractical for quick inspection of their behavior.\nHowever, we assess the role of model capacity in Experiment 3  ###reference_###, which leverages a wider range of Pythia models to study the influence of model size and training budget.\nWe also assess GPT-2 (a decoder-only NWP model) and RoBERTa (an encoder-only MLM), which produce representations that have improved performance on many downstream NLP tasks and are perhaps the best-known examples of their respective flavor of Transformer-based LMs.\nExamining these earliest Transformer LMs ensures that the effects we observe are not tied to a possible low quality of the models in general: it has been empirically shown that they are good at what they have been designed for.\nIn all our experiments on model generations, we only consider predictions of a single word-initial subword token, which can either be a “word” or a fragment.\nWhile this can be somewhat limiting in theory because sometimes a human response might consist of several subword tokens444In practice, we also found that most human responses were common words that are only a single token in the vocabularies of the models we study, so the distortion to the results we observe is generally negligible., this decision makes it possible to directly estimate ranks and probabilities without having to resort to a sampling procedure (Holtzman et al., 2021  ###reference_b18###; Giulianelli et al., 2023  ###reference_b13###), which would otherwise make our results less interpretable.\nDirectly measuring probabilities across the full sequence of generations is already a critical component of these sampling algorithms, but the relative computational complexity of generation of single tokens is much lower, enabling further experiments."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiment 1",
+            "text": "###figure_1### This experiment compares GPT-2 (Radford et al., 2019  ###reference_b37###), RoBERTa (Liu et al., 2019  ###reference_b24###), and Pythia (Biderman et al., 2023  ###reference_b4###) to understand the probabilities of next-word generations by comparing human- and LM-derived estimates.\nQualitatively, the generations of RoBERTa, GPT-2, and Pythia-160M vary widely in the content of their predictions. We present one example in Table 1  ###reference_###.\nIn order to be used as models of human productions, the top LM predictions and/or their estimated probabilities should at the very least be consistent with observed human responses to the same cloze challenge.\nHowever, Figure 1  ###reference_### illustrates that LMs most often assign too little probability to human generations (Holtzman et al., 2021  ###reference_b18###), with most models under-estimating cloze probabilities by several orders of magnitude.\nThese results also reveal that the item-level correspondence between LM and human cloze probabilities is poor, with considerable variance around the trendline and evidence of non-normality (Franke et al., 2024  ###reference_b10###).\nTaken together, these findings suggest that LMs are generally “right for the wrong reasons” with respect to questions of predictive power (Giulianelli et al., 2024  ###reference_b14###; Shain et al., 2024  ###reference_b39###).\nWe note that the probabilities and correlations extracted from GPT-2 and RoBERTa are much lower than previously reported in other works Frisch and Giulianelli (2024  ###reference_b11###); Oh and Schuler (2024  ###reference_b32###).\nOne possibility is that the reliance on web text is a poor estimator of human cloze probabilities (Smith and Levy, 2011  ###reference_b40###).\nFor instance, the subword vocabularies learned by RoBERTa and GPT-2 may be skewed in favor of decomposing responses into multiple subwords in human cloze data.\nBy contrast, the Pile (Gao et al., 2020  ###reference_b12###), which was used to train Pythia, contains much more diverse texts that are more representative of everyday language use, and may produce estimates of next word probabilities that are closer to psycholinguistic stimuli.\nAnother possibility is that the differences in stimuli used by different studies (e.g., de Varda et al., 2024  ###reference_b8###) produces different distributions of estimates.\nFinally, ongoing work suggests that subword aggregation plays a significant role Nair and Resnik (2023  ###reference_b28###); Oh and Schuler (2024  ###reference_b32###) in the estimation of next-word probabilities."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experiment 2",
+            "text": "###figure_2### Experiment 1  ###reference_### identified significant problems in the use of LM-based probabilities, but the selection of next words is largely one of ranking different candidates.\nOne could reason that relying only on probabilities is unfair to language models, with generally reasonable rankings but poor estimation of the probability of next words due to data or training objective differents.\nFor simplicity, we examined whether the Pythia-160M model (most similar in size to the state-of-the-art GPT-2; Biderman et al. 2023  ###reference_b4###; Shain et al. 2024  ###reference_b39###) was also miscalibrated in its rankings of human responses by comparing the rank of the probability associated with the first subword of a human response versus the empirical rank in the cloze dataset.\nThis allows us to constrain the correlation to only valid human responses and determine if the language models are able to accurately order them, as in a multiple-choice test.\nFigure 2  ###reference_### shows that one need not be optimistic about ranks here either.\nThe rank correspondence between language model probability and human cloze probability suggests that Pythia-160M consistently under-estimates the ranks of probable responses (left), and over-estimates the ranks of rarer responses (right).\n###figure_3### ###figure_4### An additional perspective on this ranking problem requires inspection of precision and recovery of cloze responses.\nWe present in Figure 3  ###reference_### the recovery of human responses that appear in the top  predictions of Pythia-160M.\nGenerally speaking, when the LM is constrained to produce approximately the same number of unique responses as humans could provide in the cloze task, it is unable to recover more than  of the human responses in the top  responses.\nIndeed, per this Figure, it is clear that the proportion of responses would fall and a larger threshold would be necessary to recover rare human responses.\nHowever, it is possible that top human responses are simply poorly ordered within the models’ top responses.\nWe examine whether a more lenient criterion would improve fit to human cloze production\nby allowing ranks to include any higher ranks.\nFigure 4  ###reference_### shows the performance of this model on recovering words at the correct ranking or higher.\nIt is clear that only very probable responses (i.e. sentences that produce only one or two unique completions) are recovered by this model, and that human and LM predictions diverge rapidly in more uncertain contexts.\nEven then, top responses are retrieved in first place by the models only \\qty28 of the time, while rarer responses in the top 10 human responses are selected at that rank or higher only \\qty9 of the time.\nStrikingly, this is an over-estimate, such that second-best and lower answers answers in the human data appear to be commonly ranked as the top human response.\nIndeed, the ranks of top human responses seem to be cannibalized by the higher-ranking behavior of lower-probability human responses."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Experiment 3",
+            "text": "###figure_5### ###figure_6### This experiment assesses the contribution of learning in LMs to fit to human data.\nTo assess the influence of model size and training progress on the correlation between NLM and cloze rank distributions, we experiment with the Pythia suite (Biderman et al., 2023  ###reference_b4###), a series of Transformer-based NLM spanning a wide range of model sizes for a single architecture, trained on the same data and with publicly available intermediate checkpoints.\nFor comparisons based on model size, we use all the models up to and including Pythia-2.8B555The lower bound for the “phase change” in model behavior observed during training by Biderman et al. (2023  ###reference_b4###)., in standard and “deduped” versions both.\nFor comparisons based on training progress, we use checkpoints of Pythia-160M666According to Figure 5(a)  ###reference_sf1###, the 2.8B version would have had a slightly better correlation overall, but to reduce the cost of our experiments, and because given the results reported by Biderman et al. (2023  ###reference_b4###) we expect the trends relatively to training budget to be similar enough, we only experiment with the 160M checkpoints for Figure 5(b)  ###reference_sf2###. at five training steps from  to .\nWe measure the similarity between human and LM rank distributions with Spearman  ###reference_b41###’s (1904  ###reference_b41###) rank correlation coefficient .\nFor LMs, we only consider the relative ranks they give to human responses and ignore all preceding and intervening responses. In other words, these correlations only answer the question “Did the LM rank human responses in the same order humans did?”.\nAs in Experiment 1  ###reference_###, this allows us to obviate any discrepancy due to the long tail of LM vs. human responses, but it may present an optimistic estimate of the fit of the LM to human production data.\nLM performance generally improves logarithmically with model size, such that greater model sizes have higher correlations with human responses, but shows clear diminishing returns in terms of computational budget.\nAdditionally, deduplicated text typically produces higher-quality estimates of cloze productions, which suggests that highly repetitive data sources such as web text will consistently under-estimate human language productions Oh and Schuler (2023b  ###reference_b30###); Smith and Levy (2011  ###reference_b40###).\nSurprisingly, the performance of the five checkpoints we examined reveals diminishing returns over the course of multiple epochs as well, suggesting that more training data does not necessarily lead to better estimation of human linguistic creativity.\nFigure 5(a)  ###reference_sf1### shows a trend of steady increasing of correlation between ranks as model size increases. However, even in this lenient setting, the largest models stay at , an at best moderate correlation, and the trend suggests rapidly diminishing returns over  million parameters.\nAs for training steps, Figure 5(b)  ###reference_sf2### shows that the correlation between human and LM ranks — while overall mediocre — also increase during training, but plateaus around  steps.\nBiderman et al. (2023  ###reference_b4###) report that model performance is positively correlated with both model size and training time. Our results show the same trend for correlation with human responses. The drop in performance at longer training budgets replicates some prior work suggesting that the number of tokens can influence predictive power Oh and Schuler (2023b  ###reference_b30###).\nHowever, the generally low correlations at all sizes and all training times suggest that even if these trends persisted, it would be impractical to rely solely on them to obtain good models of human productions.\n###figure_7###"
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Experiment 4",
+            "text": "The results of Experiments 1  ###reference_proba### and 2  ###reference_rank### showed modest correlations between human- and machine-generated responses in a cloze task for approximating the probabilities and ranks of human responses, replicating previous work showing deficiencies in next-word prediction Holtzman et al. (2020  ###reference_b17###); Vaidya et al. (2023  ###reference_b48###); Botch and Finn (2024  ###reference_b7###); Klein et al. (2024  ###reference_b21###).\nMoreover, the improvements in fit to cloze probabilities from greater model size and longer model training seem modest, suggesting that better language model memorization comes with poor creativity gains.\nThat is, language models show clear effects of over-fitting to the training data Shain et al. (2024  ###reference_b39###); Oh et al. (2024  ###reference_b33###).\nWhile this and previous results underscore how clearly language models and humans prefer to produce responses in a different order from each other, it is possible that human and language model responses are more closely linked on a semantic level due to the distributional training regime Baroni et al. (2014  ###reference_b2###).\nFurthermore, individual responses may effectively express the same meaning while being written slightly differently Holtzman et al. (2021  ###reference_b18###).\nThus, this experiment examines the distributional semantic properties of human and language model responses and assesses the degree to which they inhabit the same geometric space.\nTo better understand the semantic structure of generations by humans and language models, we perform clustering experiments on the middle layer (layer 7) from the Pythia-160m-deduped model.\nWe selected this layer due to the apparent greater compositional capacity of the middle layers of language models (Tenney et al., 2019  ###reference_b45###; Jawahar et al., 2019  ###reference_b20###; Antonello and Huth, 2024  ###reference_b1###), which are less tuned toward next-word prediction and better reflect a word’s role in a sentence.\nTo cluster the responses, we use the scikit-learn (Pedregosa et al., 2011  ###reference_b34###) implementation of the Bayesian Gaussian mixture model (BGMM), which uses a Bayesian Dirichlet prior Blei et al. (2001  ###reference_b6###) to approximate the distribution of -dimensional embeddings of human and/or model responses as samples from a mixture of -dimensional multivariate normal distributions.\nWe are inspired by recent work that has applied BGMMs to learn coherent cluster representations with relatively stable parameters for cloze data Jacobs et al. (2024  ###reference_b19###), which we apply here.\nA visual inspection of the human responses, which we plot in Figure 6  ###reference_### using UMAP over pairwise Euclidean distances between the embeddings McInnes et al. (2018  ###reference_b27###), shows a high degree of local clustering.\nData points, which are colored according to the Bayesian Gaussian mixture model’s cluster assignments after training, show considerable separation between the different clusters, demonstrating the utility of this clustering algorithm for interpretation.\nIf human and LM generations have different semantic network topologies, then we expect the degree of human-versus-LM content in a dataset to influence the clusterings that are obtained, both qualitatively and quantitatively.\nFor this experiment we construct four BGMM models trained on embeddings belonging to different categories of generation.\nWe ultimately wish to assign cluster labels to three response-based categories, which are human-only responses (human;  tokens), LM-only responses (lm;  tokens), and shared responses (both;  tokens).\nTo minimize the effect of dataset size on clustering performance, we constructed clustering models that sampled the input to the mixture model to have the same number of data points as the human-only dataset.\nThe results of the clustering analysis provide evidence that responses that are shared by both the Pythia model and human participants are unique from other types of responses.\nIn terms of clustering model likelihoods assigned to out-of-sample data, the human-only and LM-only clustering models have poor clustering performance on responses produced by both generative processes (Table 2  ###reference_###, but a model that is designed to cluster those responses shows a high degree of coherence relative to all other models, and is in fact the only clustering model with a positive mean likelihood.\nAdditionally, it is clear that human responses are also poorly explained by language model representations, with substantially lower likelihoods than LM-based likelihoods.\nOne way to interpret these data is that LM-based clusters are of sufficiently high quality to assign LM-generated next token predictions, but the resulting representations for human productions are of lower quality due to being out-of-distribution.\nWe next compare the similarity of the cluster assignments across different clustering datasets.\nSpecifically, we compute a measure known as Clustering Mutual Information (CMI), a special case of the general Clustering Agreement Index (CAI; Rabbany and Zaïane, 2017  ###reference_b36###) that estimates the degree of overlap between multiple clustering models (i.e., across different LM implementations) for the same data points (productions).\nWe review the method in depth in the Appendix.\nTable 3  ###reference_### shows the clustering agreement across each of the Gaussian mixture models that we trained.\nThe human-derived clustering model provided the highest degree of agreement with responses produced by both the human and Pythia-160M-deduped model, though the LM-only clustering model proved similarly effective.\nOn the other hand, the LM-only model and the model trained on shared human and LM responses had relatively poor performance on human data.\nNote that all models have low degrees of agreement in general relative to the ideal scenario."
+        },
+        {
+            "section_id": "8",
+            "parent_section_id": null,
+            "section_name": "Related work",
+            "text": "Our approach is inspired in part by Smith and Levy (2011  ###reference_b40###), who explored the differences between n-gram language models and human productions in a next-word cloze task. Their study found that relative to 5-gram probabilities drawn from web text, human responses in the cloze task were more concrete, familiar, diverse, and semantically related to the preceding context. Their work suggests that cloze productions deviate substantially from web text in ways that should be evident in our experiments.\nRelative to human predictions for sentence-final completion data, NWP models such as GPT-{2, 3, J} appear to produce better estimates of the predictability of a word, with evidence mostly coming from correlational studies of large-scale reading time datasets Shain et al. (2024  ###reference_b39###).\nHowever, recent studies have repeatedly shown that linguistic predictability quantified by language models lags behind other sources of linguistic knowledge.\nMoreover, while the predictive power of modern LMs is a significant improvement beyond n-gram language models Goodkind and Bicknell (2018  ###reference_b15###), modern language models are commonly miscalibrated to most tasks, such as natural language inference.\nThe reasons for the lack of predictive power of human cloze data are still largely unknown, but are generally attributed to the expense of probing enough humans in enough linguistic contexts to accurately measure next-word probability.\nHowever, it seems clear that at present, LLMs cannot function as a drop-in replacement for cloze estimates.\nThese issues present a challenge for computational psycholinguistics about the claim that LM predictions are fundamentally better for capturing human predictions Shain et al. (2024  ###reference_b39###).\noff-the-shelf language models must still be calibrated toward human language prediction tasks.\nThe model capacity experiments we present build on some previous work Oh and Schuler (2023a  ###reference_b29###), which reported a peak in fit to reading time data at approximately step 1000 in training the same class of Pythia models, which is earlier than we observe in our analyses.\nThe effect that is seen in this literature may arise due to differences in sensitivity to word frequency depending on the psycholinguistic task Oh et al. (2024  ###reference_b33###); Klein et al. (2024  ###reference_b21###).\nAdjusting the temperature of the  function when computing probabilities from LLMs’ outputs has been found to improve predictive power for reading times Liu et al. (2023  ###reference_b23###).\nWe note that temper does not affect the ranks of responses, unless temperature settings are so high as to collapse all low-probability responses to the same value, and so temperature scaling would not affect massive rank disparities relative to human cloze probabilities.\nPrevious clustering approaches other than Gaussian mixture models have been applied to improve intepretability of LM outputs Thompson and Mimno (2020  ###reference_b46###); Grootendorst (2022  ###reference_b16###) and have demonstrated that some LMs cluster contextual embeddings more effectively than others.\nHowever, this work has not examined human or LM productions together."
+        },
+        {
+            "section_id": "9",
+            "parent_section_id": null,
+            "section_name": "Discussion",
+            "text": "Given the differences for participant responses against human ranks in both LM ranks and LM probabilities, it is clear that LMs’ ability to directly model human production behavior is quite limited, even at the single-token level.\nThese observations are consistent across models with different training data (Pythia vs GPT-2) and training objective (RoBERTa’s MLM vs. Pythia and GPT-2 NWP).\nThe fact that neither ranks nor top-k prediction sets match properly suggests further that these divergences are not due to probability distortions due to long tail/truncation effects.\nIn addition to poor probabilistic and ranking behavior, the semantic spaces generated by the model that we examined are not semantically aligned with human productions.\nHuman beings’ responses are poorly clustered by mixture models trained on non-human generations, and the types of responses that humans and LMs produce similarly poorly capture the semantic diversity of human responses that LMs do not predict.\nThe similarity between human cloze results and LMs are dissimilar enough that LMs cannot be used as proxies for the human production process.\nWe believe that these results present a cautionary tale, in which poor fit of cloze probabilities to reading time data relative to language model probabilities arises not from sparsity but the inability to retrieve human-like predictions, as evidenced by weak correlations and substantial under-estimation of human responses.\nThis suggests that the use of LM probability estimates may not rely on the same types of predictive processes at all, counter to much recent work Shain et al. (2024  ###reference_b39###); Blank (2023  ###reference_b5###), and that researchers should be very careful in general when using LMs as proxies for any predictive modeling."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix x1",
+            "parent_section_id": null,
+            "section_name": "Pearson correlation",
+            "text": "###figure_8###"
+        },
+        {
+            "section_id": "Appendix x2",
+            "parent_section_id": null,
+            "section_name": "Clustering Agreement Index (CAI)",
+            "text": "A CAI is utilized to generate a numerical value that portrays the similarities between two given clusterings. They are most commonly used to compare results obtained from different clustering algorithms against the ground-truth clustering in the benchmark datasets.\nFormally, a (disjoint) -clustering of a dataset  with  data points is a partition of  into  pairwise disjoint subsets called clusters, i.e. , with  and for all ,  if .\nCMI is a measure of the agreement between a -clustering  and a -clustering  of . For disjoint clusterings, it can777For a more in-depth analysis and proofs, refer to Rabbany and Zaïane (2017  ###reference_b36###). be computed as:\nwhere  is the entropy of  and  is the joint entropy of  and .\nand  (resp. ) can be derived from the confusion matrix (a.k.a contingency table) of  and . If we consider the matrix of size  whose -th element is , the size of the overlap between  and :\nthen\nand, as is always true for the joint entropy,  and ."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S2.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S2.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S2.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T1.1.1.1.1\">Pythia-70M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T1.1.1.1.2\">Pythia-160M</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T1.1.1.1.3\">Pythia-2.8B</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T1.1.1.1.4\">RoBERTa</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"S2.T1.1.1.1.5\">GPT-2</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S2.T1.1.1.1.6\">Human</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S2.T1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.1.2.1.1\">lot</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.1.2.1.2\">swarm</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.1.2.1.3\">swarm</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.1.2.1.4\">swarm</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S2.T1.1.2.1.5\">bee</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S2.T1.1.2.1.6\">hive</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.3.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.3.2.1\">swarm</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.3.2.2\">bee</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.3.2.3\">bee</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.3.2.4\">bee</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S2.T1.1.3.2.5\">swarm</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.3.2.6\">swarm</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.4.3\">\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.4.3.1\">bee</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.4.3.2\">new</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.4.3.3\">h</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.4.3.4\">hive</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S2.T1.1.4.3.5\">hive</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.4.3.6\">bee</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.5.4\">\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.5.4.1\">new</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.5.4.2\">pest</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.5.4.3\">was</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.5.4.4\">sting</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S2.T1.1.5.4.5\">black</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S2.T1.1.5.4.6\">nest</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S2.T1.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T1.1.6.5.1\">threat</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T1.1.6.5.2\">h</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T1.1.6.5.3\">colony</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T1.1.6.5.4\">spider</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb ltx_border_r\" id=\"S2.T1.1.6.5.5\">bad</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S2.T1.1.6.5.6\">wasp</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Top 5 completions for <span class=\"ltx_text ltx_inline-quote ltx_outerquote\" id=\"S2.T1.3.1\">“He hated bees and feared encountering a ____”</span>.</figcaption>\n</figure>",
+            "capture": "Table 1: Top 5 completions for “He hated bees and feared encountering a ____”."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S7.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S7.T2.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S7.T2.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"S7.T2.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S7.T2.1.1.1.2\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T2.1.1.1.2.1\">human</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S7.T2.1.1.1.3\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T2.1.1.1.3.1\">lm</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S7.T2.1.1.1.4\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T2.1.1.1.4.1\">both</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S7.T2.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S7.T2.1.2.1.1\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T2.1.2.1.1.1\">human</span></th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S7.T2.1.2.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T2.1.2.1.2.1\">-1.79</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S7.T2.1.2.1.3\">-3.95</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S7.T2.1.2.1.4\">-6.60</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S7.T2.1.3.2.1\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T2.1.3.2.1.1\">lm</span></th>\n<td class=\"ltx_td ltx_align_right\" id=\"S7.T2.1.3.2.2\">-1.95</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S7.T2.1.3.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T2.1.3.2.3.1\">-0.93</span></td>\n<td class=\"ltx_td ltx_align_right\" id=\"S7.T2.1.3.2.4\">-2.18</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T2.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b\" id=\"S7.T2.1.4.3.1\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T2.1.4.3.1.1\">both</span></th>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S7.T2.1.4.3.2\">-8.55</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S7.T2.1.4.3.3\">-7.21</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S7.T2.1.4.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T2.1.4.3.4.1\">0.10</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Mean data likelihood scores per observation for different data sources (rows) and mixture models (columns).</figcaption>\n</figure>",
+            "capture": "Table 2: Mean data likelihood scores per observation for different data sources (rows) and mixture models (columns)."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S7.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S7.T3.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S7.T3.1.1.1\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"S7.T3.1.1.1.1\"></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S7.T3.1.1.1.2\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T3.1.1.1.2.1\">human</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S7.T3.1.1.1.3\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T3.1.1.1.3.1\">lm</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column\" id=\"S7.T3.1.1.1.4\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T3.1.1.1.4.1\">both</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S7.T3.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S7.T3.1.2.1.1\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T3.1.2.1.1.1\">human</span></th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S7.T3.1.2.1.2\">-</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S7.T3.1.2.1.3\"><span class=\"ltx_text ltx_font_italic\" id=\"S7.T3.1.2.1.3.1\">.478</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S7.T3.1.2.1.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S7.T3.1.2.1.4.1\">.479</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T3.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S7.T3.1.3.2.1\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T3.1.3.2.1.1\">lm</span></th>\n<td class=\"ltx_td ltx_align_right\" id=\"S7.T3.1.3.2.2\">.505</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S7.T3.1.3.2.3\">-</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S7.T3.1.3.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.3.2.4.1\">.519</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S7.T3.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b\" id=\"S7.T3.1.4.3.1\"><span class=\"ltx_text ltx_font_smallcaps\" id=\"S7.T3.1.4.3.1.1\">both</span></th>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S7.T3.1.4.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S7.T3.1.4.3.2.1\">.600</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S7.T3.1.4.3.3\">.596</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S7.T3.1.4.3.4\">-</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Clustering agreement indices for different data sources (rows) and mixture models (columns).</figcaption>\n</figure>",
+            "capture": "Table 3: Clustering agreement indices for different data sources (rows) and mixture models (columns)."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.12057v2_figure_1.png",
+            "caption": "Figure 1: Correlation between human cloze probabilities and language model probabilities showing clear non-linearity in correlation and massive under-estimation of next-word probabilities.",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-10-12_gpt-roberta-pythia160_probs_comparison.png"
+        },
+        "2": {
+            "figure_path": "2410.12057v2_figure_2.png",
+            "caption": "Figure 2: Rank correlation between Pythia-160M and human responses. Language models over-rank rare human responses (above solid line) and under-rank probable responses (below solid line).",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-10-07_rank_correlation.png"
+        },
+        "3": {
+            "figure_path": "2410.12057v2_figure_3.png",
+            "caption": "Figure 3: Pythia-160M next word prediction recovery compared to human productions.",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-10-07_count_recall.png"
+        },
+        "4": {
+            "figure_path": "2410.12057v2_figure_4.png",
+            "caption": "Figure 4: Pythia-160M recovery by cloze response rank and proportion of recoveries. Note that no responses with rank 11 are recovered at an equal or higher rank.",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-10-12_recall_by_cloze_rank.png"
+        },
+        "5(a)": {
+            "figure_path": "2410.12057v2_figure_5(a).png",
+            "caption": "(a) Effect of model size on rank correlations with human responses.\nFigure 5: Spearman rank correlation between LM (Pythia 160m-deduped) and human responses as functions of model size and training budget. Both show positive correlation plateauing after a certain point, staying at ρ<0.5𝜌0.5\\rho<0.5italic_ρ < 0.5 out of a maximum of 1111.",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-10-14_parameters_rho_pythia160m.png"
+        },
+        "5(b)": {
+            "figure_path": "2410.12057v2_figure_5(b).png",
+            "caption": "(b) Effect of training budget on rank correlations with human responses.\nFigure 5: Spearman rank correlation between LM (Pythia 160m-deduped) and human responses as functions of model size and training budget. Both show positive correlation plateauing after a certain point, staying at ρ<0.5𝜌0.5\\rho<0.5italic_ρ < 0.5 out of a maximum of 1111.",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-10-14_step_rho_pythia160m.png"
+        },
+        "6": {
+            "figure_path": "2410.12057v2_figure_6.png",
+            "caption": "Figure 6: UMAP demonstrates high degrees of cluster separability in human-generated productions.",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-09-25_human_clusters.png"
+        },
+        "7": {
+            "figure_path": "2410.12057v2_figure_7.png",
+            "caption": "Figure 7: Pearson correlation between model capacity and rank correlations with human responses. Pearson correlation is significantly higher than Spearman correlation for larger model sizes and signifantly lower for smaller models.",
+            "url": "http://arxiv.org/html/2410.12057v2/extracted/5960020/images/2024-10-12_pearson_corr.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Predictive coding or just feature discovery? An alternative account\nof why language models fit brain data.",
+                "author": "Richard Antonello and Alexander Huth. 2024.",
+                "venue": "Neurobiology of Language, 5(1):64–79.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Don’t count, predict! a systematic comparison of context-counting\nvs. context-predicting semantic vectors.",
+                "author": "Marco Baroni, Georgiana Dinu, and Germán Kruszewski. 2014.",
+                "venue": "In Proceedings of the 52nd Annual Meeting of the Association\nfor Computational Linguistics (Volume 1: Long Papers), pages 238–247.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Climbing towards NLU: On meaning, form, and understanding in the\nage of data.",
+                "author": "Emily M Bender and Alexander Koller. 2020.",
+                "venue": "In Proceedings of the 58th Annual Meeting of the Association\nfor Computational Linguistics, pages 5185–5198.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Pythia: A suite for analyzing large language models across training\nand scaling.",
+                "author": "Stella Biderman, Hailey Schoelkopf, Quentin Gregory Anthony, Herbie Bradley,\nKyle O’Brien, Eric Hallahan, Mohammad Aflah Khan, Shivanshu Purohit,\nUSVSN Sai Prashanth, Edward Raff, et al. 2023.",
+                "venue": "In International Conference on Machine Learning, pages\n2397–2430. PMLR.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "What are large language models supposed to model?",
+                "author": "Idan A Blank. 2023.",
+                "venue": "Trends in Cognitive Sciences.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Latent dirichlet allocation.",
+                "author": "David Blei, Andrew Ng, and Michael Jordan. 2001.",
+                "venue": "Advances in neural information processing systems, 14.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Humans diverge from language models when predicting spoken language.",
+                "author": "Thomas L Botch and Emily S Finn. 2024.",
+                "venue": "In ICLR 2024 Workshop on Representational Alignment.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Cloze probability, predictability ratings, and computational\nestimates for 205 english sentences, aligned with existing EEG and reading\ntime data.",
+                "author": "Andrea Gregor de Varda, Marco Marelli, and Simona Amenta. 2024.",
+                "venue": "Behavior Research Methods, 56(5):5190–5213.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "BERT: Pre-training of\ndeep bidirectional transformers for language understanding.",
+                "author": "Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.",
+                "venue": "In Proceedings of the 2019 Conference of the North American\nChapter of the Association for Computational Linguistics: Human Language\nTechnologies, Volume 1 (Long and Short Papers), pages 4171–4186,\nMinneapolis, Minnesota. Association for Computational Linguistics.",
+                "url": "https://doi.org/10.18653/v1/N19-1423"
+            }
+        },
+        {
+            "10": {
+                "title": "Bayesian statistical modeling with predictors from llms.",
+                "author": "Michael Franke, Polina Tsvilodub, and Fausto Carcassi. 2024.",
+                "venue": "arXiv preprint arXiv:2406.09012.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "LLM agents\nin interaction: Measuring personality consistency and linguistic alignment in\ninteracting populations of large language models.",
+                "author": "Ivar Frisch and Mario Giulianelli. 2024.",
+                "venue": "In Proceedings of the 1st Workshop on Personalization of\nGenerative AI Systems (PERSONALIZE 2024), pages 102–111, St. Julians,\nMalta. Association for Computational Linguistics.",
+                "url": "https://aclanthology.org/2024.personalize-1.9"
+            }
+        },
+        {
+            "12": {
+                "title": "The pile: An 800GB dataset of diverse text for language modeling.",
+                "author": "Leo Gao, Stella Biderman, Sid Black, Laurence Golding, Travis Hoppe, Charles\nFoster, Jason Phang, Horace He, Anish Thite, Noa Nabeshima, et al. 2020.",
+                "venue": "arXiv preprint arXiv:2101.00027.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "What comes\nnext? evaluating uncertainty in neural text generators against human\nproduction variability.",
+                "author": "Mario Giulianelli, Joris Baan, Wilker Aziz, Raquel Fernández, and Barbara\nPlank. 2023.",
+                "venue": "In Proceedings of the 2023 Conference on Empirical Methods in\nNatural Language Processing, pages 14349–14371, Singapore. Association for\nComputational Linguistics.",
+                "url": "https://doi.org/10.18653/v1/2023.emnlp-main.887"
+            }
+        },
+        {
+            "14": {
+                "title": "Generalized measures of anticipation and responsivity in online\nlanguage processing.",
+                "author": "Mario Giulianelli, Andreas Opedal, and Ryan Cotterell. 2024.",
+                "venue": "arXiv preprint arXiv:2409.10728.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Predictive power of word surprisal for reading times is a linear\nfunction of language model quality.",
+                "author": "Adam Goodkind and Klinton Bicknell. 2018.",
+                "venue": "In Proceedings of the 8th workshop on cognitive modeling and\ncomputational linguistics (CMCL 2018), pages 10–18.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Bertopic: Neural topic modeling with a class-based tf-idf procedure.",
+                "author": "Maarten Grootendorst. 2022.",
+                "venue": "arXiv preprint arXiv:2203.05794.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "The curious case of neural text degeneration.",
+                "author": "Ari Holtzman, Jan Buys, Li Du, Maxwell Forbes, and Yejin Choi. 2020.",
+                "venue": "International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Surface form competition: Why the highest probability answer isn’t\nalways right.",
+                "author": "Ari Holtzman, Peter West, Vered Shwartz, Yejin Choi, and Luke Zettlemoyer.\n2021.",
+                "venue": "In Proceedings of the 2021 Conference on Empirical Methods in\nNatural Language Processing, pages 7038–7051.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Uncovering patterns of semantic predictability in sentence\nprocessing.",
+                "author": "Cassandra Jacobs, Ryan Hubbard, Kara D Federmeier, and Loïc Grobol. 2024.",
+                "venue": "OSF preprint.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "What does BERT learn about the structure of language?",
+                "author": "Ganesh Jawahar, Benoît Sagot, and Djamé Seddah. 2019.",
+                "venue": "In ACL 2019-57th Annual Meeting of the Association for\nComputational Linguistics.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "The effect of surprisal on reading times in information seeking and\nrepeated reading.",
+                "author": "Keren Gruteke Klein, Yoav Meiri, Omer Shubi, and Yevgeni Berzak. 2024.",
+                "venue": "arXiv preprint arXiv:2410.08162.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Calibrated\nlanguage model fine-tuning for in- and out-of-distribution data.",
+                "author": "Lingkai Kong, Haoming Jiang, Yuchen Zhuang, Jie Lyu, Tuo Zhao, and Chao Zhang.\n2020.",
+                "venue": "In Proceedings of the 2020 Conference on Empirical Methods in\nNatural Language Processing (EMNLP), pages 1326–1340, Online. Association\nfor Computational Linguistics.",
+                "url": "https://doi.org/10.18653/v1/2020.emnlp-main.102"
+            }
+        },
+        {
+            "23": {
+                "title": "Improving fit to human reading times via temperature-scaled\nsurprisal.",
+                "author": "Tong Liu, Iza Škrjanec, and Vera Demberg. 2023.",
+                "venue": "arXiv preprint arXiv:2311.09325.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "RoBERTa: A robustly optimized BERT pretraining approach.",
+                "author": "Yinhan Liu, Myle Ott, Naman Goyal, Jingfei Du, Mandar Joshi, Danqi Chen, Omer\nLevy, Mike Lewis, Luke Zettlemoyer, and Veselin Stoyanov. 2019.",
+                "venue": "ArXiv, abs/1907.11692.",
+                "url": "https://api.semanticscholar.org/CorpusID:198953378"
+            }
+        },
+        {
+            "25": {
+                "title": "Lexical predictability\nduring natural reading: Effects of surprisal and entropy reduction.",
+                "author": "Matthew W. Lowder, Wonil Choi, Fernanda Ferreira, and John M. Henderson. 2018.",
+                "venue": "Cognitive Science, 42(S4):1166–1183.",
+                "url": "https://doi.org/10.1111/cogs.12597"
+            }
+        },
+        {
+            "26": {
+                "title": "The provo corpus: A large eye-tracking corpus with predictability\nnorms.",
+                "author": "Steven G Luke and Kiel Christianson. 2018.",
+                "venue": "Behavior research methods, 50:826–833.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Umap: Uniform manifold approximation and projection.",
+                "author": "Leland McInnes, John Healy, Nathaniel Saul, and Lukas Großberger. 2018.",
+                "venue": "Journal of Open Source Software, 3(29):861.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Words,\nsubwords, and morphemes: What really matters in the surprisal-reading time\nrelationship?",
+                "author": "Sathvik Nair and Philip Resnik. 2023.",
+                "venue": "In Findings of the Association for Computational Linguistics:\nEMNLP 2023, pages 11251–11260, Singapore. Association for Computational\nLinguistics.",
+                "url": "https://doi.org/10.18653/v1/2023.findings-emnlp.752"
+            }
+        },
+        {
+            "29": {
+                "title": "Transformer-based language model surprisal predicts human reading times best\nwith about two billion training tokens.",
+                "author": "Byung-Doh Oh and William Schuler. 2023a.",
+                "venue": "In Findings of the Association for Computational Linguistics:\nEMNLP 2023, pages 1915–1921, Singapore. Association for Computational\nLinguistics.",
+                "url": "https://doi.org/10.18653/v1/2023.findings-emnlp.128"
+            }
+        },
+        {
+            "30": {
+                "title": "Why does surprisal from larger transformer-based language models\nprovide a poorer fit to human reading times?",
+                "author": "Byung-Doh Oh and William Schuler. 2023b.",
+                "venue": "Transactions of the Association for Computational Linguistics,\n11:336–350.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Why does surprisal from\nlarger transformer-based language models provide a poorer fit to human\nreading times?",
+                "author": "Byung-Doh Oh and William Schuler. 2023c.",
+                "venue": "Transactions of the Association for Computational Linguistics,\n11:336–350.",
+                "url": "https://doi.org/10.1162/tacl_a_00548"
+            }
+        },
+        {
+            "32": {
+                "title": "Leading whitespaces of language models’ subword vocabulary poses a\nconfound for calculating word probabilities.",
+                "author": "Byung-Doh Oh and William Schuler. 2024.",
+                "venue": "arXiv preprint arXiv:2406.10851.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Frequency\nexplains the inverse correlation of large language models’ size, training\ndata amount, and surprisal’s fit to reading times.",
+                "author": "Byung-Doh Oh, Shisen Yue, and William Schuler. 2024.",
+                "venue": "In Proceedings of the 18th Conference of the European Chapter\nof the Association for Computational Linguistics (Volume 1: Long Papers),\npages 2644–2663, St. Julian’s, Malta. Association for Computational\nLinguistics.",
+                "url": "https://aclanthology.org/2024.eacl-long.162"
+            }
+        },
+        {
+            "34": {
+                "title": "Scikit-learn: Machine learning in Python.",
+                "author": "F. Pedregosa, G. Varoquaux, A. Gramfort, V. Michel, B. Thirion, O. Grisel,\nM. Blondel, P. Prettenhofer, R. Weiss, V. Dubourg, J. Vanderplas, A. Passos,\nD. Cournapeau, M. Brucher, M. Perrot, and E. Duchesnay. 2011.",
+                "venue": "Journal of Machine Learning Research, 12:2825–2830.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Completion norms for 3085 english sentence contexts.",
+                "author": "Jonathan E Peelle, Ryland L Miller, Chad S Rogers, Brent Spehar, Mitchell S\nSommers, and Kristin J Van Engen. 2020.",
+                "venue": "Behavior Research Methods, 52:1795–1799.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "A general\nclustering agreement index: For comparing disjoint and overlapping clusters.",
+                "author": "Reihaneh Rabbany and Osmar Zaïane. 2017.",
+                "venue": "Proceedings of the AAAI Conference on Artificial Intelligence,\n31(1).",
+                "url": "https://doi.org/10.1609/aaai.v31i1.10905"
+            }
+        },
+        {
+            "37": {
+                "title": "Language models are unsupervised multitask learners.",
+                "author": "Alec Radford, Jeff Wu, Rewon Child, David Luan, Dario Amodei, and Ilya\nSutskever. 2019.",
+                "venue": "Self-hosted preprint.",
+                "url": "https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf"
+            }
+        },
+        {
+            "38": {
+                "title": "Semantic similarity, predictability, and models of sentence\nprocessing.",
+                "author": "Douglas Roland, Hongoak Yun, Jean-Pierre Koenig, and Gail Mauner. 2012.",
+                "venue": "Cognition, 122(3):267–279.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Large-scale evidence for logarithmic effects of word predictability\non reading time.",
+                "author": "Cory Shain, Clara Meister, Tiago Pimentel, Ryan Cotterell, and Roger Levy.\n2024.",
+                "venue": "Proceedings of the National Academy of Sciences,\n121(10):e2307876121.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Cloze but no cigar: The complex relationship between cloze, corpus,\nand subjective probabilities in language processing.",
+                "author": "Nathaniel Smith and Roger Levy. 2011.",
+                "venue": "In Proceedings of the Annual Meeting of the Cognitive Science\nSociety, volume 33.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "The Proof and\nMeasurement of Association between Two Things.",
+                "author": "Charles Spearman. 1904.",
+                "venue": "The American Journal of Psychology, 15(1):72–101.",
+                "url": "https://doi.org/10.2307/1412159"
+            }
+        },
+        {
+            "42": {
+                "title": "The influence of cloze probability and item constraint on cloze task\nresponse time.",
+                "author": "Adrian Staub, Margaret Grant, Lori Astheimer, and Andrew Cohen. 2015.",
+                "venue": "Journal of Memory and Language, 82:1–17.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Context-based facilitation of semantic access follows both\nlogarithmic and linear functions of stimulus probability.",
+                "author": "Jakub M Szewczyk and Kara D Federmeier. 2022.",
+                "venue": "Journal of memory and language, 123:104311.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "“Cloze Procedure”: A new tool for measuring readability.",
+                "author": "Wilson L Taylor. 1953.",
+                "venue": "Journalism quarterly, 30(4):415–433.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "BERT rediscovers the\nclassical NLP pipeline.",
+                "author": "Ian Tenney, Dipanjan Das, and Ellie Pavlick. 2019.",
+                "venue": "In Proceedings of the 57th Annual Meeting of the Association\nfor Computational Linguistics, pages 4593–4601, Florence, Italy.\nAssociation for Computational Linguistics.",
+                "url": "https://doi.org/10.18653/v1/P19-1452"
+            }
+        },
+        {
+            "46": {
+                "title": "Topic modeling with contextualized word representation clusters.",
+                "author": "Laure Thompson and David Mimno. 2020.",
+                "venue": "arXiv preprint arXiv:2010.12626.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Calibrating large language\nmodels using their generations only.",
+                "author": "Dennis Ulmer, Martin Gubri, Hwaran Lee, Sangdoo Yun, and Seong Joon Oh. 2024.",
+                "venue": "Preprint, arXiv:2403.05973.",
+                "url": "https://arxiv.org/abs/2403.05973"
+            }
+        },
+        {
+            "48": {
+                "title": "Humans and language models diverge when predicting repeating text.",
+                "author": "Aditya Vaidya, Javier Turek, and Alexander Huth. 2023.",
+                "venue": "In Proceedings of the 27th Conference on Computational Natural\nLanguage Learning (CoNLL), pages 58–69.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "The state\nexplosion problem, pages 429–528.",
+                "author": "Antti Valmari. 1998.",
+                "venue": "Springer Berlin Heidelberg, Berlin, Heidelberg.",
+                "url": "https://doi.org/10.1007/3-540-65306-6_21"
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.12057v2",
+    "Chart": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5(a)",
+        "5(b)",
+        "6",
+        "7"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "4": [
+                "This experiment compares GPT-2 (Radford et al., 2019 ), RoBERTa (Liu et al., 2019 ), and Pythia (Biderman et al., 2023 ) to understand the probabilities of next-word generations by comparing human- and LM-derived estimates.",
+                "Qualitatively, the generations of RoBERTa, GPT-2, and Pythia-160M vary widely in the content of their predictions.",
+                "We present one example in Table 1 .",
+                "In order to be used as models of human productions, the top LM predictions and/or their estimated probabilities should at the very least be consistent with observed human responses to the same cloze challenge.",
+                "However, Figure 1 illustrates that LMs most often assign too little probability to human generations (Holtzman et al., 2021 ), with most models under-estimating cloze probabilities by several orders of magnitude.",
+                "These results also reveal that the item-level correspondence between LM and human cloze probabilities is poor, with considerable variance around the trendline and evidence of non-normality (Franke et al., 2024 ).",
+                "Taken together, these findings suggest that LMs are generally “right for the wrong reasons” with respect to questions of predictive power (Giulianelli et al., 2024 ; Shain et al., 2024 ).",
+                "We note that the probabilities and correlations extracted from GPT-2 and RoBERTa are much lower than previously reported in other works Frisch and Giulianelli (2024 ); Oh and Schuler (2024 ).",
+                "One possibility is that the reliance on web text is a poor estimator of human cloze probabilities (Smith and Levy, 2011 ).",
+                "For instance, the subword vocabularies learned by RoBERTa and GPT-2 may be skewed in favor of decomposing responses into multiple subwords in human cloze data.",
+                "By contrast, the Pile (Gao et al., 2020 ), which was used to train Pythia, contains much more diverse texts that are more representative of everyday language use, and may produce estimates of next word probabilities that are closer to psycholinguistic stimuli.",
+                "Another possibility is that the differences in stimuli used by different studies (e.g., de Varda et al., 2024 ) produces different distributions of estimates.",
+                "Finally, ongoing work suggests that subword aggregation plays a significant role Nair and Resnik (2023 ); Oh and Schuler (2024 ) in the estimation of next-word probabilities."
+            ]
+        },
+        "2": {
+            "5": [
+                "Experiment 1 identified significant problems in the use of LM-based probabilities, but the selection of next words is largely one of ranking different candidates.",
+                "One could reason that relying only on probabilities is unfair to language models, with generally reasonable rankings but poor estimation of the probability of next words due to data or training objective differents.",
+                "For simplicity, we examined whether the Pythia-160M model (most similar in size to the state-of-the-art GPT-2; Biderman et al.",
+                "2023 ; Shain et al.",
+                "2024 ) was also miscalibrated in its rankings of human responses by comparing the rank of the probability associated with the first subword of a human response versus the empirical rank in the cloze dataset.",
+                "This allows us to constrain the correlation to only valid human responses and determine if the language models are able to accurately order them, as in a multiple-choice test.",
+                "Figure 2 shows that one need not be optimistic about ranks here either.",
+                "The rank correspondence between language model probability and human cloze probability suggests that Pythia-160M consistently under-estimates the ranks of probable responses (left), and over-estimates the ranks of rarer responses (right).",
+                "An additional perspective on this ranking problem requires inspection of precision and recovery of cloze responses.",
+                "We present in Figure 3 the recovery of human responses that appear in the top predictions of Pythia-160M.",
+                "Generally speaking, when the LM is constrained to produce approximately the same number of unique responses as humans could provide in the cloze task, it is unable to recover more than of the human responses in the top responses.",
+                "Indeed, per this Figure, it is clear that the proportion of responses would fall and a larger threshold would be necessary to recover rare human responses.",
+                "However, it is possible that top human responses are simply poorly ordered within the models’ top responses.",
+                "We examine whether a more lenient criterion would improve fit to human cloze production by allowing ranks to include any higher ranks.",
+                "Figure 4 shows the performance of this model on recovering words at the correct ranking or higher.",
+                "It is clear that only very probable responses (i.e.",
+                "sentences that produce only one or two unique completions) are recovered by this model, and that human and LM predictions diverge rapidly in more uncertain contexts.",
+                "Even then, top responses are retrieved in first place by the models only \\qty28 of the time, while rarer responses in the top 10 human responses are selected at that rank or higher only \\qty9 of the time.",
+                "Strikingly, this is an over-estimate, such that second-best and lower answers answers in the human data appear to be commonly ranked as the top human response.",
+                "Indeed, the ranks of top human responses seem to be cannibalized by the higher-ranking behavior of lower-probability human responses."
+            ]
+        },
+        "3": {
+            "5": [
+                "Experiment 1 identified significant problems in the use of LM-based probabilities, but the selection of next words is largely one of ranking different candidates.",
+                "One could reason that relying only on probabilities is unfair to language models, with generally reasonable rankings but poor estimation of the probability of next words due to data or training objective differents.",
+                "For simplicity, we examined whether the Pythia-160M model (most similar in size to the state-of-the-art GPT-2; Biderman et al.",
+                "2023 ; Shain et al.",
+                "2024 ) was also miscalibrated in its rankings of human responses by comparing the rank of the probability associated with the first subword of a human response versus the empirical rank in the cloze dataset.",
+                "This allows us to constrain the correlation to only valid human responses and determine if the language models are able to accurately order them, as in a multiple-choice test.",
+                "Figure 2 shows that one need not be optimistic about ranks here either.",
+                "The rank correspondence between language model probability and human cloze probability suggests that Pythia-160M consistently under-estimates the ranks of probable responses (left), and over-estimates the ranks of rarer responses (right).",
+                "An additional perspective on this ranking problem requires inspection of precision and recovery of cloze responses.",
+                "We present in Figure 3 the recovery of human responses that appear in the top predictions of Pythia-160M.",
+                "Generally speaking, when the LM is constrained to produce approximately the same number of unique responses as humans could provide in the cloze task, it is unable to recover more than of the human responses in the top responses.",
+                "Indeed, per this Figure, it is clear that the proportion of responses would fall and a larger threshold would be necessary to recover rare human responses.",
+                "However, it is possible that top human responses are simply poorly ordered within the models’ top responses.",
+                "We examine whether a more lenient criterion would improve fit to human cloze production by allowing ranks to include any higher ranks.",
+                "Figure 4 shows the performance of this model on recovering words at the correct ranking or higher.",
+                "It is clear that only very probable responses (i.e.",
+                "sentences that produce only one or two unique completions) are recovered by this model, and that human and LM predictions diverge rapidly in more uncertain contexts.",
+                "Even then, top responses are retrieved in first place by the models only \\qty28 of the time, while rarer responses in the top 10 human responses are selected at that rank or higher only \\qty9 of the time.",
+                "Strikingly, this is an over-estimate, such that second-best and lower answers answers in the human data appear to be commonly ranked as the top human response.",
+                "Indeed, the ranks of top human responses seem to be cannibalized by the higher-ranking behavior of lower-probability human responses."
+            ]
+        },
+        "4": {
+            "5": [
+                "Experiment 1 identified significant problems in the use of LM-based probabilities, but the selection of next words is largely one of ranking different candidates.",
+                "One could reason that relying only on probabilities is unfair to language models, with generally reasonable rankings but poor estimation of the probability of next words due to data or training objective differents.",
+                "For simplicity, we examined whether the Pythia-160M model (most similar in size to the state-of-the-art GPT-2; Biderman et al.",
+                "2023 ; Shain et al.",
+                "2024 ) was also miscalibrated in its rankings of human responses by comparing the rank of the probability associated with the first subword of a human response versus the empirical rank in the cloze dataset.",
+                "This allows us to constrain the correlation to only valid human responses and determine if the language models are able to accurately order them, as in a multiple-choice test.",
+                "Figure 2 shows that one need not be optimistic about ranks here either.",
+                "The rank correspondence between language model probability and human cloze probability suggests that Pythia-160M consistently under-estimates the ranks of probable responses (left), and over-estimates the ranks of rarer responses (right).",
+                "An additional perspective on this ranking problem requires inspection of precision and recovery of cloze responses.",
+                "We present in Figure 3 the recovery of human responses that appear in the top predictions of Pythia-160M.",
+                "Generally speaking, when the LM is constrained to produce approximately the same number of unique responses as humans could provide in the cloze task, it is unable to recover more than of the human responses in the top responses.",
+                "Indeed, per this Figure, it is clear that the proportion of responses would fall and a larger threshold would be necessary to recover rare human responses.",
+                "However, it is possible that top human responses are simply poorly ordered within the models’ top responses.",
+                "We examine whether a more lenient criterion would improve fit to human cloze production by allowing ranks to include any higher ranks.",
+                "Figure 4 shows the performance of this model on recovering words at the correct ranking or higher.",
+                "It is clear that only very probable responses (i.e.",
+                "sentences that produce only one or two unique completions) are recovered by this model, and that human and LM predictions diverge rapidly in more uncertain contexts.",
+                "Even then, top responses are retrieved in first place by the models only \\qty28 of the time, while rarer responses in the top 10 human responses are selected at that rank or higher only \\qty9 of the time.",
+                "Strikingly, this is an over-estimate, such that second-best and lower answers answers in the human data appear to be commonly ranked as the top human response.",
+                "Indeed, the ranks of top human responses seem to be cannibalized by the higher-ranking behavior of lower-probability human responses."
+            ]
+        },
+        "5(a)": {
+            "6": [
+                "This experiment assesses the contribution of learning in LMs to fit to human data.",
+                "To assess the influence of model size and training progress on the correlation between NLM and cloze rank distributions, we experiment with the Pythia suite (Biderman et al., 2023 ), a series of Transformer-based NLM spanning a wide range of model sizes for a single architecture, trained on the same data and with publicly available intermediate checkpoints.",
+                "For comparisons based on model size, we use all the models up to and including Pythia-2.8B555The lower bound for the “phase change” in model behavior observed during training by Biderman et al.",
+                "(2023 )., in standard and “deduped” versions both.",
+                "For comparisons based on training progress, we use checkpoints of Pythia-160M666According to Figure 5(a) , the 2.8B version would have had a slightly better correlation overall, but to reduce the cost of our experiments, and because given the results reported by Biderman et al.",
+                "(2023 ) we expect the trends relatively to training budget to be similar enough, we only experiment with the 160M checkpoints for Figure 5(b) .",
+                "at five training steps from to .",
+                "We measure the similarity between human and LM rank distributions with Spearman ’s (1904 ) rank correlation coefficient .",
+                "For LMs, we only consider the relative ranks they give to human responses and ignore all preceding and intervening responses.",
+                "In other words, these correlations only answer the question “Did the LM rank human responses in the same order humans did?”.",
+                "As in Experiment 1 , this allows us to obviate any discrepancy due to the long tail of LM vs. human responses, but it may present an optimistic estimate of the fit of the LM to human production data.",
+                "LM performance generally improves logarithmically with model size, such that greater model sizes have higher correlations with human responses, but shows clear diminishing returns in terms of computational budget.",
+                "Additionally, deduplicated text typically produces higher-quality estimates of cloze productions, which suggests that highly repetitive data sources such as web text will consistently under-estimate human language productions Oh and Schuler (2023b ); Smith and Levy (2011 ).",
+                "Surprisingly, the performance of the five checkpoints we examined reveals diminishing returns over the course of multiple epochs as well, suggesting that more training data does not necessarily lead to better estimation of human linguistic creativity.",
+                "Figure 5(a) shows a trend of steady increasing of correlation between ranks as model size increases.",
+                "However, even in this lenient setting, the largest models stay at , an at best moderate correlation, and the trend suggests rapidly diminishing returns over million parameters.",
+                "As for training steps, Figure 5(b) shows that the correlation between human and LM ranks — while overall mediocre — also increase during training, but plateaus around steps.",
+                "Biderman et al.",
+                "(2023 ) report that model performance is positively correlated with both model size and training time.",
+                "Our results show the same trend for correlation with human responses.",
+                "The drop in performance at longer training budgets replicates some prior work suggesting that the number of tokens can influence predictive power Oh and Schuler (2023b ).",
+                "However, the generally low correlations at all sizes and all training times suggest that even if these trends persisted, it would be impractical to rely solely on them to obtain good models of human productions."
+            ]
+        },
+        "5(b)": {
+            "6": [
+                "This experiment assesses the contribution of learning in LMs to fit to human data.",
+                "To assess the influence of model size and training progress on the correlation between NLM and cloze rank distributions, we experiment with the Pythia suite (Biderman et al., 2023 ), a series of Transformer-based NLM spanning a wide range of model sizes for a single architecture, trained on the same data and with publicly available intermediate checkpoints.",
+                "For comparisons based on model size, we use all the models up to and including Pythia-2.8B555The lower bound for the “phase change” in model behavior observed during training by Biderman et al.",
+                "(2023 )., in standard and “deduped” versions both.",
+                "For comparisons based on training progress, we use checkpoints of Pythia-160M666According to Figure 5(a) , the 2.8B version would have had a slightly better correlation overall, but to reduce the cost of our experiments, and because given the results reported by Biderman et al.",
+                "(2023 ) we expect the trends relatively to training budget to be similar enough, we only experiment with the 160M checkpoints for Figure 5(b) .",
+                "at five training steps from to .",
+                "We measure the similarity between human and LM rank distributions with Spearman ’s (1904 ) rank correlation coefficient .",
+                "For LMs, we only consider the relative ranks they give to human responses and ignore all preceding and intervening responses.",
+                "In other words, these correlations only answer the question “Did the LM rank human responses in the same order humans did?”.",
+                "As in Experiment 1 , this allows us to obviate any discrepancy due to the long tail of LM vs. human responses, but it may present an optimistic estimate of the fit of the LM to human production data.",
+                "LM performance generally improves logarithmically with model size, such that greater model sizes have higher correlations with human responses, but shows clear diminishing returns in terms of computational budget.",
+                "Additionally, deduplicated text typically produces higher-quality estimates of cloze productions, which suggests that highly repetitive data sources such as web text will consistently under-estimate human language productions Oh and Schuler (2023b ); Smith and Levy (2011 ).",
+                "Surprisingly, the performance of the five checkpoints we examined reveals diminishing returns over the course of multiple epochs as well, suggesting that more training data does not necessarily lead to better estimation of human linguistic creativity.",
+                "Figure 5(a) shows a trend of steady increasing of correlation between ranks as model size increases.",
+                "However, even in this lenient setting, the largest models stay at , an at best moderate correlation, and the trend suggests rapidly diminishing returns over million parameters.",
+                "As for training steps, Figure 5(b) shows that the correlation between human and LM ranks — while overall mediocre — also increase during training, but plateaus around steps.",
+                "Biderman et al.",
+                "(2023 ) report that model performance is positively correlated with both model size and training time.",
+                "Our results show the same trend for correlation with human responses.",
+                "The drop in performance at longer training budgets replicates some prior work suggesting that the number of tokens can influence predictive power Oh and Schuler (2023b ).",
+                "However, the generally low correlations at all sizes and all training times suggest that even if these trends persisted, it would be impractical to rely solely on them to obtain good models of human productions."
+            ]
+        },
+        "6": {
+            "7": [
+                "The results of Experiments 1 and 2 showed modest correlations between human- and machine-generated responses in a cloze task for approximating the probabilities and ranks of human responses, replicating previous work showing deficiencies in next-word prediction Holtzman et al.",
+                "(2020 ); Vaidya et al.",
+                "(2023 ); Botch and Finn (2024 ); Klein et al.",
+                "(2024 ).",
+                "Moreover, the improvements in fit to cloze probabilities from greater model size and longer model training seem modest, suggesting that better language model memorization comes with poor creativity gains.",
+                "That is, language models show clear effects of over-fitting to the training data Shain et al.",
+                "(2024 ); Oh et al.",
+                "(2024 ).",
+                "While this and previous results underscore how clearly language models and humans prefer to produce responses in a different order from each other, it is possible that human and language model responses are more closely linked on a semantic level due to the distributional training regime Baroni et al.",
+                "(2014 ).",
+                "Furthermore, individual responses may effectively express the same meaning while being written slightly differently Holtzman et al.",
+                "(2021 ).",
+                "Thus, this experiment examines the distributional semantic properties of human and language model responses and assesses the degree to which they inhabit the same geometric space.",
+                "To better understand the semantic structure of generations by humans and language models, we perform clustering experiments on the middle layer (layer 7) from the Pythia-160m-deduped model.",
+                "We selected this layer due to the apparent greater compositional capacity of the middle layers of language models (Tenney et al., 2019 ; Jawahar et al., 2019 ; Antonello and Huth, 2024 ), which are less tuned toward next-word prediction and better reflect a word’s role in a sentence.",
+                "To cluster the responses, we use the scikit-learn (Pedregosa et al., 2011 ) implementation of the Bayesian Gaussian mixture model (BGMM), which uses a Bayesian Dirichlet prior Blei et al.",
+                "(2001 ) to approximate the distribution of -dimensional embeddings of human and/or model responses as samples from a mixture of -dimensional multivariate normal distributions.",
+                "We are inspired by recent work that has applied BGMMs to learn coherent cluster representations with relatively stable parameters for cloze data Jacobs et al.",
+                "(2024 ), which we apply here.",
+                "A visual inspection of the human responses, which we plot in Figure 6 using UMAP over pairwise Euclidean distances between the embeddings McInnes et al.",
+                "(2018 ), shows a high degree of local clustering.",
+                "Data points, which are colored according to the Bayesian Gaussian mixture model’s cluster assignments after training, show considerable separation between the different clusters, demonstrating the utility of this clustering algorithm for interpretation.",
+                "If human and LM generations have different semantic network topologies, then we expect the degree of human-versus-LM content in a dataset to influence the clusterings that are obtained, both qualitatively and quantitatively.",
+                "For this experiment we construct four BGMM models trained on embeddings belonging to different categories of generation.",
+                "We ultimately wish to assign cluster labels to three response-based categories, which are human-only responses (human; tokens), LM-only responses (lm; tokens), and shared responses (both; tokens).",
+                "To minimize the effect of dataset size on clustering performance, we constructed clustering models that sampled the input to the mixture model to have the same number of data points as the human-only dataset.",
+                "The results of the clustering analysis provide evidence that responses that are shared by both the Pythia model and human participants are unique from other types of responses.",
+                "In terms of clustering model likelihoods assigned to out-of-sample data, the human-only and LM-only clustering models have poor clustering performance on responses produced by both generative processes (Table 2 , but a model that is designed to cluster those responses shows a high degree of coherence relative to all other models, and is in fact the only clustering model with a positive mean likelihood.",
+                "Additionally, it is clear that human responses are also poorly explained by language model representations, with substantially lower likelihoods than LM-based likelihoods.",
+                "One way to interpret these data is that LM-based clusters are of sufficiently high quality to assign LM-generated next token predictions, but the resulting representations for human productions are of lower quality due to being out-of-distribution.",
+                "We next compare the similarity of the cluster assignments across different clustering datasets.",
+                "Specifically, we compute a measure known as Clustering Mutual Information (CMI), a special case of the general Clustering Agreement Index (CAI; Rabbany and Zaïane, 2017 ) that estimates the degree of overlap between multiple clustering models (i.e., across different LM implementations) for the same data points (productions).",
+                "We review the method in depth in the Appendix.",
+                "Table 3 shows the clustering agreement across each of the Gaussian mixture models that we trained.",
+                "The human-derived clustering model provided the highest degree of agreement with responses produced by both the human and Pythia-160M-deduped model, though the LM-only clustering model proved similarly effective.",
+                "On the other hand, the LM-only model and the model trained on shared human and LM responses had relatively poor performance on human data.",
+                "Note that all models have low degrees of agreement in general relative to the ideal scenario."
+            ]
+        },
+        "7": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "4": [
+                "This experiment compares GPT-2 (Radford et al., 2019 ), RoBERTa (Liu et al., 2019 ), and Pythia (Biderman et al., 2023 ) to understand the probabilities of next-word generations by comparing human- and LM-derived estimates.",
+                "Qualitatively, the generations of RoBERTa, GPT-2, and Pythia-160M vary widely in the content of their predictions.",
+                "We present one example in Table 1 .",
+                "In order to be used as models of human productions, the top LM predictions and/or their estimated probabilities should at the very least be consistent with observed human responses to the same cloze challenge.",
+                "However, Figure 1 illustrates that LMs most often assign too little probability to human generations (Holtzman et al., 2021 ), with most models under-estimating cloze probabilities by several orders of magnitude.",
+                "These results also reveal that the item-level correspondence between LM and human cloze probabilities is poor, with considerable variance around the trendline and evidence of non-normality (Franke et al., 2024 ).",
+                "Taken together, these findings suggest that LMs are generally “right for the wrong reasons” with respect to questions of predictive power (Giulianelli et al., 2024 ; Shain et al., 2024 ).",
+                "We note that the probabilities and correlations extracted from GPT-2 and RoBERTa are much lower than previously reported in other works Frisch and Giulianelli (2024 ); Oh and Schuler (2024 ).",
+                "One possibility is that the reliance on web text is a poor estimator of human cloze probabilities (Smith and Levy, 2011 ).",
+                "For instance, the subword vocabularies learned by RoBERTa and GPT-2 may be skewed in favor of decomposing responses into multiple subwords in human cloze data.",
+                "By contrast, the Pile (Gao et al., 2020 ), which was used to train Pythia, contains much more diverse texts that are more representative of everyday language use, and may produce estimates of next word probabilities that are closer to psycholinguistic stimuli.",
+                "Another possibility is that the differences in stimuli used by different studies (e.g., de Varda et al., 2024 ) produces different distributions of estimates.",
+                "Finally, ongoing work suggests that subword aggregation plays a significant role Nair and Resnik (2023 ); Oh and Schuler (2024 ) in the estimation of next-word probabilities."
+            ]
+        },
+        "2": {
+            "7": [
+                "The results of Experiments 1 and 2 showed modest correlations between human- and machine-generated responses in a cloze task for approximating the probabilities and ranks of human responses, replicating previous work showing deficiencies in next-word prediction Holtzman et al.",
+                "(2020 ); Vaidya et al.",
+                "(2023 ); Botch and Finn (2024 ); Klein et al.",
+                "(2024 ).",
+                "Moreover, the improvements in fit to cloze probabilities from greater model size and longer model training seem modest, suggesting that better language model memorization comes with poor creativity gains.",
+                "That is, language models show clear effects of over-fitting to the training data Shain et al.",
+                "(2024 ); Oh et al.",
+                "(2024 ).",
+                "While this and previous results underscore how clearly language models and humans prefer to produce responses in a different order from each other, it is possible that human and language model responses are more closely linked on a semantic level due to the distributional training regime Baroni et al.",
+                "(2014 ).",
+                "Furthermore, individual responses may effectively express the same meaning while being written slightly differently Holtzman et al.",
+                "(2021 ).",
+                "Thus, this experiment examines the distributional semantic properties of human and language model responses and assesses the degree to which they inhabit the same geometric space.",
+                "To better understand the semantic structure of generations by humans and language models, we perform clustering experiments on the middle layer (layer 7) from the Pythia-160m-deduped model.",
+                "We selected this layer due to the apparent greater compositional capacity of the middle layers of language models (Tenney et al., 2019 ; Jawahar et al., 2019 ; Antonello and Huth, 2024 ), which are less tuned toward next-word prediction and better reflect a word’s role in a sentence.",
+                "To cluster the responses, we use the scikit-learn (Pedregosa et al., 2011 ) implementation of the Bayesian Gaussian mixture model (BGMM), which uses a Bayesian Dirichlet prior Blei et al.",
+                "(2001 ) to approximate the distribution of -dimensional embeddings of human and/or model responses as samples from a mixture of -dimensional multivariate normal distributions.",
+                "We are inspired by recent work that has applied BGMMs to learn coherent cluster representations with relatively stable parameters for cloze data Jacobs et al.",
+                "(2024 ), which we apply here.",
+                "A visual inspection of the human responses, which we plot in Figure 6 using UMAP over pairwise Euclidean distances between the embeddings McInnes et al.",
+                "(2018 ), shows a high degree of local clustering.",
+                "Data points, which are colored according to the Bayesian Gaussian mixture model’s cluster assignments after training, show considerable separation between the different clusters, demonstrating the utility of this clustering algorithm for interpretation.",
+                "If human and LM generations have different semantic network topologies, then we expect the degree of human-versus-LM content in a dataset to influence the clusterings that are obtained, both qualitatively and quantitatively.",
+                "For this experiment we construct four BGMM models trained on embeddings belonging to different categories of generation.",
+                "We ultimately wish to assign cluster labels to three response-based categories, which are human-only responses (human; tokens), LM-only responses (lm; tokens), and shared responses (both; tokens).",
+                "To minimize the effect of dataset size on clustering performance, we constructed clustering models that sampled the input to the mixture model to have the same number of data points as the human-only dataset.",
+                "The results of the clustering analysis provide evidence that responses that are shared by both the Pythia model and human participants are unique from other types of responses.",
+                "In terms of clustering model likelihoods assigned to out-of-sample data, the human-only and LM-only clustering models have poor clustering performance on responses produced by both generative processes (Table 2 , but a model that is designed to cluster those responses shows a high degree of coherence relative to all other models, and is in fact the only clustering model with a positive mean likelihood.",
+                "Additionally, it is clear that human responses are also poorly explained by language model representations, with substantially lower likelihoods than LM-based likelihoods.",
+                "One way to interpret these data is that LM-based clusters are of sufficiently high quality to assign LM-generated next token predictions, but the resulting representations for human productions are of lower quality due to being out-of-distribution.",
+                "We next compare the similarity of the cluster assignments across different clustering datasets.",
+                "Specifically, we compute a measure known as Clustering Mutual Information (CMI), a special case of the general Clustering Agreement Index (CAI; Rabbany and Zaïane, 2017 ) that estimates the degree of overlap between multiple clustering models (i.e., across different LM implementations) for the same data points (productions).",
+                "We review the method in depth in the Appendix.",
+                "Table 3 shows the clustering agreement across each of the Gaussian mixture models that we trained.",
+                "The human-derived clustering model provided the highest degree of agreement with responses produced by both the human and Pythia-160M-deduped model, though the LM-only clustering model proved similarly effective.",
+                "On the other hand, the LM-only model and the model trained on shared human and LM responses had relatively poor performance on human data.",
+                "Note that all models have low degrees of agreement in general relative to the ideal scenario."
+            ]
+        },
+        "3": {
+            "7": [
+                "The results of Experiments 1 and 2 showed modest correlations between human- and machine-generated responses in a cloze task for approximating the probabilities and ranks of human responses, replicating previous work showing deficiencies in next-word prediction Holtzman et al.",
+                "(2020 ); Vaidya et al.",
+                "(2023 ); Botch and Finn (2024 ); Klein et al.",
+                "(2024 ).",
+                "Moreover, the improvements in fit to cloze probabilities from greater model size and longer model training seem modest, suggesting that better language model memorization comes with poor creativity gains.",
+                "That is, language models show clear effects of over-fitting to the training data Shain et al.",
+                "(2024 ); Oh et al.",
+                "(2024 ).",
+                "While this and previous results underscore how clearly language models and humans prefer to produce responses in a different order from each other, it is possible that human and language model responses are more closely linked on a semantic level due to the distributional training regime Baroni et al.",
+                "(2014 ).",
+                "Furthermore, individual responses may effectively express the same meaning while being written slightly differently Holtzman et al.",
+                "(2021 ).",
+                "Thus, this experiment examines the distributional semantic properties of human and language model responses and assesses the degree to which they inhabit the same geometric space.",
+                "To better understand the semantic structure of generations by humans and language models, we perform clustering experiments on the middle layer (layer 7) from the Pythia-160m-deduped model.",
+                "We selected this layer due to the apparent greater compositional capacity of the middle layers of language models (Tenney et al., 2019 ; Jawahar et al., 2019 ; Antonello and Huth, 2024 ), which are less tuned toward next-word prediction and better reflect a word’s role in a sentence.",
+                "To cluster the responses, we use the scikit-learn (Pedregosa et al., 2011 ) implementation of the Bayesian Gaussian mixture model (BGMM), which uses a Bayesian Dirichlet prior Blei et al.",
+                "(2001 ) to approximate the distribution of -dimensional embeddings of human and/or model responses as samples from a mixture of -dimensional multivariate normal distributions.",
+                "We are inspired by recent work that has applied BGMMs to learn coherent cluster representations with relatively stable parameters for cloze data Jacobs et al.",
+                "(2024 ), which we apply here.",
+                "A visual inspection of the human responses, which we plot in Figure 6 using UMAP over pairwise Euclidean distances between the embeddings McInnes et al.",
+                "(2018 ), shows a high degree of local clustering.",
+                "Data points, which are colored according to the Bayesian Gaussian mixture model’s cluster assignments after training, show considerable separation between the different clusters, demonstrating the utility of this clustering algorithm for interpretation.",
+                "If human and LM generations have different semantic network topologies, then we expect the degree of human-versus-LM content in a dataset to influence the clusterings that are obtained, both qualitatively and quantitatively.",
+                "For this experiment we construct four BGMM models trained on embeddings belonging to different categories of generation.",
+                "We ultimately wish to assign cluster labels to three response-based categories, which are human-only responses (human; tokens), LM-only responses (lm; tokens), and shared responses (both; tokens).",
+                "To minimize the effect of dataset size on clustering performance, we constructed clustering models that sampled the input to the mixture model to have the same number of data points as the human-only dataset.",
+                "The results of the clustering analysis provide evidence that responses that are shared by both the Pythia model and human participants are unique from other types of responses.",
+                "In terms of clustering model likelihoods assigned to out-of-sample data, the human-only and LM-only clustering models have poor clustering performance on responses produced by both generative processes (Table 2 , but a model that is designed to cluster those responses shows a high degree of coherence relative to all other models, and is in fact the only clustering model with a positive mean likelihood.",
+                "Additionally, it is clear that human responses are also poorly explained by language model representations, with substantially lower likelihoods than LM-based likelihoods.",
+                "One way to interpret these data is that LM-based clusters are of sufficiently high quality to assign LM-generated next token predictions, but the resulting representations for human productions are of lower quality due to being out-of-distribution.",
+                "We next compare the similarity of the cluster assignments across different clustering datasets.",
+                "Specifically, we compute a measure known as Clustering Mutual Information (CMI), a special case of the general Clustering Agreement Index (CAI; Rabbany and Zaïane, 2017 ) that estimates the degree of overlap between multiple clustering models (i.e., across different LM implementations) for the same data points (productions).",
+                "We review the method in depth in the Appendix.",
+                "Table 3 shows the clustering agreement across each of the Gaussian mixture models that we trained.",
+                "The human-derived clustering model provided the highest degree of agreement with responses produced by both the human and Pythia-160M-deduped model, though the LM-only clustering model proved similarly effective.",
+                "On the other hand, the LM-only model and the model trained on shared human and LM responses had relatively poor performance on human data.",
+                "Note that all models have low degrees of agreement in general relative to the ideal scenario."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "4": {
+                "related_sentences_ids": [
+                    4,
+                    5
+                ]
+            }
+        },
+        "2": {
+            "5": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "3": {
+            "5": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            }
+        },
+        "4": {
+            "5": {
+                "related_sentences_ids": [
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        },
+        "5(a)": {
+            "6": {
+                "related_sentences_ids": [
+                    4,
+                    15,
+                    16
+                ]
+            }
+        },
+        "5(b)": {
+            "6": {
+                "related_sentences_ids": [
+                    5,
+                    17,
+                    18,
+                    19,
+                    20
+                ]
+            }
+        },
+        "6": {
+            "7": {
+                "related_sentences_ids": [
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4": {
+                "related_sentences_ids": [
+                    2
+                ]
+            }
+        },
+        "2": {
+            "7": {
+                "related_sentences_ids": [
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34
+                ]
+            }
+        },
+        "3": {
+            "7": {}
+        }
+    }
+}

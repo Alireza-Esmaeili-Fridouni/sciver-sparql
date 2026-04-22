@@ -1,0 +1,801 @@
+{
+    "title": "MICSim: A Modular Simulator for Mixed-signal Compute-in-Memory based AI Accelerator",
+    "abstract": "This work introduces MICSim, an open-source, pre-circuit simulator designed for early-stage evaluation of chip-level software performance and hardware overhead of mixed-signal compute-in-memory (CIM) accelerators. MICSim features a modular design, allowing easy multi-level co-design and design space exploration. Modularized from the state-of-the-art CIM simulator NeuroSim, MICSim provides a highly configurable simulation framework supporting multiple quantization algorithms, diverse circuit/architecture designs, and different memory devices. This modular approach also allows MICSim to be effectively extended to accommodate new designs.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Deep neural networks (DNNs) have been pivotal in the development of artificial intelligence in recent years. Early on, CNN-based neural networks achieved significant breakthroughs in the field of computer vision(lecun2015deep,  ###reference_b1###). More recently, Transformer-based models have made remarkable strides(Vaswani:Transformer,  ###reference_b2###; BERT,  ###reference_b3###; gpt4,  ###reference_b4###). Nowadays, both CNNs and Transformers are scaling up in size for advanced performance. Besides the powerful model innovations, the explosion of DNNs also owes to the performance improvement of hardware. However, the processors based on the traditional von Neuman architecture, such as GPUs, face throughput and energy efficiency limitations due to extensive data transfers between the process and storage units. This ’memory wall’ problem becomes more and more severe as the scale of model parameters increases. A shift toward memory-oriented architectures promises to break the ’memory wall’ bottleneck. Compute-in-memory (CIM) technology, which performs in-place multiply-and-accumulation(MAC) within memory crossbars, minimizing the need for data movement and demonstrating remarkable energy efficiency for deep learning applications (yu2018neuro,  ###reference_b5###). Among different CIM implementations, the mixed-signal CIM implements the MAC operation in the analog domain and usually embraces advanced non-volatile memory(eNVM) devices, characterized by high density and low energy consumption. Impressive energy efficiencies have been reported for mixed-signal CIM acceleration of CNNs (chi2016prime,  ###reference_b6###; AEPE,  ###reference_b7###; shafiee2016isaac,  ###reference_b8###) and Transformers(yiranchen2020retransformer,  ###reference_b9###; sridharan2023x,  ###reference_b10###; lu2023rram,  ###reference_b11###).\nAs an emerging architecture, the design of CIM accelerators evolves rapidly and requires cross-layer optimization of algorithms, architecture, circuits, and devices. Therefore, a simulator for early-stage estimation and exploration is necessary before the timing- and resource-consuming deployment. There are already a bunch of simulator platforms(dong2012nvsim,  ###reference_b12###; zhu2023mnsim,  ###reference_b13###; dnn+neurosim,  ###reference_b14###) that have demonstrated powerful capability at system-level or circuit-level CIM accelerator performance evaluation. However, they still have some limitations in terms of generality and flexibility. First, current mainstream CIM pre-circuit simulators (e.g., NeuroSim(dnn+neurosim,  ###reference_b14###), NVSim(dong2012nvsim,  ###reference_b12###)) are focused on CNNs. Extending them to the Transformer needs elaborate and time-consuming work due to the tight coupling between the simulator’s code structure and the network type. Second, hardware-software co-design techniques like quantization are essential in modern AI accelerator design. While quantization algorithms are evolving rapidly, quickly applying them—whether hardware-specific or not—to CIM hardware is challenging in current simulators. This difficulty arises because these simulators generally treat quantization algorithms as the inherent property, making it hard to incorporate new or updated methods. Third, current simulators are generally built upon certain architecture/circuit designs, supporting some level of flexibility by parameter tuning. Evaluating new designs or bench-marking across different designs using these simulators needs careful and tedious modification to avoid deviation.\nTo solve the above issues, we propose MICSim, an open-source, pre-circuit, modular simulator that can provide software and hardware performance estimation for mixed-signal CIM accelerators with different models. The MICSim is available on GitHub (https:// github.com/ MICSim-official/MICSim_V1.0.git  ###reference_V1.0.git###) with main features summarized as follows:\nWe base MICSim on NeuroSim but unify the construction models of CNNs and Transformers through modular calculations. This allows MICSim to support both without significant modifications. For user-friendliness, we use the popular deep learning framework PyTorch for model training and inference, as well as the widely-used HuggingFace Transformers library for Transformer-based research;\nFor software performance evaluation, we decouple the modeling of algorithms (quantization), architecture (digit mapping), circuit (ADC), and device (precision, on/off ratio) from each other and provide several typical implementations for easy deployment. Our object-oriented code style enables hardware designers to explore the cross-layer design space and extend to new designs easily;\nTo further improve the approach-ability of MICSim, we transfer the architecture-level hardware performance into object-oriented Python code. While Python is chosen for easy development, its efficiency is much less than C++. Thus, a data statistic-based based average-mode is employed to replace the trace-based mode to reduce memory usage and runtime."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. MICSim Simulator",
+            "text": "MICSim integrates the parameter quantization and CIM’s hardware effects into the neural network layers, such as Convolution/Linear layers, from Pytorch library(pytorch,  ###reference_b15###) in a modular manner. This allows for easy integration of CIM operations into various neural networks to validate the software performance. Specifically, for the Transformers part, to better integrate into the thriving Transformer-based open-source community, MICSim actively embraces the Transformers library(HFtransformers,  ###reference_b16###) from HuggingFace. The corresponding hardware overhead is formulated with Python-wrapped circuit modules encapsulating the performance models from silicon validated DNN+NeuroSim V1.3(NeuroSimv1.3,  ###reference_b17###)."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Software Performance Evaluation",
+            "text": "In the CIM accelerator design, low-precision fixed-point parameters are usually adopted due to the regular structure of the memory array. Also, there will be non-ideal effects, such as limited on/off ratio, cell variation, and ADC quantization loss, introduced in the calculation by mixed-signal operations. All these hardware-specific effects could degrade the software performance if poorly designed. Thus, we modularized the hardware-induced impact of CIM operation to support the combination of different algorithms, architectures, circuits, and devices. The modular modeling is shown in Fig.1  ###reference_###.\n###figure_1###"
+        },
+        {
+            "section_id": "2.1.1",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.1. Quantizer",
+            "text": "Quantizer is used to quantize weight and input from high-precision floating-point (FP) into low-precision integers (INT) according to the quantization schemes. With an empirical observation, the hardware performance will be better with lower parameter precision. Therefore, quantization is always an important technique in the hardware/software co-design for the CIM accelerator. In MICSim, the input/output data formats of the quantizer are fixed to FP/INT, thus decoupling it from the rest parts of the calculation. A corresponding dequantizer block is introduced at the end of the CIM operation to convert the INT calculation back to the FP representation. Different quantization schemes could be modified to fit into the quantizer/dequantizer module, supporting algorithm exploration despite the circuits and devices implementation. Based on the quantizer/dequantizer definition, MICSim instantiates different quantization algorithms such as dynamic fixed-point (DF)(df,  ###reference_b18###), WAGE(wage,  ###reference_b19###) and WAGEUBN(wagev2,  ###reference_b20###) etc., as well as the advanced LSQ(lsq,  ###reference_b21###) and I-BERT(ibert,  ###reference_b22###) algorithms."
+        },
+        {
+            "section_id": "2.1.2",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.2. DigitDecomposer and DigitAssembler",
+            "text": "Unlike digital systems that typically adopt the binary number system, operands in CIM subarrays could be high-precision digits (-bit) due to the analog calculation nature. In other words, inputs could be k-bit, represented by  voltage levels generated by DACs(shafiee2016isaac,  ###reference_b8###). And weights could be encoded to different conductance values of -bit (ankit2019puma,  ###reference_b23###) based on the types of memory cells. Although CIM operands can be high-precision, the INT outputs from the quantizer may not be directly mapped to the CIM subarray as their precision (-bit) could be higher than the operands (-bit) supported by the hardware. Thus, we introduce DigitDecomposer to decompose INTs to digits to cover different circuit and device choices. According to the circuit implementation, the conversion from weight INTs to digits could be realized in different ways. In (2compl2019isscc,  ###reference_b24###; 2compl2020isscc,  ###reference_b25###), weight parameters are decomposed to digits using a 2’complement-like rule. Other works (chi2016prime,  ###reference_b6###; cheng2017time,  ###reference_b26###) split weight parameters into positive and negative subarrays and thus decompose them into two groups of unsigned values. Unsigned decomposition could also be achieved by shifting weights by a fixed value (shafiee2016isaac,  ###reference_b8###). The output of DigitDecomposer could be directly applied in one CIM subarray operation, decoupling the CIM macro from the digital peripherals on-chip. After the MAC operations, decomposed results will be combined by the DigitAssembler block. While all the methods mentioned above for weights could be applied for input INTs decomposition, binary digits are widely used for inputs to eliminate the hardware cost introduced by DACs."
+        },
+        {
+            "section_id": "2.1.3",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.3. Digit2Cell and DAC",
+            "text": "Although CIM macros take digits for MAC operation mathematically, the operands are encoded with imperfect analog signals in real implementations. Thus, to mimic the real calculation in the CIM array, we introduce Digit2Cell to leverage imperfection into weight digits. Considering a memory cell with maximum conductance  and minimum conductance , to encode -bit weight digits with the memory cell’s conductance, the conductance of each cell is divided into  levels between  and . Thus, a weight digit  will be mapped to cell conductance  as below:\nThe conductance is not linearly proportional to  due to the  term, which introduces non-idealities into the CIM operation. In the Digit2Cell module, we normalize the conductance, generalizing weight digit modeling across different devices while maintaining the non-idealities. Thus, weight digit  involved in CIM crossbar’s analog computation is changed to  as equation (2  ###reference_###). In addition, our modeling also takes into account the cell variation by adding random noise to the normalized weight digit.\nSimilarly, we introduce a DAC block to convert the input digits to read voltage and normalize it back to integrate possible non-idealities. The normalization of Digit2Cell and DAC is inherent to the CIM operations by correspondingly picking references for the ADC."
+        },
+        {
+            "section_id": "2.1.4",
+            "parent_section_id": "2.1",
+            "section_name": "2.1.4. ADC",
+            "text": "ADC converts the analog MAC results into digital signals. In this digitization process, the quantization loss introduced should be considered. A general process of ADC can be mathematically formulated as a piece-wise function that maps its input to corresponding centers based on configured edges. For a -bit ADC, it can be represented as:\nwhere  represents the quantized value of each level, and  refers to the reference that defines the edge of each level in the ADC.\nThis general format could represent any ADC by projecting  and . MICSim offers two general ADC choices: linear and nonlinear. Linear ADCs have fixed step size between  and , while nonlinear ADCs determine their  and  based on the statistical distribution of the data. Our modeling of ADC is based on (3  ###reference_###) with user-defined  and . Thus, it offers great flexibility for users to test their own ADCs without being confined to the existing implementations."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. Hardware Performance Evaluation",
+            "text": "MICSim offers hardware performance evaluation based on a chip architecture similar to NeuroSim. Unlike NeuroSim, which focuses on evaluations of different devices and technology nodes, MICSim is designed for easy implementation of a CIM accelerator with the combination of different algorithms, architecture, circuits, and devices. Thus, flexibility is a key consideration in MICSim’s design. By wrapping the circuit modules from NeuroSim, MICSim enables chip-level hardware performance evaluation in an object-oriented and hierarchical manner using Python.\n###figure_2###"
+        },
+        {
+            "section_id": "2.2.1",
+            "parent_section_id": "2.2",
+            "section_name": "2.2.1. Chip Architecture",
+            "text": "Inheriting the hierarchical chip design from NeuroSim, MICSim features a three-layer architecture consisting of Subarray (SA), Processing Engine (PE), and Tile, shown in the left-hand side of Fig.3  ###reference_###. This architecture is designed to maximize data reuse for CNNs, but it may not always be efficient for different networks or structures. To address this, MICSim unified the definitions of SA, PE, and Tile, treating all digital circuit modules as objects. This approach allows a chip to be assembled like LEGO, facilitating easy architecture optimization of different networks or design space explorations for various tasks.\nMICSim originally supports the hardware evaluation for CNN and Transformer. The default CNN accelerator design is similar to NeuroSim. For CIM accelerators targeting Transformers, they focus on accelerating multi-head attention(MHA) blocks(Fig2  ###reference_###) and the subsequent feed-forward(FFL) blocks. These two consecutive blocks involve intensive matrix multiplication operations, which can be categorized into static matrix multiplication(SMM) and dynamic matrix multiplication (DMM) based on whether they require dynamic writing into the memory subarrays.\n###figure_3### Fig.3  ###reference_### illustrates the architecture of Transformer CIM accelerators adopted by MICSim, which employs heterogeneous tiles on-chip. For SMM accelerations, eNVM-based CIM tiles are adopted since the weights are well-trained neural network parameters. For DMM in Transformers, SRAM-based CIM tiles are preferred because the weights are generated on-the-fly for each input. The right-hand side of Fig.3  ###reference_### shows the mapping strategy applied. The two-layer FFL blocks, Stage1 and Stage 3 in MHA blocks (Fig2  ###reference_###) are SMM, mapped to eNVM-based CIM tiles. The Stage2 in MHA block includes two DMM:  and . For , each column of the generated  matrix is written into each column of the SRAM-based CIM array as weights. Due to the characteristics of CIM computation, the transposition operation is naturally implemented by the weight loading. Then, for the computation of , it is feasible to write the  matrix into the SRAM-based CIM array while computing matrix , thereby achieving higher parallelism. The latency generated by writing  can be hidden in this case."
+        },
+        {
+            "section_id": "2.2.2",
+            "parent_section_id": "2.2",
+            "section_name": "2.2.2. Average Data Mode",
+            "text": "According to (dnn+neurosim,  ###reference_b14###), the data pattern of the weight/input involved in the computation highly affects the energy consumption and latency of CIM operation. A crucial feature of NeuroSim for accurate hardware overhead estimation is the trace mode, which calculates the latency and energy consumption based on the real data involved in the computation. NeuroSim dumps out real-traced weight/input values during the inference and iterates through them for hardware overhead evaluation. However, this method demands a long runtime and substantial memory usage during simulation, particularly for large models of Transformers. To address this challenge, we propose the average mode, which leverages the statistics of the weight and input data instead of the entire trace.\nFig.4  ###reference_### conceptually illustrates the average mode and its difference from the trace mode. For binarized inputs applied to CIM arrays,  is introduced to represent the ratio of non-zero elements in an input vector. Thus, the data pattern of inputs is specifically reflected by the  of each input vector. Also, illustrated by a 1-bit cell case, the data pattern of the weights is encoded by different cell conductance. For a certain subarray, the trace mode needs to process all of its  input vectors and accumulate the results to obtain the total latency and energy introduced by this subarray. As weight traces differ for each subarray, this -times iteration must be applied to each subarray.\nStatistics of the data, instead of the trace, are obtained during inference in the average mode. Specifically, a set of average data is generated for each layer in network to represent the input/weight data pattern of that layer:  is the average ratio of non-zero elements in inputs, and  is used to represent the average conductance of weights in all subarrays of that layer. In principle, for a certain layer, the total hardware overhead could be calculated by 1) applying one input vector with non-zero elements of  to one subarray of ; 2) scaling the result of step 1) by the number of inputs  and the number of subarrays. However, based on the weight shape and subarray size, the utilization of all subarrays in a layer is not completely . For each subarray, the real statistics should be corrected by a mask generated from memory utilization. Thus, we still need to iterate each subarray in a layer while applying only one masked input for each subarray. As a result, the average mode MICSim uses is sped up by  times compared to the trace mode. To further speed up the calculation, we combine subarrays with same memory utilization and calculate them once.\n###figure_4###"
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Experiment Results",
+            "text": "In this section, we first validate the performance of the average mode and demonstrate its acceleration capabilities. Then, we conduct a design space exploration using MICSim to showcase the benefits of our modular approach. Finally, we present the evaluation of accelerator for transformer-based models using MICSim."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. Average mode Versus Trace mode",
+            "text": ""
+        },
+        {
+            "section_id": "3.1.1",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.1. Performance",
+            "text": "As discussed in Section 2.2.2  ###reference_.SSS2###, we adopt the average mode based on data statistics to mimic the trace mode of NeuroSim while improving the calculation efficiency. It is worth noting that the data pattern will not impact the chip area evaluation but will affect the subarray’s read latency and dynamic energy. To validate the performance of the average mode, we evaluate hardware overhead with the same chip configuration for the two modes. Table 1  ###reference_### compares throughput and energy efficiency for different networks between the average mode and the trace mode. It can be seen that our average mode has a minimal impact on throughput compared to the trace mode, with less than  differences in energy efficiency."
+        },
+        {
+            "section_id": "3.1.2",
+            "parent_section_id": "3.1",
+            "section_name": "3.1.2. Runtime",
+            "text": "Fig.5  ###reference_### shows the runtime comparison between MICSim and NeuroSim for hardware performance evaluation. The average mode in MICSim has less computational load than the trace mode in principal. However, since the MICSim is built in Python for chip-level performance evaluation, the loop through different subarrays is much slower than the C++ loop in NeuroSim. As a result, when evaluating networks with large filters (thus numerous subarrays for weights) but small input feature maps, such as VGG8, MICSim performs even slower than NeuroSim. With the speedup technique of combining subarrays with same memomry untilization, as described in Section 2.2.2  ###reference_.SSS2###, MICSim improves the estimation of the CNNs up to  times faster than NeuroSim despite the slower programming language, as shown in Fig.5  ###reference_###. This significant enhancement demonstrates MICSim’s efficiency and capability in accelerating mixed-signal compute-in-memory simulations.\n###figure_5###"
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. Design space exploration using MICSim",
+            "text": "MICSim enables cross-layer design space exploration of algorithms (quantization), architectures (digit mapping), circuits (ADC), and devices (cell precision, on/off ratios). The decoupled and modularized modeling of these elements allows easy configuration of different designs or extensions to new designs. This section conceptually demonstrates the design space exploration using MICSim for a CNN inference accelerator. For simplicity, we adopt a greedy algorithm for space searching."
+        },
+        {
+            "section_id": "3.2.1",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.1. Algorithm level",
+            "text": "MICSim supports both post-training quantization(PTQ) and quantization-aware training(QAT) of different algorithms in-situ. In this stage, INT output will directly be used for matrix multiplication without introducing any architecture/circuit/ device effect. Thus, the only impact factor on the software performance will be quantization. This work explores three QAT algorithms for CNN: WAGE, DF, and LSQ, on two CNN networks, VGG8 for Cifar10(cifar10,  ###reference_b27###) and ResNet18 for ImageNet(Subset)(imagenet,  ###reference_b28###). Table 2  ###reference_### shows the minimum precision needed for each network under different quantization algorithms. The quantization precision for inputs and weights is consistent, considering the simplicity of demonstration, but it could be different in practice to improve the performance further.\n###table_1### Considering a unified hardware configuration but parameter precision that satisfies all the quantization optimization, the hardware performance of corresponding accelerators is shown in Table 2  ###reference_###. In conclusion, WAGE with -bit precision achieves the best hardware performance for VGG8. Among the three quantization methods for VGG8, -bit DF shows the worse hardware performance due to a higher parameter precision. WAGE and LSQ have the same area and similar throughput since they can both achieve -bit. However, the energy efficiency of LSQ is lower than that of WAGE, primarily because different quantization algorithms differ in data statistics of weights and inputs, thereby affecting energy consumption. For ResNet18, LSQ, requiring the lowest input and weight precision, performs best in all metrics. Therefore, in the following process, we fix the quantization method to -bit WAGE for VGG8 and -bit LSQ for ResNet18."
+        },
+        {
+            "section_id": "3.2.2",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.2. Architecture and Circuit level",
+            "text": "As discussed in Section 2.1.2  ###reference_.SSS2###, MICSim supports designs with different architectures for digit mapping, which not only affect software performance but also impact the hardware performance of the chip. For simplicity, we refer to the three types of circuit architecture from Section 2.1.2  ###reference_.SSS2### as Design1 (2’complement-like), Design2 (positive-negative split), and Design3 (weight shifted). ADC and memory cell precision are also considered while exploring architecture as they are highly coupled. However, an infinite on/off ratio is assumed to eliminate the impact of a certain memory cell. Generally, we prefer lower ADC precision for better hardware performance(shimeng2021review,  ###reference_b29###). Fig.6  ###reference_### shows the software performance across different settings. For both VGG8 and ResNet18, Design2 always requires the lowest ADC precision compared to the other two options, while Design3 performs the worst, needing higher ADC precision in all cases. Design1’s ADC precision requirement is similar to Design2’s when cell precision is low, but it increases as cell precision increases.\n###figure_6### ###figure_7### To evaluate the hardware performance, we finalize the ADC precision settings under a  accuracy degradation tolerance for different cases (Fig.6  ###reference_###). RRAM cells with Ron/Roff =  (rram150,  ###reference_b30###) are assumed for hardware performance evaluation, and the results are shown in Fig.7  ###reference_###. We can see that when cell precision is , Design2 has the largest area overhead. This is because Design2 uses a pair of subarrays to store signed weights, while the other two only need a single array. However, despite having subarray pairs, the area of Design2 is not a double of Design1 or Design3, thanks to the area saved by low precision ADCs. As cell precision increases to  bits, the area of Design2 even becomes smaller than Design1. Aside from the difference in ADC precision, Design1 falls behind in high cell precision cases because it needs to store the sign bit separately. It is interesting to see that, despite having higher ADC precision, Design3 achieves the smallest area when cell precision is . Compared to the subarray pair needed by Design2 or the extra sign bit introduced by Design1, Design3 represents sign weights at the cost of dummy columns, which introduces a much smaller area overhead. Due to Design2’s property to tolerate more aggressive ADC precision reduction at higher cell precision, Design2 achieves significantly higher energy efficiency and throughput when the cell bit is . Since energy efficiency is usually the priority in the CIM design, we chose Design2 at the architecture level with a circuit design of -bit ADC for VGG8 and -bit for ResNet18, despite the area cost.\n###table_2###"
+        },
+        {
+            "section_id": "3.2.3",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.3. Device level",
+            "text": "With the accelerator configured from the previous step, we explore some device candidates listed in Table 3  ###reference_###. To recapitulate, VGG8 adopts -bit input/weights quantized by WAGE while ResNet18 adopts 4-bit input/weights quantized by LSQ. Both employ the architecture based on Design2, with ADC of -bit and -bit, respectively. Table 3  ###reference_### shows that with a  accuracy drop tolerance, only RRAM(rram150,  ###reference_b30###) and FeFET(ni2018fefet,  ###reference_b33###) can maintain accuracy at -bit precision. The remaining memory cells can only maintain accuracy at a lower bit precision due to the limited on/off ratio. The hardware performance under each memory cell with a precision satisfying accuracy requirement is shown in Fig.8  ###reference_###. We can see that the FeFET(ni2018fefet,  ###reference_b33###) with 4-bit precision demonstrates the highest energy efficiency for these two networks."
+        },
+        {
+            "section_id": "3.2.4",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.4. Discussion",
+            "text": "The above experiments demonstrate a conceptual process for design space exploration using MICSim. It could be seen that while MICSim decouples the design space into different levels for easy configuration and extension, each sub-level is highly coupled with the others in determining the final software/hardware performance. Thus, we do not explore the design space strictly sequentially for each sub-level. However, the hardware design choices obtained in Section 3.2.3  ###reference_.SSS3### could still be sub-optimal. Due to the simplicity of configuring MICSim and the short runtime, MICSim could also be integrated into search algorithms such as genetic algorithms or simulated annealing.\n###figure_8###"
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "3.3. Evaluation of Transformers",
+            "text": "In this section, we demonstrate the evaluation of software and hardware performance of the CIM-based accelerators for Transformers using MICSim. The BERT (base) model(BERT,  ###reference_b3###) is fine-tuned on the SST-2 task from the GLUE dataset(glue,  ###reference_b35###). All weights and inputs of the model are quantized to -bit by the QAT method from the I-BERT(ibert,  ###reference_b22###) method, achieving a baseline accuracy of . An RRAM with Ron/Roff =  with 2-bit per cell(rram150,  ###reference_b30###) is assumed for hardware performance evaluation. The other evaluation settings and results are summarized in Table 4  ###reference_###. We observe that Design2 needs the least ADC precision, while the ADC requirement of Design3 is strict. This trend is consistent with the conclusions in Section 3.2.2  ###reference_.SSS2###, even though the accelerated model has shifted from CNNs to Transformers. Under these settings, we can see that Design2 has the largest area but achieved the best energy efficiency. In terms of throughput, Design3 achieved the highest throughput, while Design2 is the worst.\n###figure_9### Fig.9  ###reference_### provides a breakdown of the hardware overhead of these three designs. We observe that the proportions of overhead for various parts (subarray, buffer, interconnect network (IC)) on the chip are similar across different design choices. Specifically, subarrays contribute to the majority of the area and energy overhead, while internal data movement on chip results in the IC being the primary source of latency overhead. The underlying reason for differences in their area and energy footprint is consistent with the analysis in Section 3.2.2  ###reference_.SSS2###. Latency difference is mainly caused by area difference as a larger area requires a longer distance for data transfer, and thus a longer IC delay. Hence, Design3 with the smallest area can reach the highest throughput, while the largest Design2 gets the lowest throughput."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Conclusion",
+            "text": "In this work, we present MICSim, a simulator designed to evaluate the software performance and hardware overhead of CIM accelerators for CNNs and Transformers. MICSim introduces the average mode, which reduces runtime and memory usage while maintaining accurate hardware overhead estimations. With its modular design, MICSim supports multiple quantization algorithms, and various circuit\narchitecture designs. It could be further extended to new implementations and designs easily or be integrated into optimization strategies to effectively performs design space exploration."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S3.T1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T1.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.1.1\" style=\"font-size:90%;\">Index</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.2.1\" style=\"font-size:90%;\">Mode</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.3.1\" style=\"font-size:90%;\">VGG8</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.4.1\" style=\"font-size:90%;\">ResNet18</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S3.T1.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T1.1.1.1.5.1\" style=\"font-size:90%;\">DenseNet40</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T1.1.2.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S3.T1.1.2.1.1.1\" style=\"font-size:90%;\">\n<span class=\"ltx_inline-block\" id=\"S3.T1.1.2.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S3.T1.1.2.1.1.1.1.1\">Energy Efficiency</span>\n<span class=\"ltx_p\" id=\"S3.T1.1.2.1.1.1.1.2\">(TOPS/W)</span>\n</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.2.1.2\"><span class=\"ltx_text\" id=\"S3.T1.1.2.1.2.1\" style=\"font-size:90%;\">Trace</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.2.1.3\"><span class=\"ltx_text\" id=\"S3.T1.1.2.1.3.1\" style=\"font-size:90%;\">10.01</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.2.1.4\"><span class=\"ltx_text\" id=\"S3.T1.1.2.1.4.1\" style=\"font-size:90%;\">5.62</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.2.1.5\"><span class=\"ltx_text\" id=\"S3.T1.1.2.1.5.1\" style=\"font-size:90%;\">6.22</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.1.3.2.1\"><span class=\"ltx_text\" id=\"S3.T1.1.3.2.1.1\" style=\"font-size:90%;\">Average</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.1.3.2.2\"><span class=\"ltx_text\" id=\"S3.T1.1.3.2.2.1\" style=\"font-size:90%;\">9.27</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.1.3.2.3\"><span class=\"ltx_text\" id=\"S3.T1.1.3.2.3.1\" style=\"font-size:90%;\">5.19</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S3.T1.1.3.2.4\"><span class=\"ltx_text\" id=\"S3.T1.1.3.2.4.1\" style=\"font-size:90%;\">5.67</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T1.1.4.3.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S3.T1.1.4.3.1.1\" style=\"font-size:90%;\">\n<span class=\"ltx_inline-block\" id=\"S3.T1.1.4.3.1.1.1\">\n<span class=\"ltx_p\" id=\"S3.T1.1.4.3.1.1.1.1\">Throughput (TOPS)</span>\n</span></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.4.3.2\"><span class=\"ltx_text\" id=\"S3.T1.1.4.3.2.1\" style=\"font-size:90%;\">Trace</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.4.3.3\"><span class=\"ltx_text\" id=\"S3.T1.1.4.3.3.1\" style=\"font-size:90%;\">1.54</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.4.3.4\"><span class=\"ltx_text\" id=\"S3.T1.1.4.3.4.1\" style=\"font-size:90%;\">0.46</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T1.1.4.3.5\"><span class=\"ltx_text\" id=\"S3.T1.1.4.3.5.1\" style=\"font-size:90%;\">0.11</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.1.5.4.1\"><span class=\"ltx_text\" id=\"S3.T1.1.5.4.1.1\" style=\"font-size:90%;\">Average</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.1.5.4.2\"><span class=\"ltx_text\" id=\"S3.T1.1.5.4.2.1\" style=\"font-size:90%;\">1.54</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.1.5.4.3\"><span class=\"ltx_text\" id=\"S3.T1.1.5.4.3.1\" style=\"font-size:90%;\">0.46</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S3.T1.1.5.4.4\"><span class=\"ltx_text\" id=\"S3.T1.1.5.4.4.1\" style=\"font-size:90%;\">0.11</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 1. </span>Comparsion of average and trace mode among various netwrok</figcaption>\n</figure>",
+            "capture": "Table 1. Comparsion of average and trace mode among various netwrok"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T2\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S3.T2.2\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T2.2.3.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.3.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.3.1.1.1\" style=\"font-size:90%;\">Quantization</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.3.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.3.1.2.1\" style=\"font-size:90%;\">WAGE</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.3.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.3.1.3.1\" style=\"font-size:90%;\">LSQ</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.3.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.3.1.4.1\" style=\"font-size:90%;\">DF</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.4.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S3.T2.2.4.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.4.2.1.1\" style=\"font-size:90%;\">Minimum parameter</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.5.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.5.3.1\"><span class=\"ltx_text\" id=\"S3.T2.2.5.3.1.1\" style=\"font-size:90%;\">VGG8 (CIFAR10)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.5.3.2\"><span class=\"ltx_text\" id=\"S3.T2.2.5.3.2.1\" style=\"font-size:90%;\">3-bit</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.5.3.3\"><span class=\"ltx_text\" id=\"S3.T2.2.5.3.3.1\" style=\"font-size:90%;\">3-bit</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.5.3.4\"><span class=\"ltx_text\" id=\"S3.T2.2.5.3.4.1\" style=\"font-size:90%;\">4-bit</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.6.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.6.4.1\"><span class=\"ltx_text\" id=\"S3.T2.2.6.4.1.1\" style=\"font-size:90%;\">ResNet18 (ImageNet)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.6.4.2\"><span class=\"ltx_text\" id=\"S3.T2.2.6.4.2.1\" style=\"font-size:90%;\">7-bit</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.6.4.3\"><span class=\"ltx_text\" id=\"S3.T2.2.6.4.3.1\" style=\"font-size:90%;\">4-bit</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.6.4.4\"><span class=\"ltx_text\" id=\"S3.T2.2.6.4.4.1\" style=\"font-size:90%;\">5-bit</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.7.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S3.T2.2.7.5.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T2.2.7.5.1.1\" style=\"font-size:90%;\">Hardware perforamcne</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.8.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S3.T2.2.8.6.1\"><span class=\"ltx_text\" id=\"S3.T2.2.8.6.1.1\" style=\"font-size:90%;\">VGG8 on Cifar10</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.1.1.1\">\n<span class=\"ltx_text\" id=\"S3.T2.1.1.1.1\" style=\"font-size:90%;\">Area (mm</span><sup class=\"ltx_sup\" id=\"S3.T2.1.1.1.2\"><span class=\"ltx_text\" id=\"S3.T2.1.1.1.2.1\" style=\"font-size:90%;\">2</span></sup><span class=\"ltx_text\" id=\"S3.T2.1.1.1.3\" style=\"font-size:90%;\">)</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.1.1.2\"><span class=\"ltx_text\" id=\"S3.T2.1.1.2.1\" style=\"font-size:90%;\">33.56</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.1.1.3\"><span class=\"ltx_text\" id=\"S3.T2.1.1.3.1\" style=\"font-size:90%;\">33.56</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.1.1.4\"><span class=\"ltx_text\" id=\"S3.T2.1.1.4.1\" style=\"font-size:90%;\">41.01</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.9.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.9.7.1\"><span class=\"ltx_text\" id=\"S3.T2.2.9.7.1.1\" style=\"font-size:90%;\">Energy Efficiency (TOPS/W)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.9.7.2\"><span class=\"ltx_text\" id=\"S3.T2.2.9.7.2.1\" style=\"font-size:90%;\">36.57</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.9.7.3\"><span class=\"ltx_text\" id=\"S3.T2.2.9.7.3.1\" style=\"font-size:90%;\">33.34</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.9.7.4\"><span class=\"ltx_text\" id=\"S3.T2.2.9.7.4.1\" style=\"font-size:90%;\">32.93</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.10.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.10.8.1\"><span class=\"ltx_text\" id=\"S3.T2.2.10.8.1.1\" style=\"font-size:90%;\">Throughput (TOPS)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.10.8.2\"><span class=\"ltx_text\" id=\"S3.T2.2.10.8.2.1\" style=\"font-size:90%;\">2.54</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.10.8.3\"><span class=\"ltx_text\" id=\"S3.T2.2.10.8.3.1\" style=\"font-size:90%;\">2.54</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.10.8.4\"><span class=\"ltx_text\" id=\"S3.T2.2.10.8.4.1\" style=\"font-size:90%;\">2.27</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.11.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" colspan=\"4\" id=\"S3.T2.2.11.9.1\"><span class=\"ltx_text\" id=\"S3.T2.2.11.9.1.1\" style=\"font-size:90%;\">ResNet18 on Imagenet</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.2.1\">\n<span class=\"ltx_text\" id=\"S3.T2.2.2.1.1\" style=\"font-size:90%;\">Area (mm</span><sup class=\"ltx_sup\" id=\"S3.T2.2.2.1.2\"><span class=\"ltx_text\" id=\"S3.T2.2.2.1.2.1\" style=\"font-size:90%;\">2</span></sup><span class=\"ltx_text\" id=\"S3.T2.2.2.1.3\" style=\"font-size:90%;\">)</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.2.2\"><span class=\"ltx_text\" id=\"S3.T2.2.2.2.1\" style=\"font-size:90%;\">147.04</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.2.3\"><span class=\"ltx_text\" id=\"S3.T2.2.2.3.1\" style=\"font-size:90%;\">96.13</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.2.4\"><span class=\"ltx_text\" id=\"S3.T2.2.2.4.1\" style=\"font-size:90%;\">115.24</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.12.10\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.12.10.1\"><span class=\"ltx_text\" id=\"S3.T2.2.12.10.1.1\" style=\"font-size:90%;\">Energy Efficiency (TOPS/W)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.12.10.2\"><span class=\"ltx_text\" id=\"S3.T2.2.12.10.2.1\" style=\"font-size:90%;\">4.08</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.12.10.3\"><span class=\"ltx_text\" id=\"S3.T2.2.12.10.3.1\" style=\"font-size:90%;\">18.57</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T2.2.12.10.4\"><span class=\"ltx_text\" id=\"S3.T2.2.12.10.4.1\" style=\"font-size:90%;\">12.39</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T2.2.13.11\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T2.2.13.11.1\"><span class=\"ltx_text\" id=\"S3.T2.2.13.11.1.1\" style=\"font-size:90%;\">Throughput (TOPS)</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T2.2.13.11.2\"><span class=\"ltx_text\" id=\"S3.T2.2.13.11.2.1\" style=\"font-size:90%;\">0.24</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T2.2.13.11.3\"><span class=\"ltx_text\" id=\"S3.T2.2.13.11.3.1\" style=\"font-size:90%;\">0.37</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T2.2.13.11.4\"><span class=\"ltx_text\" id=\"S3.T2.2.13.11.4.1\" style=\"font-size:90%;\">0.29</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 2. </span>Minimum parameters and performance comparison among different quantization method</figcaption>\n</figure>",
+            "capture": "Table 2. Minimum parameters and performance comparison among different quantization method"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T3\">\n<table class=\"ltx_tabular ltx_centering ltx_align_middle\" id=\"S3.T3.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T3.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T3.1.2.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.1.1.1\" style=\"font-size:90%;\">Device</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.2.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.1.2.1\" style=\"font-size:90%;\">RRAM<cite class=\"ltx_cite ltx_citemacro_citep\">(<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14838v1#bib.bib30\" title=\"\">rram150, </a>)</cite></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.2.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.1.3.1\" style=\"font-size:90%;\">RRAM<cite class=\"ltx_cite ltx_citemacro_citep\">(<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14838v1#bib.bib31\" title=\"\">jain201913, </a>)</cite></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.2.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.1.4.1\" style=\"font-size:90%;\">RRAM<cite class=\"ltx_cite ltx_citemacro_citep\">(<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14838v1#bib.bib32\" title=\"\">wu2018methodology, </a>)</cite></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.2.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.1.5.1\" style=\"font-size:90%;\">FeFET<cite class=\"ltx_cite ltx_citemacro_citep\">(<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14838v1#bib.bib33\" title=\"\">ni2018fefet, </a>)</cite></span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.2.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T3.1.2.1.6.1\" style=\"font-size:90%;\">PCM<cite class=\"ltx_cite ltx_citemacro_citep\">(<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.14838v1#bib.bib34\" title=\"\">kim2019PCM, </a>)</cite></span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T3.1.1.1\">\n<span class=\"ltx_text\" id=\"S3.T3.1.1.1.1\" style=\"font-size:90%;\">Ron</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.1.2\"><span class=\"ltx_text\" id=\"S3.T3.1.1.2.1\" style=\"font-size:90%;\">6k</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.1.3\"><span class=\"ltx_text\" id=\"S3.T3.1.1.3.1\" style=\"font-size:90%;\">6k</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.1.4\"><span class=\"ltx_text\" id=\"S3.T3.1.1.4.1\" style=\"font-size:90%;\">100k</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.1.5\"><span class=\"ltx_text\" id=\"S3.T3.1.1.5.1\" style=\"font-size:90%;\">240k</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.1.6\"><span class=\"ltx_text\" id=\"S3.T3.1.1.6.1\" style=\"font-size:90%;\">40k</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T3.1.3.2.1\"><span class=\"ltx_text\" id=\"S3.T3.1.3.2.1.1\" style=\"font-size:90%;\">On/Off</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.3.2.2\"><span class=\"ltx_text\" id=\"S3.T3.1.3.2.2.1\" style=\"font-size:90%;\">150</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.3.2.3\"><span class=\"ltx_text\" id=\"S3.T3.1.3.2.3.1\" style=\"font-size:90%;\">17</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.3.2.4\"><span class=\"ltx_text\" id=\"S3.T3.1.3.2.4.1\" style=\"font-size:90%;\">10</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.3.2.5\"><span class=\"ltx_text\" id=\"S3.T3.1.3.2.5.1\" style=\"font-size:90%;\">100</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T3.1.3.2.6\"><span class=\"ltx_text\" id=\"S3.T3.1.3.2.6.1\" style=\"font-size:90%;\">12.5</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.1\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.1.1\" style=\"font-size:90%;\">Cell precision</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.2\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.2.1\" style=\"font-size:90%;\">1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.3\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.3.1\" style=\"font-size:90%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.4\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.4.1\" style=\"font-size:90%;\">4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.5\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.5.1\" style=\"font-size:90%;\">1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.6\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.6.1\" style=\"font-size:90%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.7\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.7.1\" style=\"font-size:90%;\">4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.8\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.8.1\" style=\"font-size:90%;\">1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.9\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.9.1\" style=\"font-size:90%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.10\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.10.1\" style=\"font-size:90%;\">4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.11\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.11.1\" style=\"font-size:90%;\">1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.12\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.12.1\" style=\"font-size:90%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.13\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.13.1\" style=\"font-size:90%;\">4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.14\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.14.1\" style=\"font-size:90%;\">1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.15\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.15.1\" style=\"font-size:90%;\">2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.4.3.16\"><span class=\"ltx_text\" id=\"S3.T3.1.4.3.16.1\" style=\"font-size:90%;\">4</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.1\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.1.1\" style=\"font-size:90%;\">VGG8, baseline:90%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.2\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.2.1\" style=\"font-size:90%;\">90%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.3\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.3.1\" style=\"font-size:90%;\">89%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.4\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.4.1\" style=\"font-size:90%;\">89%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.5\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.5.1\" style=\"font-size:90%;\">88%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.6\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.6.1\" style=\"font-size:90%;\">86%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.7\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.7.1\" style=\"font-size:90%;\">10%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.8\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.8.1\" style=\"font-size:90%;\">88%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.9\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.9.1\" style=\"font-size:90%;\">75%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.10\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.10.1\" style=\"font-size:90%;\">10%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.11\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.11.1\" style=\"font-size:90%;\">90%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.12\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.12.1\" style=\"font-size:90%;\">89%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.13\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.13.1\" style=\"font-size:90%;\">88%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.14\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.14.1\" style=\"font-size:90%;\">89%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.15\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.15.1\" style=\"font-size:90%;\">82%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T3.1.5.4.16\"><span class=\"ltx_text\" id=\"S3.T3.1.5.4.16.1\" style=\"font-size:90%;\">10%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T3.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.1\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.1.1\" style=\"font-size:90%;\">ResNet18, baseline:80%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.2\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.2.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.3\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.3.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.4\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.4.1\" style=\"font-size:90%;\">78%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.5\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.5.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.6\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.6.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.7\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.7.1\" style=\"font-size:90%;\">14%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.8\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.8.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.9\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.9.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.10\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.10.1\" style=\"font-size:90%;\">3%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.11\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.11.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.12\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.12.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.13\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.13.1\" style=\"font-size:90%;\">78%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.14\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.14.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.15\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.15.1\" style=\"font-size:90%;\">81%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T3.1.6.5.16\"><span class=\"ltx_text\" id=\"S3.T3.1.6.5.16.1\" style=\"font-size:90%;\">2%</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 3. </span>Software performance among different devices</figcaption>\n</figure>",
+            "capture": "Table 3. Software performance among different devices"
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S3.T4.3\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T4.3.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.3.4.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.3.4.1.1.1\" style=\"font-size:90%;\">Technology node</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T4.3.4.1.2\"><span class=\"ltx_text\" id=\"S3.T4.3.4.1.2.1\" style=\"font-size:90%;\">22nm</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.3.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.3.5.2.1\" rowspan=\"2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.3.5.2.1.1\" style=\"font-size:90%;\">Subarray Size</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T4.3.5.2.2\"><span class=\"ltx_text\" id=\"S3.T4.3.5.2.2.1\" style=\"font-size:90%;\">64 x 64 SRAM subarray (DMM)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.3.6.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" colspan=\"3\" id=\"S3.T4.3.6.3.1\"><span class=\"ltx_text\" id=\"S3.T4.3.6.3.1.1\" style=\"font-size:90%;\">128 x 128 RRAM subarray (SMM)</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.3.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.3.7.4.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.3.7.4.1.1\" style=\"font-size:90%;\">Circuit architecture</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.7.4.2\"><span class=\"ltx_text\" id=\"S3.T4.3.7.4.2.1\" style=\"font-size:90%;\">Design 1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.7.4.3\"><span class=\"ltx_text\" id=\"S3.T4.3.7.4.3.1\" style=\"font-size:90%;\">Design 2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.7.4.4\"><span class=\"ltx_text\" id=\"S3.T4.3.7.4.4.1\" style=\"font-size:90%;\">Design 3</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.3.8.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.3.8.5.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.3.8.5.1.1\" style=\"font-size:90%;\">SAR-ADC precision</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.8.5.2\"><span class=\"ltx_text\" id=\"S3.T4.3.8.5.2.1\" style=\"font-size:90%;\">8</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.8.5.3\"><span class=\"ltx_text\" id=\"S3.T4.3.8.5.3.1\" style=\"font-size:90%;\">7</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.8.5.4\"><span class=\"ltx_text\" id=\"S3.T4.3.8.5.4.1\" style=\"font-size:90%;\">9</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.1.1.2.1\" style=\"font-size:90%;\">Accuracy</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S3.T4.1.1.1\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.2.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.2.2.1.1\" style=\"font-size:90%;\">Area (mm<sup class=\"ltx_sup\" id=\"S3.T4.2.2.1.1.1\"><span class=\"ltx_text ltx_font_medium\" id=\"S3.T4.2.2.1.1.1.1\">2</span></sup>)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.2.2.2\"><span class=\"ltx_text\" id=\"S3.T4.2.2.2.1\" style=\"font-size:90%;\">147.565</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.2.2.3\"><span class=\"ltx_text\" id=\"S3.T4.2.2.3.1\" style=\"font-size:90%;\">204.878</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.2.2.4\"><span class=\"ltx_text\" id=\"S3.T4.2.2.4.1\" style=\"font-size:90%;\">122.452</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.3.9.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.3.9.6.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.3.9.6.1.1\" style=\"font-size:90%;\">Energy efficiency (TOPS/W)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.9.6.2\"><span class=\"ltx_text\" id=\"S3.T4.3.9.6.2.1\" style=\"font-size:90%;\">4.163</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.9.6.3\"><span class=\"ltx_text\" id=\"S3.T4.3.9.6.3.1\" style=\"font-size:90%;\">4.554</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.9.6.4\"><span class=\"ltx_text\" id=\"S3.T4.3.9.6.4.1\" style=\"font-size:90%;\">3.658</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.3.10.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.3.10.7.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.3.10.7.1.1\" style=\"font-size:90%;\">Throughput (TOPS)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.10.7.2\"><span class=\"ltx_text\" id=\"S3.T4.3.10.7.2.1\" style=\"font-size:90%;\">0.126</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.10.7.3\"><span class=\"ltx_text\" id=\"S3.T4.3.10.7.3.1\" style=\"font-size:90%;\">0.116</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S3.T4.3.10.7.4\"><span class=\"ltx_text\" id=\"S3.T4.3.10.7.4.1\" style=\"font-size:90%;\">0.135</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T4.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S3.T4.3.3.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S3.T4.3.3.1.1\" style=\"font-size:90%;\">Compute efficiency (TOPS/mm<sup class=\"ltx_sup\" id=\"S3.T4.3.3.1.1.1\"><span class=\"ltx_text ltx_font_medium\" id=\"S3.T4.3.3.1.1.1.1\">2</span></sup>)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T4.3.3.2\"><span class=\"ltx_text\" id=\"S3.T4.3.3.2.1\" style=\"font-size:90%;\">0.000855</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T4.3.3.3\"><span class=\"ltx_text\" id=\"S3.T4.3.3.3.1\" style=\"font-size:90%;\">0.000564</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S3.T4.3.3.4\"><span class=\"ltx_text\" id=\"S3.T4.3.3.4.1\" style=\"font-size:90%;\">0.001102</span></td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 4. </span>Benchmark results of CIM accelerator chips for Bert among different circuit architecture</figcaption>\n</figure>",
+            "capture": "Table 4. Benchmark results of CIM accelerator chips for Bert among different circuit architecture"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.14838v1_figure_1.png",
+            "caption": "Figure 1. The software performance evaluation framework",
+            "url": "http://arxiv.org/html/2409.14838v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.14838v1_figure_2.png",
+            "caption": "Figure 2. Dataflow in multi-head attention block",
+            "url": "http://arxiv.org/html/2409.14838v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.14838v1_figure_3.png",
+            "caption": "Figure 3. Transformer CIM accelerator chip architecture",
+            "url": "http://arxiv.org/html/2409.14838v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2409.14838v1_figure_4.png",
+            "caption": "Figure 4. Comparison of average and trace mode workflows",
+            "url": "http://arxiv.org/html/2409.14838v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2409.14838v1_figure_5.png",
+            "caption": "Figure 5. Runtime comparison between NeuroSim and MICSim",
+            "url": "http://arxiv.org/html/2409.14838v1/x5.png"
+        },
+        "6": {
+            "figure_path": "2409.14838v1_figure_6.png",
+            "caption": "Figure 6. Software performance with various ADC precision under different circuit architecture design",
+            "url": "http://arxiv.org/html/2409.14838v1/x6.png"
+        },
+        "7": {
+            "figure_path": "2409.14838v1_figure_7.png",
+            "caption": "Figure 7. Hardware performance among different circuit architecture design",
+            "url": "http://arxiv.org/html/2409.14838v1/x7.png"
+        },
+        "8": {
+            "figure_path": "2409.14838v1_figure_8.png",
+            "caption": "Figure 8. Hardware performance under memory cells",
+            "url": "http://arxiv.org/html/2409.14838v1/x8.png"
+        },
+        "9": {
+            "figure_path": "2409.14838v1_figure_9.png",
+            "caption": "Figure 9. Breakdown of overhead",
+            "url": "http://arxiv.org/html/2409.14838v1/x9.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Deep learning.",
+                "author": "Yann LeCun, Yoshua Bengio, and Geoffrey Hinton.",
+                "venue": "nature, 521(7553):436–444, 2015.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Attention is all you need.",
+                "author": "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, and Illia Polosukhin.",
+                "venue": "In Proceedings of the 31st International Conference on Neural Information Processing Systems, NIPS’17, page 6000–6010, Red Hook, NY, USA, 2017. Curran Associates Inc.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Bert: Pre-training of deep bidirectional transformers for language understanding.",
+                "author": "Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina N. Toutanova.",
+                "venue": "2018.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Gpt-4 technical report.",
+                "author": "Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.",
+                "venue": "arXiv preprint arXiv:2303.08774, 2023.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Neuro-inspired computing with emerging nonvolatile memorys.",
+                "author": "Shimeng Yu.",
+                "venue": "Proceedings of the IEEE, 106(2):260–285, 2018.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Prime: A novel processing-in-memory architecture for neural network computation in reram-based main memory.",
+                "author": "Ping Chi, Shuangchen Li, Cong Xu, Tao Zhang, Jishen Zhao, Yongpan Liu, Yu Wang, and Yuan Xie.",
+                "venue": "ACM SIGARCH Computer Architecture News, 44(3):27–39, 2016.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Aepe: An area and power efficient rram crossbar-based accelerator for deep cnns.",
+                "author": "Shibin Tang, Shouyi Yin, Shixuan Zheng, Peng Ouyang, Fengbin Tu, Leiyue Yao, JinZhou Wu, Wenming Cheng, Leibo Liu, and Shaojun Wei.",
+                "venue": "In 2017 IEEE 6th Non-Volatile Memory Systems and Applications Symposium (NVMSA), pages 1–6, 2017.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Isaac: A convolutional neural network accelerator with in-situ analog arithmetic in crossbars.",
+                "author": "Ali Shafiee, Anirban Nag, Naveen Muralimanohar, Rajeev Balasubramonian, John Paul Strachan, Miao Hu, R Stanley Williams, and Vivek Srikumar.",
+                "venue": "ACM SIGARCH Computer Architecture News, 44(3):14–26, 2016.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Retransformer: Reram-based processing-in-memory architecture for transformer acceleration.",
+                "author": "Xiaoxuan Yang, Bonan Yan, Hai Li, and Yiran Chen.",
+                "venue": "In Proceedings of the 39th International Conference on Computer-Aided Design, pages 1–9, 2020.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "X-former: In-memory acceleration of transformers.",
+                "author": "Shrihari Sridharan, Jacob R Stevens, Kaushik Roy, and Anand Raghunathan.",
+                "venue": "IEEE Transactions on Very Large Scale Integration (VLSI) Systems, 2023.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "An rram-based computing-in-memory architecture and its application in accelerating transformer inference.",
+                "author": "Zhaojun Lu, Xueyan Wang, Md Tanvir Arafin, Haoxiang Yang, Zhenglin Liu, Jiliang Zhang, and Gang Qu.",
+                "venue": "IEEE Transactions on Very Large Scale Integration (VLSI) Systems, 2023.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Nvsim: A circuit-level performance, energy, and area model for emerging nonvolatile memory.",
+                "author": "Xiangyu Dong, Cong Xu, Yuan Xie, and Norman P Jouppi.",
+                "venue": "IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems, 31(7):994–1007, 2012.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Mnsim 2.0: A behavior-level modeling tool for processing-in-memory architectures.",
+                "author": "Zhenhua Zhu, Hanbo Sun, Tongxin Xie, Yu Zhu, Guohao Dai, Lixue Xia, Dimin Niu, Xiaoming Chen, Xiaobo Sharon Hu, Yu Cao, et al.",
+                "venue": "IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems, 42(11):4112–4125, 2023.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Dnn+ neurosim: An end-to-end benchmarking framework for compute-in-memory accelerators with versatile device technologies.",
+                "author": "Xiaochen Peng, Shanshi Huang, Yandong Luo, Xiaoyu Sun, and Shimeng Yu.",
+                "venue": "In 2019 IEEE international electron devices meeting (IEDM), pages 32–5. IEEE, 2019.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Pytorch: An imperative style, high-performance deep learning library.",
+                "author": "Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory Chanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, et al.",
+                "venue": "Advances in neural information processing systems, 32, 2019.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Huggingface’s transformers: State-of-the-art natural language processing.",
+                "author": "Thomas Wolf, Lysandre Debut, Victor Sanh, Julien Chaumond, Clement Delangue, Anthony Moi, Pierric Cistac, Tim Rault, Rémi Louf, Morgan Funtowicz, et al.",
+                "venue": "arXiv preprint arXiv:1910.03771, 2019.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Dnn+neurosim: An end-to-end benchmarking framework for compute-in-memory accelerators with versatile device technologies.",
+                "author": "Xiaochen Peng, Shanshi Huang, Yandong Luo, Xiaoyu Sun, and Shimeng Yu.",
+                "venue": "In 2019 IEEE International Electron Devices Meeting (IEDM), pages 32.5.1–32.5.4, 2019.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Training deep neural networks with low precision multiplications.",
+                "author": "Matthieu Courbariaux, Yoshua Bengio, and Jean-Pierre David.",
+                "venue": "arXiv preprint arXiv:1412.7024, 2014.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Training and inference with integers in deep neural networks.",
+                "author": "Shuang Wu, Guoqi Li, Feng Chen, and Luping Shi.",
+                "venue": "arXiv preprint arXiv:1802.04680, 2018.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Training high-performance and large-scale deep neural networks with full 8-bit integers.",
+                "author": "Yukuan Yang, Lei Deng, Shuang Wu, Tianyi Yan, Yuan Xie, and Guoqi Li.",
+                "venue": "Neural Networks, 125:70–82, 2020.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Learned step size quantization.",
+                "author": "Steven K Esser, Jeffrey L McKinstry, Deepika Bablani, Rathinakumar Appuswamy, and Dharmendra S Modha.",
+                "venue": "arXiv preprint arXiv:1902.08153, 2019.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "I-bert: Integer-only bert quantization.",
+                "author": "Sehoon Kim, Amir Gholami, Zhewei Yao, Michael W Mahoney, and Kurt Keutzer.",
+                "venue": "In International conference on machine learning, pages 5506–5518. PMLR, 2021.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Puma: A programmable ultra-efficient memristor-based accelerator for machine learning inference.",
+                "author": "Aayush Ankit, Izzat El Hajj, Sai Rahul Chalamalasetti, Geoffrey Ndu, Martin Foltin, R Stanley Williams, Paolo Faraboschi, Wen-mei W Hwu, John Paul Strachan, Kaushik Roy, et al.",
+                "venue": "In Proceedings of the twenty-fourth international conference on architectural support for programming languages and operating systems, pages 715–731, 2019.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "24.5 a twin-8t sram computation-in-memory macro for multiple-bit cnn-based machine learning.",
+                "author": "Xin Si, Jia-Jing Chen, Yung-Ning Tu, Wei-Hsing Huang, Jing-Hong Wang, Yen-Cheng Chiu, Wei-Chen Wei, Ssu-Yen Wu, Xiaoyu Sun, Rui Liu, Shimeng Yu, Ren-Shuo Liu, Chih-Cheng Hsieh, Kea-Tiong Tang, Qiang Li, and Meng-Fan Chang.",
+                "venue": "In 2019 IEEE International Solid-State Circuits Conference - (ISSCC), pages 396–398, 2019.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "15.2 a 28nm 64kb inference-training two-way transpose multibit 6t sram compute-in-memory macro for ai edge chips.",
+                "author": "Jian-Wei Su, Xin Si, Yen-Chi Chou, Ting-Wei Chang, Wei-Hsing Huang, Yung-Ning Tu, Ruhui Liu, Pei-Jung Lu, Ta-Wei Liu, Jing-Hong Wang, Zhixiao Zhang, Hongwu Jiang, Shanshi Huang, Chung-Chuan Lo, Ren-Shuo Liu, Chih-Cheng Hsieh, Kea-Tiong Tang, Shyh-Shyuan Sheu, Sih-Han Li, Heng-Yuan Lee, Shih-Chieh Chang, Shimeng Yu, and Meng-Fan Chang.",
+                "venue": "In 2020 IEEE International Solid-State Circuits Conference - (ISSCC), pages 240–242, 2020.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Time: A training-in-memory architecture for memristor-based deep neural networks.",
+                "author": "Ming Cheng, Lixue Xia, Zhenhua Zhu, Yi Cai, Yuan Xie, Yu Wang, and Huazhong Yang.",
+                "venue": "In Proceedings of the 54th Annual Design Automation Conference 2017, pages 1–6, 2017.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Learning multiple layers of features from tiny images.",
+                "author": "Alex Krizhevsky.",
+                "venue": "Technical report, 2009.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Imagenet: A large-scale hierarchical image database.",
+                "author": "Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei.",
+                "venue": "In 2009 IEEE Conference on Computer Vision and Pattern Recognition, pages 248–255, 2009.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Compute-in-memory chips for deep learning: Recent trends and prospects.",
+                "author": "Shimeng Yu, Hongwu Jiang, Shanshi Huang, Xiaochen Peng, and Anni Lu.",
+                "venue": "IEEE circuits and systems magazine, 21(3):31–56, 2021.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Monolithically integrated rram- and cmos-based in-memory computing optimizations for efficient deep learning.",
+                "author": "Shihui Yin, Yulhwa Kim, Xu Han, Hugh Barnaby, Shimeng Yu, Yandong Luo, Wangxin He, Xiaoyu Sun, Jae-Joon Kim, and Jae-sun Seo.",
+                "venue": "IEEE Micro, 39(6):54–63, 2019.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "13.2 a 3.6 mb 10.1 mb/mm 2 embedded non-volatile reram macro in 22nm finfet technology with adaptive forming/set/reset schemes yielding down to 0.5 v with sensing time of 5ns at 0.7 v.",
+                "author": "Pulkit Jain, Umut Arslan, Meenakshi Sekhar, Blake C Lin, Liqiong Wei, Tanaya Sahu, Juan Alzate-Vinasco, Ajay Vangapaty, Mesut Meterelliyoz, Nathan Strutt, et al.",
+                "venue": "In 2019 IEEE International Solid-State Circuits Conference-(ISSCC), pages 212–214. IEEE, 2019.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "A methodology to improve linearity of analog rram for neuromorphic computing.",
+                "author": "Wei Wu, Huaqiang Wu, Bin Gao, Peng Yao, Xiang Zhang, Xiaochen Peng, Shimeng Yu, and He Qian.",
+                "venue": "In 2018 IEEE symposium on VLSI technology, pages 103–104. IEEE, 2018.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "In-memory computing primitive for sensor data fusion in 28 nm hkmg fefet technology.",
+                "author": "K Ni, B Grisafe, W Chakraborty, AK Saha, S Dutta, M Jerry, JA Smith, S Gupta, and S Datta.",
+                "venue": "In 2018 IEEE International Electron Devices Meeting (IEDM), pages 16–1. IEEE, 2018.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Confined pcm-based analog synaptic devices offering low resistance-drift and 1000 programmable states for deep learning.",
+                "author": "Wanki Kim, Robert L Bruce, Takeshi Masuda, GW Fraczak, Nanbo Gong, Praneet Adusumilli, Stefano Ambrogio, Hsinyu Tsai, John Bruley, J-P Han, et al.",
+                "venue": "In 2019 Symposium on VLSI Technology, pages T66–T67. IEEE, 2019.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Glue: A multi-task benchmark and analysis platform for natural language understanding.",
+                "author": "Alex Wang, Amanpreet Singh, Julian Michael, Felix Hill, Omer Levy, and Samuel R Bowman.",
+                "venue": "arXiv preprint arXiv:1804.07461, 2018.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.14838v1",
+    "Chart": [
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "2.1": [
+                "In the CIM accelerator design, low-precision fixed-point parameters are usually adopted due to the regular structure of the memory array.",
+                "Also, there will be non-ideal effects, such as limited on/off ratio, cell variation, and ADC quantization loss, introduced in the calculation by mixed-signal operations.",
+                "All these hardware-specific effects could degrade the software performance if poorly designed.",
+                "Thus, we modularized the hardware-induced impact of CIM operation to support the combination of different algorithms, architectures, circuits, and devices.",
+                "The modular modeling is shown in Figure 1 ."
+            ]
+        },
+        "2": {},
+        "3": {
+            "2.2.1": [
+                "Inheriting the hierarchical chip design from NeuroSim, MICSim features a three-layer architecture consisting of Subarray (SA), Processing Engine (PE), and Tile, shown in the left-hand side of Figure 3 .",
+                "This architecture is designed to maximize data reuse for CNNs, but it may not always be efficient for different networks or structures.",
+                "To address this, MICSim unified the definitions of SA, PE, and Tile, treating all digital circuit modules as objects.",
+                "This approach allows a chip to be assembled like LEGO, facilitating easy architecture optimization of different networks or design space explorations for various tasks.",
+                "MICSim originally supports the hardware evaluation for CNN and Transformer.",
+                "The default CNN accelerator design is similar to NeuroSim.",
+                "For CIM accelerators targeting Transformers, they focus on accelerating multi-head attention(MHA) blocks(Fig2 ) and the subsequent feed-forward(FFL) blocks.",
+                "These two consecutive blocks involve intensive matrix multiplication operations, which can be categorized into static matrix multiplication(SMM) and dynamic matrix multiplication (DMM) based on whether they require dynamic writing into the memory subarrays.",
+                "Figure 3 illustrates the architecture of Transformer CIM accelerators adopted by MICSim, which employs heterogeneous tiles on-chip.",
+                "For SMM accelerations, eNVM-based CIM tiles are adopted since the weights are well-trained neural network parameters.",
+                "For DMM in Transformers, SRAM-based CIM tiles are preferred because the weights are generated on-the-fly for each input.",
+                "The right-hand side of Figure 3 shows the mapping strategy applied.",
+                "The two-layer FFL blocks, Stage1 and Stage 3 in MHA blocks (Fig2 ) are SMM, mapped to eNVM-based CIM tiles.",
+                "The Stage2 in MHA block includes two DMM: and .",
+                "For , each column of the generated matrix is written into each column of the SRAM-based CIM array as weights.",
+                "Due to the characteristics of CIM computation, the transposition operation is naturally implemented by the weight loading.",
+                "Then, for the computation of , it is feasible to write the matrix into the SRAM-based CIM array while computing matrix , thereby achieving higher parallelism.",
+                "The latency generated by writing can be hidden in this case."
+            ]
+        },
+        "4": {
+            "2.2.2": [
+                "According to (dnn+neurosim, ), the data pattern of the weight/input involved in the computation highly affects the energy consumption and latency of CIM operation.",
+                "A crucial feature of NeuroSim for accurate hardware overhead estimation is the trace mode, which calculates the latency and energy consumption based on the real data involved in the computation.",
+                "NeuroSim dumps out real-traced weight/input values during the inference and iterates through them for hardware overhead evaluation.",
+                "However, this method demands a long runtime and substantial memory usage during simulation, particularly for large models of Transformers.",
+                "To address this challenge, we propose the average mode, which leverages the statistics of the weight and input data instead of the entire trace.",
+                "Figure 4 conceptually illustrates the average mode and its difference from the trace mode.",
+                "For binarized inputs applied to CIM arrays, is introduced to represent the ratio of non-zero elements in an input vector.",
+                "Thus, the data pattern of inputs is specifically reflected by the of each input vector.",
+                "Also, illustrated by a 1-bit cell case, the data pattern of the weights is encoded by different cell conductance.",
+                "For a certain subarray, the trace mode needs to process all of its input vectors and accumulate the results to obtain the total latency and energy introduced by this subarray.",
+                "As weight traces differ for each subarray, this -times iteration must be applied to each subarray.",
+                "Statistics of the data, instead of the trace, are obtained during inference in the average mode.",
+                "Specifically, a set of average data is generated for each layer in network to represent the input/weight data pattern of that layer: is the average ratio of non-zero elements in inputs, and is used to represent the average conductance of weights in all subarrays of that layer.",
+                "In principle, for a certain layer, the total hardware overhead could be calculated by 1) applying one input vector with non-zero elements of to one subarray of ; 2) scaling the result of step 1) by the number of inputs and the number of subarrays.",
+                "However, based on the weight shape and subarray size, the utilization of all subarrays in a layer is not completely .",
+                "For each subarray, the real statistics should be corrected by a mask generated from memory utilization.",
+                "Thus, we still need to iterate each subarray in a layer while applying only one masked input for each subarray.",
+                "As a result, the average mode MICSim uses is sped up by times compared to the trace mode.",
+                "To further speed up the calculation, we combine subarrays with same memory utilization and calculate them once."
+            ]
+        },
+        "5": {
+            "3.1.2": [
+                "Figure 5 shows the runtime comparison between MICSim and NeuroSim for hardware performance evaluation.",
+                "The average mode in MICSim has less computational load than the trace mode in principal.",
+                "However, since the MICSim is built in Python for chip-level performance evaluation, the loop through different subarrays is much slower than the C++ loop in NeuroSim.",
+                "As a result, when evaluating networks with large filters (thus numerous subarrays for weights) but small input feature maps, such as VGG8, MICSim performs even slower than NeuroSim.",
+                "With the speedup technique of combining subarrays with same memomry untilization, as described in Section 2.2.2 , MICSim improves the estimation of the CNNs up to times faster than NeuroSim despite the slower programming language, as shown in Figure 5 .",
+                "This significant enhancement demonstrates MICSim’s efficiency and capability in accelerating mixed-signal compute-in-memory simulations."
+            ]
+        },
+        "6": {
+            "3.2.2": [
+                "As discussed in Section 2.1.2 , MICSim supports designs with different architectures for digit mapping, which not only affect software performance but also impact the hardware performance of the chip.",
+                "For simplicity, we refer to the three types of circuit architecture from Section 2.1.2 as Design1 (2’complement-like), Design2 (positive-negative split), and Design3 (weight shifted).",
+                "ADC and memory cell precision are also considered while exploring architecture as they are highly coupled.",
+                "However, an infinite on/off ratio is assumed to eliminate the impact of a certain memory cell.",
+                "Generally, we prefer lower ADC precision for better hardware performance(shimeng2021review, ).",
+                "Figure 6 shows the software performance across different settings.",
+                "For both VGG8 and ResNet18, Design2 always requires the lowest ADC precision compared to the other two options, while Design3 performs the worst, needing higher ADC precision in all cases.",
+                "Design1’s ADC precision requirement is similar to Design2’s when cell precision is low, but it increases as cell precision increases.",
+                "To evaluate the hardware performance, we finalize the ADC precision settings under a accuracy degradation tolerance for different cases (Figure 6 ).",
+                "RRAM cells with Ron/Roff = (rram150, ) are assumed for hardware performance evaluation, and the results are shown in Figure 7 .",
+                "We can see that when cell precision is , Design2 has the largest area overhead.",
+                "This is because Design2 uses a pair of subarrays to store signed weights, while the other two only need a single array.",
+                "However, despite having subarray pairs, the area of Design2 is not a double of Design1 or Design3, thanks to the area saved by low precision ADCs.",
+                "As cell precision increases to bits, the area of Design2 even becomes smaller than Design1.",
+                "Aside from the difference in ADC precision, Design1 falls behind in high cell precision cases because it needs to store the sign bit separately.",
+                "It is interesting to see that, despite having higher ADC precision, Design3 achieves the smallest area when cell precision is .",
+                "Compared to the subarray pair needed by Design2 or the extra sign bit introduced by Design1, Design3 represents sign weights at the cost of dummy columns, which introduces a much smaller area overhead.",
+                "Due to Design2’s property to tolerate more aggressive ADC precision reduction at higher cell precision, Design2 achieves significantly higher energy efficiency and throughput when the cell bit is .",
+                "Since energy efficiency is usually the priority in the CIM design, we chose Design2 at the architecture level with a circuit design of -bit ADC for VGG8 and -bit for ResNet18, despite the area cost."
+            ]
+        },
+        "7": {
+            "3.2.2": [
+                "As discussed in Section 2.1.2 , MICSim supports designs with different architectures for digit mapping, which not only affect software performance but also impact the hardware performance of the chip.",
+                "For simplicity, we refer to the three types of circuit architecture from Section 2.1.2 as Design1 (2’complement-like), Design2 (positive-negative split), and Design3 (weight shifted).",
+                "ADC and memory cell precision are also considered while exploring architecture as they are highly coupled.",
+                "However, an infinite on/off ratio is assumed to eliminate the impact of a certain memory cell.",
+                "Generally, we prefer lower ADC precision for better hardware performance(shimeng2021review, ).",
+                "Figure 6 shows the software performance across different settings.",
+                "For both VGG8 and ResNet18, Design2 always requires the lowest ADC precision compared to the other two options, while Design3 performs the worst, needing higher ADC precision in all cases.",
+                "Design1’s ADC precision requirement is similar to Design2’s when cell precision is low, but it increases as cell precision increases.",
+                "To evaluate the hardware performance, we finalize the ADC precision settings under a accuracy degradation tolerance for different cases (Figure 6 ).",
+                "RRAM cells with Ron/Roff = (rram150, ) are assumed for hardware performance evaluation, and the results are shown in Figure 7 .",
+                "We can see that when cell precision is , Design2 has the largest area overhead.",
+                "This is because Design2 uses a pair of subarrays to store signed weights, while the other two only need a single array.",
+                "However, despite having subarray pairs, the area of Design2 is not a double of Design1 or Design3, thanks to the area saved by low precision ADCs.",
+                "As cell precision increases to bits, the area of Design2 even becomes smaller than Design1.",
+                "Aside from the difference in ADC precision, Design1 falls behind in high cell precision cases because it needs to store the sign bit separately.",
+                "It is interesting to see that, despite having higher ADC precision, Design3 achieves the smallest area when cell precision is .",
+                "Compared to the subarray pair needed by Design2 or the extra sign bit introduced by Design1, Design3 represents sign weights at the cost of dummy columns, which introduces a much smaller area overhead.",
+                "Due to Design2’s property to tolerate more aggressive ADC precision reduction at higher cell precision, Design2 achieves significantly higher energy efficiency and throughput when the cell bit is .",
+                "Since energy efficiency is usually the priority in the CIM design, we chose Design2 at the architecture level with a circuit design of -bit ADC for VGG8 and -bit for ResNet18, despite the area cost."
+            ]
+        },
+        "8": {
+            "3.2.3": [
+                "With the accelerator configured from the previous step, we explore some device candidates listed in Table 3 .",
+                "To recapitulate, VGG8 adopts -bit input/weights quantized by WAGE while ResNet18 adopts 4-bit input/weights quantized by LSQ.",
+                "Both employ the architecture based on Design2, with ADC of -bit and -bit, respectively.",
+                "Table 3 shows that with a accuracy drop tolerance, only RRAM(rram150, ) and FeFET(ni2018fefet, ) can maintain accuracy at -bit precision.",
+                "The remaining memory cells can only maintain accuracy at a lower bit precision due to the limited on/off ratio.",
+                "The hardware performance under each memory cell with a precision satisfying accuracy requirement is shown in Figure 8 .",
+                "We can see that the FeFET(ni2018fefet, ) with 4-bit precision demonstrates the highest energy efficiency for these two networks."
+            ]
+        },
+        "9": {
+            "3.3": [
+                "In this section, we demonstrate the evaluation of software and hardware performance of the CIM-based accelerators for Transformers using MICSim.",
+                "The BERT (base) model(BERT, ) is fine-tuned on the SST-2 task from the GLUE dataset(glue, ).",
+                "All weights and inputs of the model are quantized to -bit by the QAT method from the I-BERT(ibert, ) method, achieving a baseline accuracy of .",
+                "An RRAM with Ron/Roff = with 2-bit per cell(rram150, ) is assumed for hardware performance evaluation.",
+                "The other evaluation settings and results are summarized in Table 4 .",
+                "We observe that Design2 needs the least ADC precision, while the ADC requirement of Design3 is strict.",
+                "This trend is consistent with the conclusions in Section 3.2.2 , even though the accelerated model has shifted from CNNs to Transformers.",
+                "Under these settings, we can see that Design2 has the largest area but achieved the best energy efficiency.",
+                "In terms of throughput, Design3 achieved the highest throughput, while Design2 is the worst.",
+                "Figure 9 provides a breakdown of the hardware overhead of these three designs.",
+                "We observe that the proportions of overhead for various parts (subarray, buffer, interconnect network (IC)) on the chip are similar across different design choices.",
+                "Specifically, subarrays contribute to the majority of the area and energy overhead, while internal data movement on chip results in the IC being the primary source of latency overhead.",
+                "The underlying reason for differences in their area and energy footprint is consistent with the analysis in Section 3.2.2 .",
+                "Latency difference is mainly caused by area difference as a larger area requires a longer distance for data transfer, and thus a longer IC delay.",
+                "Hence, Design3 with the smallest area can reach the highest throughput, while the largest Design2 gets the lowest throughput."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "3.1.1": [
+                "As discussed in Section 2.2.2 , we adopt the average mode based on data statistics to mimic the trace mode of NeuroSim while improving the calculation efficiency.",
+                "It is worth noting that the data pattern will not impact the chip area evaluation but will affect the subarray’s read latency and dynamic energy.",
+                "To validate the performance of the average mode, we evaluate hardware overhead with the same chip configuration for the two modes.",
+                "Table 1 compares throughput and energy efficiency for different networks between the average mode and the trace mode.",
+                "It can be seen that our average mode has a minimal impact on throughput compared to the trace mode, with less than differences in energy efficiency."
+            ]
+        },
+        "2": {
+            "3.2.1": [
+                "MICSim supports both post-training quantization(PTQ) and quantization-aware training(QAT) of different algorithms in-situ.",
+                "In this stage, INT output will directly be used for matrix multiplication without introducing any architecture/circuit/ device effect.",
+                "Thus, the only impact factor on the software performance will be quantization.",
+                "This work explores three QAT algorithms for CNN: WAGE, DF, and LSQ, on two CNN networks, VGG8 for Cifar10(cifar10, ) and ResNet18 for ImageNet(Subset)(imagenet, ).",
+                "Table 2 shows the minimum precision needed for each network under different quantization algorithms.",
+                "The quantization precision for inputs and weights is consistent, considering the simplicity of demonstration, but it could be different in practice to improve the performance further.",
+                "Considering a unified hardware configuration but parameter precision that satisfies all the quantization optimization, the hardware performance of corresponding accelerators is shown in Table 2 .",
+                "In conclusion, WAGE with -bit precision achieves the best hardware performance for VGG8.",
+                "Among the three quantization methods for VGG8, -bit DF shows the worse hardware performance due to a higher parameter precision.",
+                "WAGE and LSQ have the same area and similar throughput since they can both achieve -bit.",
+                "However, the energy efficiency of LSQ is lower than that of WAGE, primarily because different quantization algorithms differ in data statistics of weights and inputs, thereby affecting energy consumption.",
+                "For ResNet18, LSQ, requiring the lowest input and weight precision, performs best in all metrics.",
+                "Therefore, in the following process, we fix the quantization method to -bit WAGE for VGG8 and -bit LSQ for ResNet18."
+            ]
+        },
+        "3": {
+            "3.2.3": [
+                "With the accelerator configured from the previous step, we explore some device candidates listed in Table 3 .",
+                "To recapitulate, VGG8 adopts -bit input/weights quantized by WAGE while ResNet18 adopts 4-bit input/weights quantized by LSQ.",
+                "Both employ the architecture based on Design2, with ADC of -bit and -bit, respectively.",
+                "Table 3 shows that with a accuracy drop tolerance, only RRAM(rram150, ) and FeFET(ni2018fefet, ) can maintain accuracy at -bit precision.",
+                "The remaining memory cells can only maintain accuracy at a lower bit precision due to the limited on/off ratio.",
+                "The hardware performance under each memory cell with a precision satisfying accuracy requirement is shown in Figure 8 .",
+                "We can see that the FeFET(ni2018fefet, ) with 4-bit precision demonstrates the highest energy efficiency for these two networks."
+            ]
+        },
+        "4": {
+            "3.3": [
+                "In this section, we demonstrate the evaluation of software and hardware performance of the CIM-based accelerators for Transformers using MICSim.",
+                "The BERT (base) model(BERT, ) is fine-tuned on the SST-2 task from the GLUE dataset(glue, ).",
+                "All weights and inputs of the model are quantized to -bit by the QAT method from the I-BERT(ibert, ) method, achieving a baseline accuracy of .",
+                "An RRAM with Ron/Roff = with 2-bit per cell(rram150, ) is assumed for hardware performance evaluation.",
+                "The other evaluation settings and results are summarized in Table 4 .",
+                "We observe that Design2 needs the least ADC precision, while the ADC requirement of Design3 is strict.",
+                "This trend is consistent with the conclusions in Section 3.2.2 , even though the accelerated model has shifted from CNNs to Transformers.",
+                "Under these settings, we can see that Design2 has the largest area but achieved the best energy efficiency.",
+                "In terms of throughput, Design3 achieved the highest throughput, while Design2 is the worst.",
+                "Figure 9 provides a breakdown of the hardware overhead of these three designs.",
+                "We observe that the proportions of overhead for various parts (subarray, buffer, interconnect network (IC)) on the chip are similar across different design choices.",
+                "Specifically, subarrays contribute to the majority of the area and energy overhead, while internal data movement on chip results in the IC being the primary source of latency overhead.",
+                "The underlying reason for differences in their area and energy footprint is consistent with the analysis in Section 3.2.2 .",
+                "Latency difference is mainly caused by area difference as a larger area requires a longer distance for data transfer, and thus a longer IC delay.",
+                "Hence, Design3 with the smallest area can reach the highest throughput, while the largest Design2 gets the lowest throughput."
+            ]
+        }
+    },
+    "image_result": {
+        "5": {
+            "3.1.2": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "6": {
+            "3.2.2": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "7": {
+            "3.2.2": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18
+                ]
+            }
+        },
+        "8": {
+            "3.2.3": {
+                "related_sentences_ids": [
+                    5,
+                    6
+                ]
+            }
+        },
+        "9": {
+            "3.3": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.1.1": {
+                "related_sentences_ids": [
+                    3,
+                    4
+                ]
+            }
+        },
+        "2": {
+            "3.2.1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            }
+        },
+        "3": {
+            "3.2.3": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "4": {
+            "3.3": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        }
+    }
+}

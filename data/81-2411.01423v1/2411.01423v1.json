@@ -1,0 +1,954 @@
+{
+    "title": "Conditional Latent Space Molecular Scaffold Optimization for Accelerated Molecular Design",
+    "abstract": "The rapid discovery of new chemical compounds is essential for advancing global health and developing treatments. While generative models show promise in creating novel molecules, challenges remain in ensuring the real-world applicability of these molecules and finding such molecules efficiently. To address this, we introduce Conditional Latent Space Molecular Scaffold Optimization (CLaSMO), which combines a Conditional Variational Autoencoder (CVAE) with Latent Space Bayesian Optimization (LSBO) to modify molecules strategically while maintaining similarity to the original input. Our LSBO setting improves the sample-efficiency of our optimization, and our modification approach helps us to obtain molecules with higher chances of real-world applicability. CLaSMO explores substructures of molecules in a sample-efficient manner by performing BO in the latent space of a CVAE conditioned on the atomic environment of the molecule to be optimized. Our experiments demonstrate that CLaSMO efficiently enhances target properties with minimal substructure modifications, achieving state-of-the-art results with a smaller model and dataset compared to existing methods. We also provide an open-source web application that enables chemical experts to apply CLaSMO in a Human-in-the-Loop setting.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "The accelerated discovery of chemical compounds represents a crucial challenge with the potential to revolutionize global health, offering new ways to combat diseases and viruses. The ability to efficiently discover and develop new chemical compounds could lead to groundbreaking treatments and therapies, addressing some of the most pressing health issues of our time. As the importance of this field grows, so too does the research focused on finding effective solutions. Over the past few years, artificial intelligence (AI) has emerged as a powerful tool in this endeavor. The combination of increased computational power and advancements in generative modeling has brought us closer than ever to achieving significant breakthroughs in accelerated discovery.\nGenerative models offer various approaches to exploring and creating new chemical compounds. A common strategy involves training a generative model on a comprehensive database of chemical compounds. Once trained, the model can generate entirely new compounds (Gómez-Bombarelli et al., 2018  ###reference_b13###, Tripp et al., 2020  ###reference_b36###, Griffiths & Hernández-Lobato, 2020  ###reference_b11###, Boyar & Takeuchi, 2024  ###reference_b3###, Grosnit et al., 2021  ###reference_b12###, Boyar et al., 2024  ###reference_b4###). This approach opens the door to discovering novel molecules that are unlike any currently known, potentially revealing a vast, untapped universe of chemical possibilities. However, while the generation of these novel molecules is exciting, their practical applicability is often constrained. The challenges lie in synthesizing these novel molecules and in the limited understanding of their properties, which makes it difficult for domain experts to assess their viability Lim et al. (2020  ###reference_b25###).\nTo address these challenges, another strategy for designing new molecules focuses on modifying/editing existing compounds using generative models Bradshaw et al. (2019  ###reference_b5###), Lim et al. (2020  ###reference_b25###), reinforcement learning Gottipati et al. (2020  ###reference_b10###), genetic algorithms Jensen (2019  ###reference_b17###), or from the domain experts themselves by trial and error Bemis & Murcko (1996  ###reference_b2###), Schreiber (2000  ###reference_b34###), Welsch et al. (2010  ###reference_b39###). These approaches are more likely to produce synthesizable molecules because the base molecule is known to exist and, therefore, can be more tractable for real-world applications. However, even with this strategy, a significant obstacle remains: sample efficiency, i.e., how efficiently a method finds a promising molecular modification with a limited number of molecular property evaluations. Evaluating the properties of a chemical compound is a time-consuming and costly process, and many existing methods in the literature require numerous trials, making them less practical for accelerated discovery. Consequently, there is a critical need for a methodology that can generate target chemical compounds in a more sample-efficient manner.\nIn this study, we introduce Conditional Latent Space Molecular Scaffold Optimization (CLaSMO) method, a framework designed to address two critical challenges in chemical compound discovery: real-world applicability and sample efficiency. CLaSMO combines a Conditional Variational Autoencoder (CVAE) Higgins et al. (2016  ###reference_b14###) with Latent Space Bayesian Optimization (LSBO) Gómez-Bombarelli et al. (2018  ###reference_b13###) to strategically modify input molecules and optimize their chemical properties.\n###figure_1### In drug discovery, a common strategy for generating synthesizable molecules is to work with molecular scaffolds—key substructures that serve as the foundation for chemical modifications and drug design Bemis & Murcko (1996  ###reference_b2###). Building on this approach, our framework integrates small substructures into these scaffolds to improve key molecular properties. For modifications to be both effective and synthesizable, it’s crucial that the generative model understands how new substructures bond with the scaffold and enhance its properties. To achieve this, we condition substructure generation on the scaffold’s chemical features using a CVAE. Our novel data preparation and training strategy enables the CVAE to generate substructures that align with specific atomic environments. We further optimize this process using LSBO, which efficiently explores both the latent space of the CVAE and the scaffold’s chemical features. This allows CLaSMO to effectively select regions for modification and generate substructures that are chemically meaningful. By tracking molecular similarity between the initial scaffold and the optimized molecule, CLaSMO ensures that modifications are realistic and applicable in real-world settings. Ultimately, this approach accelerates the discovery of novel, synthesizable compounds with improved properties, as illustrated in Figure 1  ###reference_###.\nWe evaluate our approach in two scenarios: optimizing the Quantitative Estimate of Drug-likeness (QED) in Section 5.2  ###reference_### and improving docking simulation scores in Section 5.3  ###reference_###. QED assesses how likely a compound is to become a viable drug, while docking scores measure how well a molecule binds to a protein target using a simulator Schrödinger (2023  ###reference_b35###). Our experiments demonstrate that CLaSMO efficiently improves both QED and docking scores in a sample-efficient manner, highlighting its effectiveness. Contributions of this study can be listed as follows:\nWe propose CLaSMO, a pioneering CVAE and LSBO-based molecule modification algorithm for molecular design. We use a novel data preparation strategy that enables CVAE to learn how substructures bond with target molecules, providing tailored generations.\nWe show that CLaSMO improves target properties with sample-efficiency while keeping the optimized molecules structurally similar to the input scaffolds, increasing the likelihood of identifying synthesizable compounds with desirable properties.\nWe demonstrate that CLaSMO achieves state-of-the-art results using a significantly smaller model and training dataset than its competitors, highlighting its efficiency.\nWe open source a web-application, https://clasmo.streamlit.app/  ###reference_clasmo.streamlit.app/###, that enables interactive optimization of input molecules via CLaSMO, which allows chemical experts to decide the region to modify in input molecule, enabling Human-in-the-Loop optimization settings."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Works",
+            "text": "Molecular design strategies can broadly be divided into two categories: from-scratch-generation of molecules and modification-based approaches. Both categories have made significant strides in recent years, yet they also face unique challenges, particularly regarding real-world applicability and sample efficiency.\nFrom-scratch-generation approaches focus on creating entirely new molecules by conducting a search to optimize the target property. A seminal work by Gómez-Bombarelli et al. (2018  ###reference_b13###) introduced latent space optimization-based methodology, using a VAE to generate novel compounds by navigating the latent space of molecular representations. LSBO builds on this by efficiently reducing the number of expensive black-box evaluations required for molecular optimization, enabling the discovery of compounds with desirable properties in a continuous latent space. Since then, numerous studies have further refined and expanded the LSBO framework, focusing on method development and practical applications Grosnit et al. (2021  ###reference_b12###), Tripp et al. (2020  ###reference_b36###), Maus et al. (2022  ###reference_b27###), Griffiths & Hernández-Lobato (2020  ###reference_b11###), Boyar & Takeuchi (2024  ###reference_b3###), Boyar et al. (2024  ###reference_b4###). However, like many other generation-from-scratch methods, such methodologies struggle with real-world applicability—i.e., the difficulty of synthesizing the generated molecules in real-world settings Lim et al. (2020  ###reference_b25###). Other generation methods, such as genetic algorithms Jensen (2019  ###reference_b17###), Grammar VAE Kusner et al. (2017  ###reference_b21###), and Junction Tree (JT) VAE Jin et al. (2018  ###reference_b18###), aim to improve the chemical validity of generated structures. Recent advancements like GP-MOLFORMER Ross et al. (2024  ###reference_b32###) utilizes large language model-like approaches for molecular design, but the real-world applicability challenge remains a major limitation across these methodologies.\nModification-based approaches, on the other hand, focus on adding substructures to existing molecules or scaffolds, often leading to more synthesizable and interpretable designs. Methods like Scaffold-GGM Lim et al. (2020  ###reference_b25###) employ a graph generative model to modify molecular scaffolds, thus improving properties with a higher chance of obtaining synthesizable molecules. Weller & Rohs (2024  ###reference_b38###) introduces DrugHIVE, a deep hierarchical variational autoencoder that leverages scaffold modification to generate novel molecular compounds. There are many other scaffold-based optimization methodologies Li et al. (2019  ###reference_b24###), Langevin et al. (2020  ###reference_b23###), not limited to generative modeling Schreiber (2000  ###reference_b34###), Welsch et al. (2010  ###reference_b39###), Miao et al. (2011  ###reference_b28###). Techniques like Bradshaw et al. (2019  ###reference_b5###)’s model ensure chemical validity in molecular modifications, and Gottipati et al. (2020  ###reference_b10###)’s PGFS model uses reinforcement learning to guide additions to the base molecule. These approaches aim to avoid the low real-world viability problem faced by generation-from-scratch methods, as they build upon known molecular scaffolds, however, they lack advanced optimization methodologies that take sample efficiency into account.\nCLaSMO combines the strengths of both categories, leveraging LSBO in the latent space of a CVAE for improved sample efficiency while focusing on scaffold-based modifications. Unlike current LSBO-based molecular design methodologies in the literature, CLaSMO does not generate molecules from scratch but instead optimizes molecular properties by adding substructures to existing scaffolds. This approach mitigates the real-world applicability problem, and increases the chance of obtaining molecules that are both effective and practical for real-world synthesis. By incorporating a targeted scaffold-modification strategy, CLaSMO offers a balanced and efficient solution to molecular design."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Preliminaries and Problem Setup",
+            "text": "In this section, we provide preliminary knowledge on CVAEs, LSBO, and scaffolds. We then discuss the challenges of property optimization and scaffold modifications."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Conditional Variational Autoencoders (CVAEs)",
+            "text": "A VAE Kingma & Welling (2014  ###reference_b19###) consists of an encoder  and a decoder , where  represents the input space and  the latent space. CVAEs extend the framework of VAEs by incorporating additional condition vector  into the latent variable model, facilitating the controlled generation of new instances. In the CVAE architecture, the encoder  maps an input  and a condition  to a latent representation . Simultaneously, the decoder  reconstructs  using both  and . The training of CVAEs is formulated as the minimization of the conditional variational lower bound:\nwhere  denotes the Kullback-Leibler divergence. In this model, the prior distribution  over the latent variables is typically assumed to be a standard normal distribution, . This assumption simplifies the learning process by standardizing the latent space, ensuring that the encoder learns a distribution that closely aligns with a prior distribution, thus enhancing the generative capability of the decoder conditioned on specific contexts."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Latent Space Bayesian Optimization (LSBO)",
+            "text": "In BO, we start with numerous unlabeled instances  and a smaller set of labeled instances , where an input  represents a chemical compound, and a label  indicates its properties such as docking scores. BO seeks to optimize a costly black-box function , which corresponds to obtaining the physical properties of chemical compounds through experiments or time-consuming simulations in the context of molecular design problems. The goal is to maximize  with minimal evaluations, using typically a Gaussian Process (GP) surrogate, trained using the labeled instances , to predict the function over . BO uses the surrogate to select an input  that may yield values surpassing the current maximum . However, building a GP surrogate in high-dimensional spaces like chemical compounds is challenging. LSBO tackles this by employing a VAE/CVAE trained on the unlabelled instances  to reduce dimensionality, encoding instance in  to lower dimensional latent space . This simplifies surrogate modeling and optimization because  has lower-dimension than . During LSBO iterations, the acquisition function applied to the GP’s predictions selects new points in  to evaluate. The chosen latent variable  is decoded into a new input . This new instance is evaluated by , and the results update  and refine the GP model. This cycle repeats until optimal results are achieved or resources are exhausted. In contexts like molecular design, LSBO aims to discover chemical compounds with optimal properties by efficiently navigating the reduced latent space.\n###figure_2###"
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Scaffolds",
+            "text": "Scaffolds Bemis & Murcko (1996  ###reference_b2###) are the stable core structures within molecules that serve as the framework for chemical modifications in drug design. Scaffolds retain the essential biological activity of the molecule. They play a crucial role in molecular design by providing a foundation for chemical modifications aimed at optimizing properties like QED. Researchers often use scaffolds to systematically explore chemical variations Schreiber (2000  ###reference_b34###), Welsch et al. (2010  ###reference_b39###), which can lead to the discovery of new compounds with improved properties.\nIn this study, we follow the scaffold extraction method from Bemis & Murcko (1996  ###reference_b2###), where non-essential components like side chains are removed, leaving the core structure. This extracted scaffold serves as a starting point for further modifications, allowing efficient exploration of chemical space. By focusing on scaffolds, molecular design becomes more streamlined, increasing the likelihood of identifying novel, synthesizable compounds with the desired biological activity. Examples of whole molecule and scaffold pairs are provided in Fig. 2  ###reference_###."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "Problem Definition",
+            "text": "We denote the scaffold, which is the base of the modification, as , and the modified molecule as . Our goal is to efficiently find the modification that maximizes the molecular property P which is evaluated by , while keeping the difference between  and  small. Directly optimizing over all possible  to find the best modification that maximizes  is impractical, as it involves high complexity and costly evaluations of .\nThe primary challenge in optimizing molecular scaffolds lies in i) determining the optimal bonding point on the base scaffold , and ii) selecting the appropriate substructures added to the bonding point to ensure meaningful improvements in the desired property . A molecular scaffold , composed of several atoms , may have atoms with the remaining capacity to form additional chemical bonds. These atoms serve as potential candidates for bonding with newly generated substructures. Therefore, the task involves not only selecting the right substructure but also identifying the most suitable bonding point  to optimize scaffold properties. This adds complexity, as the need for precise modifications must be balanced with the challenges of high-dimensional search spaces and evaluation costs. Consequently, a more efficient approach is required to explore scaffold modifications effectively while minimizing the number of evaluations.\nTo address this, the problem can be reframed as an optimization task in a reduced latent space , obtained through a CVAE. In this space, each point  corresponds to a potential substructure that can be integrated into the scaffold. By encoding the molecular substructures into this lower-dimensional space , the search becomes more tractable. The objective is to find the optimal latent representation  conditioned on the optimal bonding point  that, together, maximize the desired property  when the generated substructure  is added to the scaffold. Let us denote this modification as , where the function  adds substructure  to the scaffold  at . The optimization problem is then formulated as:\nwhere  is the set of possible bonding points on the scaffold . In Section 4.2  ###reference_###, we demonstrate that atomic features at  are used as condition vectors to generate new substructures, enabling targeted substructure generation for atom ."
+        },
+        {
+            "section_id": "3.4.1",
+            "parent_section_id": "3.4",
+            "section_name": "3.4.1 Controlling Molecular Similarity",
+            "text": "Current modification-based methods often fail to account for how changes impact molecular similarity between the original scaffold  and the updated scaffold , or any structure in general. Adding substructures typically increases molecular weight, which can hinder real-world applicability, especially when exceeding 500 Daltons, as indicated by Lipinski’s Rule of Five Lipinski et al. (2001  ###reference_b26###). Higher molecular weight compounds are more difficult to synthesize, making them less suitable for molecular design. Additionally, it is sometimes necessary to ensure that modifications result in only minor adjustments to avoid drastic changes.\nThus, a key challenge is to guide the optimization process by considering molecular similarity, ensuring that the modified molecules remain structurally close to the original scaffold. Such a framework can increase the likelihood of obtaining synthesizable compounds by limiting divergence from known molecules. In Section 5  ###reference_###, we show that our method effectively solves the optimization problem in Eq. (2) while ensuring molecular similarity between  and ."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Proposed Method",
+            "text": "Our proposed CLaSMO framework comprises two key components: the CVAE and the LSBO algorithm. However, an essential first step in our approach is the data preparation required to train the CVAE. In this section, we will begin by outlining the data preparation process, followed by an explanation of the CVAE and the CLaSMO methodology."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Data Preparation",
+            "text": "###figure_3### Our proposed method requires a uniquely tailored dataset because no existing dataset in the literature fully meets the specific needs of our approach. To create this dataset, we developed a BRICS (Breaking Retrosynthetically Interesting Chemical Substructures) Degen et al. (2008  ###reference_b7###) based approach. BRICS is an algorithm designed to decompose organic molecules into smaller, synthetically feasible substructures by identifying breaking points within a molecule’s structure based on chemical retrosynthetic rules. These breaking points, also known as division points, are the connections between subgraphs within the molecule that BRICS identifies. The algorithm systematically breaks down a molecule\n into  substructures, Fig. 3  ###reference_### demonstrates this procedure.\nThe division points found by BRICS are of particular importance because they serve as both the points where the molecule is split into substructures and the potential bonding sites where these substructures can be reattached. Therefore, they provide us a valuable information about these substructures in terms of what kind of bonds they can form. This dual role makes the division points a crucial piece of information for our generative model. By preserving the properties and features of atoms at these division points, we capture the chemical context around the atom that dictates how substructures can bond with other parts of a molecule. The atomic features we consider are atom type, hybridization, valence, formal charge, degree, and ring membership. Detailed explanations of these features are provided in the Appendix A.1  ###reference_###. These features, when used as condition vectors in our CVAE, are essential for guiding the generation of substructures that can successfully bond with the scaffold, as they provide a detailed understanding of the chemical environment at each division point, such as their atom types and if the selected atom has the capacity for forming additional bonds. Therefore, our dataset for CVAE training includes the substructures obtained via the BRICS algorithm and six different atomic features of the atom at their breaking points. The illustration of the BRICS algorithm, atomic feature extraction points, and their integration with CVAE is provided in Fig. 3  ###reference_###."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Substructure CVAE",
+            "text": "Our CVAE consists of an encoder, parameterized by , and a decoder, parameterized by . The encoder takes the substructure  and the associated condition vector , and maps this input into a latent space, producing a latent representation . The decoder then takes a point  from this latent space, along with the condition vector , and generates a substructure  that is conditioned on the given atomic properties. The loss function of the proposed CVAE is defined as:\nwhere  is the encoder,  is the decoder, and  balances the reconstruction and KL divergence terms Higgins et al. (2016  ###reference_b14###). The condition vectors allow the CVAE to learn how different substructures interact with specific atomic environments, building a deeper understanding of their bonding behavior. Figure 3  ###reference_###B demonstrates the input substructures that CVAE uses in its training, and Fig. 3  ###reference_###C visualizes the CVAE architecture along with the condition vectors.\nAfter training, if during the generation phase, we provide the CVAE with a condition vector that specifies the atomic environment of the target scaffold, the decoder, using a latent vector along with the condition vector, generates substructures that are tailored to bond effectively with the scaffold. This conditioning mechanism ensures that the generated substructures are not random but specifically designed to fit the scaffold’s atomic environment, improving the efficiency of scaffold modifications and the likelihood of successful bonding. In the proposed CLaSMO method, we jointly optimize the bonding position  and the latent vector , conditioned on the atomic properties  of the bonding site in order to optimize both the bonding position and the substructure added to the position."
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1 Condition Vector Embeddings",
+            "text": "In Section 4.1  ###reference_###, we detailed our data preparation process and the extraction of six atomic environmental features, resulting in a 6-dimensional condition vector. As we will explain in Section 5.1  ###reference_###, the relatively simple nature of the substructures used in CVAE training allows for a much lower latent dimension than the actual conditional vector dimension of 6. To align with this simplicity and ensure efficient representation, we employed an Autoencoder model to generate -dimensional embeddings of the atomic features. These embeddings preserve the key characteristics within the atomic environments and learn the relationship among distinct atomic features while reducing dimensionality, which helps lower computational complexity and improves the model’s ability to generalize. After its training, the encoder of the Autoencoder, , is used to provide the final condition vector  to be inputted to CVAE by encoding the six-dimensional atomic environmental feature vector. This process is visualized in Fig. 3  ###reference_###C."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "CLaSMO",
+            "text": "In CLaSMO, we perform a targeted search in the latent space  of the CVAE, where decodings from each point  represent a potential substructure to be added to the scaffold. The challenge is to modify the scaffold  by selecting a substructure and integrating it at an appropriate bonding point , optimizing the desired molecular property . Therefore, the search space  we consider in our optimization tasks is defined as the Cartesian product of the latent space and the set of possible bonding points on the scaffold:\nWithin this search space, the goal is to modify the scaffold  to maximize the BB function .\nHowever, although our main goal is optimizing the target property, we also aim to keep the similarity between  and  at a certain level. Therefore, in CLaSMO, we apply a similarity constraint using the Dice Similarity Dice (1945  ###reference_b8###) metric to compare the input scaffold  with the modified molecule  before evaluating the BB function. In order to measure the similarity between  and , we use Morgan Fingerprints (Morgan, 1965  ###reference_b29###, Rogers & Hahn, 2010  ###reference_b31###). The Morgan fingerprint of a molecule is represented as a binary vector, where each bit indicates the presence or absence of a specific substructure within the molecule, making them effective and popular for comparing molecular similarities. Using these, the similarity between  and  is measured by computing the Dice Similarity of their Morgan fingerprint vectors111 Bajusz et al. (2015  ###reference_b1###) discusses that the dice similarity is one of the best metrics to assess similarity between molecules using Morgan fingerprints., defined as:\nwhere  and  are the Morgan fingerprint vectors of  and , respectively. Dice Similarity, ranging from 0 (no overlap) to 1 (identical), helps us track structural changes during optimization.\nThe final optimization objective, incorporating both the search for optimal substructures and the similarity constraint, is given by:\nwhere . By this approach, CLaSMO efficiently navigates the latent space, optimizing molecular properties while allowing modifications only if , effectively controlling the degree of divergence from the input scaffold.\nFor the joint optimization of substructures and bonding positions, we consider a GP model: , where  is the latent vector representing a substructure,  is the bonding position of the modification, and  represents the improvement in the property, with  and  indicating the properties of molecules  and , respectively. To prepare the training dataset  for the GP, we conducted a random sampling of substructures from random latent vectors , each paired with randomly selected bonding regions  on the scaffold , and evaluated the  obtained from these additions (e.g., in the case of QED optimization, QED score differences between  and  are calculated). These triplets of  are used in GP training. This setup allows the GP model to learn the relationship between the latent space representations, atoms in the input scaffold, and the resulting property changes, guiding the optimization process toward regions of the latent space that are more likely to yield beneficial modifications to the scaffold.\nAmong many possible choices, we employ the Upper Confidence Bound (UCB) acquisition function to guide the optimization process. To ensure LSBO samples from regions that meet the similarity constraint, we introduced a penalization mechanism. Specifically, we assign a negative improvement value  when the condition  is not satisfied after sampling from . Additionally, we also apply a penalty when a substructure cannot bond with the target molecule. We outline our approach in Algorithm 1, and provide details about the selection of hyperparameters within our framework in the Appendix A.3  ###reference_###."
+        },
+        {
+            "section_id": "4.3.1",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.1 Kernel Design of CLaSMO",
+            "text": "The problem we try to solve requires simultaneous optimization over continuous latent vectors and discrete bonding points. To handle this complexity, we use a GP model with a covariance function  that accommodates the mixed input space of continuous and discrete variables. We define separate kernels for these inputs:\nwhere  is an RBF kernel, and  measures the similarity between atoms in the molecule that are ready for additional bond via Kronecker delta function, measuring equality of atom positions, and  is the lengthscale parameter. The combined kernel used in CLaSMO is then expressed as:"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experiments",
+            "text": "In this section, we first provide details about the training of our CVAE model. Next, we discuss the results from two different experimental settings, which are QED property optimization and docking score property optimization."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "CVAE Training",
+            "text": "For our data preparation, we used the QM9 dataset Ruddigkeit et al. (2012  ###reference_b33###), Ramakrishnan et al. (2014  ###reference_b30###), which contains 130,000 small molecules. QM9 was chosen for its simplicity and suitability for our task, as it consists of smaller molecules compared to other well-known datasets like ZINC Irwin & Shoichet (2005  ###reference_b15###), Irwin et al. (2020  ###reference_b16###). Using our data preparation strategy, we extracted 18,706 unique substructure pairs along with their atomic environment features to train our CVAE. Most of the substructures obtained from QM9 through our method are under 100 Daltons, making them ideal for training a model focused on generating small substructures to modify the input scaffold. Since our goal is to optimize the scaffold while maintaining a high degree of similarity in the modifications, using such a dataset allows CVAE to learn to generate small substructures, which is crucial for achieving our goals. Of the 18,706 instances, 80% were used for model training, with the remaining data allocated for testing and validation. We represented the molecules using SELFIES Krenn et al. (2020  ###reference_b20###), a string-based molecular representation, in the form of one-hot encoding matrices. Our CVAE architecture consists of three fully connected layers in the encoder and three GRU layers in the decoder.\nGiven the simplicity of the dataset, we determined that a 2-dimensional latent space was sufficient to achieve over 99% reconstruction accuracy on the test set. This lower-dimensional space also enhances the performance of BO, which typically excels in smaller-dimensional spaces. Additionally, to maintain this simplicity, as explained in Section 4.2.1  ###reference_.SSS1###, we generated a 2-dimensional embedding for the condition vectors using an Autoencoder model, which is trained with fully connected layers in both the encoder and decoder, achieved 93% reconstruction accuracy for the condition vectors. Prior to CVAE training, we obtained the condition vector embeddings via the encoder of this VAE model, and used them during CVAE training. As a result, the CVAE was trained with both a 2-dimensional latent space for the substructures and 2-dimensional condition vectors, effectively balancing simplicity and optimization performance."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "QED Optimization",
+            "text": "In this section, we present the results of our QED optimization experiments, where we used RDKit Landrum (2010  ###reference_b22###) to calculate QED values. The QED metric, defined between 0 and 1, inherently limits the range of potential improvements, making optimization within this closed range particularly challenging. To further complicate this task, we imposed similarity constraints to ensure the optimized molecules remain close to their original scaffolds, by running the CLaSMO algorithm with  values . For each threshold, CLaSMO was run for 100 iterations on 100 input scaffolds, where their whole molecules are sampled randomly from the ZINC250K dataset Gómez-Bombarelli et al. (2018  ###reference_b13###). The search domain for each latent dimension in  is set to . The GP model is trained using 100 training instances. Such an experimental setting is designed to demonstrate the optimization capabilities of CLaSMO at changing similarity thresholds, within the limited range of QED optimization tasks.\n###figure_4### ###figure_5### ###figure_6### ###figure_7### Initially, the average QED score of the input scaffold molecules was 0.5876, with a maximum QED of 0.8902. After optimization, CLaSMO with no similarity constraint () achieved the highest QED score of 0.9480 and an average QED of 0.6778, representing a mean improvement rate of 21.43%222Mean improvement rates calculated as the average of the relative improvements obtained by CLaSMO for each input scaffolds. and a maximum improvement rate of 81.17%. As the similarity constraint was tightened, the performance remained competitive. With , the maximum QED score was 0.9464, with an average QED of 0.6715, leading to a mean improvement rate of 19.14%. Further increasing the similarity threshold to , the maximum QED score was 0.9437, and the average QED was 0.6602, yielding a mean improvement rate of 16.08%. For , the maximum QED score was 0.9402, and the average QED was 0.6434, resulting in a mean improvement rate of 11.70%. The results clearly demonstrate that CLaSMO consistently enhances the QED values across a range of similarity thresholds, effectively balancing the trade-off between maximizing QED and preserving structural similarity. Notably, even under more stringent similarity constraints, CLaSMO achieves significant improvements over the initial QED values, highlighting its robust optimization capabilities. This consistent performance across different thresholds underscores CLaSMO’s versatility and effectiveness in optimizing QED, making it a powerful tool for scaffold-based molecular optimization tasks. Table 1  ###reference_### summarizes these findings. These results were achieved with only 100 iterations per input scaffold, demonstrating the sample efficiency of our approach. Additionally, Fig. 4  ###reference_### demonstrates two example sets of scaffold optimization results from the CLaSMO experiments, in which it can be observed that our algorithm finds a molecule with a QED score of 0.948 by very limited additions, keeping the similarity between the input and optimized molecule at the high level.\n###figure_8###"
+        },
+        {
+            "section_id": "5.2.1",
+            "parent_section_id": "5.2",
+            "section_name": "5.2.1 Model Benchmark",
+            "text": "Table 2  ###reference_### shows the top QED values achieved by various models, highlighting CLaSMO’s performance. Our method reaches a top QED score of 0.948, matching state-of-the-art results from PGFS Gottipati et al. (2020  ###reference_b10###) and GP-MOLFORMER Ross et al. (2024  ###reference_b32###). Among these models, Scaffold-GGM, DrugHIVE, and PGFS are substructure-addition-based methodologies, while the others generate molecules from scratch. A key distinction is that CLaSMO’s CVAE is trained only on substructures, not complete molecules, using a dataset of only 18,706 instances. The maximum QED value of the substructure among these instances is 0.53, with average QED value overall 0.427333Distribution of the QED values used in CVAE training is provided in the Appendix A.2  ###reference_###.. In contrast, competitor models are trained on significantly larger datasets and full molecules, often encountering molecules with high QED values during training. These results underscore CLaSMO’s efficiency and lower computational cost, demonstrating the advantages of using carefully curated datasets and tailored methodologies for the target task."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Docking Simulation Score Optimization",
+            "text": "In this section, we present our docking simulation score optimization results using the KAT1 protein as the target. KAT1 is an ion channel protein, and compounds with favorable docking scores are more likely to bind effectively and influence its function, which is crucial for developing therapeutic agents targeting ion channel-related conditions444Details of the KAT1 protein can be found at https://pdbj.org/mine/summary/6v1x  ###reference_###.. By optimizing docking scores, we aim to identify compounds with the potential to modulate ion channel function and develop novel therapeutic strategies. Unlike the relatively simple calculation of QED values, optimizing docking scores for KAT1 requires computationally intensive simulations. For these calculations, we used Schrödinger Software Schrödinger (2023  ###reference_b35###), known for providing reliable and accurate results, with each simulation taking anywhere from a few minutes to several hours. Given the high computational cost of these simulations, CLaSMO’s sample-efficient approach is particularly valuable, enabling effective optimization while minimizing the number of expensive evaluations.\nSimilar to the QED optimization setting, the search domain for each latent dimension in  was set to . To address the high cost of obtaining labeled data for docking scores, we leveraged the same training set used in the QED experiments, treating them as low-fidelity instances for training the GP model. This approach allows the surrogate model to learn the relationships between atoms and latent vectors, even though the labels originate from QED rather than docking scores. By reusing this shared data, we enhance the GP model’s capacity to generalize and effectively guide the optimization process, reducing the dependency on extensive docking score evaluations. Given the significant time required for each docking score calculation, we limited the experiments to 10 compounds from the ZINC250K dataset and ran CLaSMO for 100 iterations per compound using two Dice similarity thresholds, . This setup ensures that despite the computational expense, we can still obtain comprehensive and meaningful results for docking score optimization, and observe if CLaSMO is capable of optimizing docking scores under similarity constraints.\nWe present the distribution of docking scores obtained from both CLaSMO experiments in Fig. 7  ###reference_1###. The results clearly demonstrate that CLaSMO, at both similarity thresholds, achieves significant improvements in docking scores compared to the initial scaffolds. Figure 7  ###reference_1### provides detailed metrics, including the maximum and average improvements across the models, as well as the initial best values. Notably, CLaSMO with a similarity threshold of  achieved improvements of up to 96.3% over the initial scaffold docking score, while CLaSMO with  achieved improvements of up to 75.1%, both indicating strong optimization performance despite the limited number of LSBO iterations, showcasing CLasMO’s sample-efficiency. In Fig. 8  ###reference_###, we provide example molecules obtained from our experiment, where we observe that, even at the beginning stages of the optimization where  still above 0.70, we observe substantial improvements.\n###figure_9### Metric\nInput\n\n\n\n\n\nMin DS\n-5.051\n-9.30\n-8.57\n\nMean DS\n-4.934\n-8.32\n-6.62\n\nMean Imp.\n-\n70.1%\n35.4%\n\nMax Imp.\n-\n96.3%\n75.1%\n\n\nFigure 7: Summary of docking score (DS) optimization results: Max and mean DS values from input scaffolds and CLaSMO experiments with various  levels, and mean and max improvement rates over DS values of input scaffold.\n###figure_10###"
+        },
+        {
+            "section_id": "5.4",
+            "parent_section_id": "5",
+            "section_name": "Ablation Study",
+            "text": "We conducted an ablation study to evaluate the impact of incorporating atomic environment features as condition vectors in the generative process. In the training of the baseline VAE model, only substructures of the molecules were used, without conditioning on atomic properties. This setup allowed us to isolate the effect of conditioning on scaffold optimization.\nWe repeated the QED optimization experiments using the VAE model. The QED optimization results, shown in Table 3  ###reference_###, demonstrate that incorporating atomic environment features in the CVAE significantly improves the generation of substructures. The conditioning mechanism enhances the model’s ability to generate substructures that bond more effectively with the scaffold, leading to higher success rates in optimizing molecular properties. While the VAE without conditioning still gains from the LSBO framework’s efficient optimization, incorporating atomic properties as conditions significantly enhances the quality of the generated molecules."
+        },
+        {
+            "section_id": "5.5",
+            "parent_section_id": "5",
+            "section_name": "Interactive Optimization",
+            "text": "In CLaSMO, the modification region of the input scaffold is typically selected during the automated optimization process. However, the framework also supports an interactive mode, where a chemical expert manually selects the region of the molecule to modify. In this mode, the expert identifies the specific atom or region for modification, rather than relying on CLaSMO’s automated selection. Once the region is chosen, the rest of the process remains unchanged—CLaSMO continues to optimize the molecule by generating substructures using the CVAE and refining them through LSBO to improve target properties.\nThis interactive approach offers several key advantages. It enables the integration of expert knowledge into the optimization process, allowing CLaSMO to operate in a Human-in-the-loop setting. Experts can leverage their domain-specific insights to target specific regions they find promising, ensuring that modifications are not only data-driven but also aligned with scientific understanding. Meanwhile, CLaSMO maintains its efficient optimization process, using LSBO to enhance molecular properties and preserve sample efficiency. Detailed user guidelines for this open-source web application  ###reference_clasmo.streamlit.app/### are provided in the Appendix A  ###reference_1###."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this paper, we introduced CLaSMO, a novel framework that combines CVAE and LSBO for scaffold-based molecular optimization. Our approach efficiently explores latent spaces to optimize molecular properties, such as QED and docking scores, while maintaining structural similarity with the input scaffold to improve the chances of real-world viability of optimized molecules. By conditioning substructure generation on the atomic environment of the target region in the input molecule, CLaSMO generates chemically meaningful modifications. The experimental results demonstrate that CLaSMO achieves state-of-the-art performance, even with limited training data, a significantly smaller model compared to existing methods, and a limited number of optimization iterations, showcasing its sample-efficiency and lower computational cost. Furthermore, CLaSMO’s ability to control structural divergence through similarity constraints ensures robust performance across different optimization tasks. Although this paper focuses on scaffold-based modifications, CLaSMO is fully compatible with whole molecules, requiring no changes to its methodology. Additionally, we have open-sourced a web application to allow chemical experts to use CLaSMO in a Human-in-the-Loop setting, further extending its practical applicability. Overall, CLaSMO exemplifies the power of combining scaffold-based strategies with LSBO, offering a highly effective tool for targeted drug discovery and broader molecular design challenges."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Appendix",
+            "text": "In Table 4  ###reference_###, we provide the definitions of the six atomic features we utilized in our data preparation setting.\nFigure 9  ###reference_### shows the distribution of QED values for the substructures used to train the CVAE model, generated through our data preparation process.\n###figure_11### In chemical VAE models, it has been established that setting the KL divergence weight  can improve generative performance Yan et al. (2020  ###reference_b40###), and our findings are consistent with this. We experimented with a range of  values from  to , selecting models based on their reconstruction accuracy on the training set. Interestingly, we found that even at very low  values, the CVAE retained its generative capacity. However, as  increased, we observed a decline in both reconstruction accuracy and the diversity of generated molecules.\nTo ensure robust training, we applied early stopping in combination with a learning rate scheduler (using PyTorch’s ReduceLROnPlateau function). Models were evaluated based on their reconstruction performance and generative diversity, leading us to select the model with  as the optimal candidate. Additionally, our CVAE leverages conditional batch normalization De Vries et al. (2017  ###reference_b6###), which improves the impact of conditioning in the generative process.\nFor CLaSMO’s penalization terms, we opted for a straightforward approach rather than an exhaustive hyperparameter optimization process. We set  to penalize cases where the similarity constraint  was violated. Similarly, we assigned  for situations where the generated substructure could not be added to the input scaffold. These values were chosen to assign poor scores in cases where the sampled region did not meet the desired criteria, allowing LSBO to learn that the region is suboptimal. This approach helps guide the optimization process away from unproductive regions and toward more promising areas.\nIn Fig. 10  ###reference_###, we showcase a sequence of screenshots from our web application, demonstrating the process of molecule optimization. First, the user inputs a SMILES Weininger (1988  ###reference_b37###) string of the chemical compound into the designated text field. Once the input is provided, the application automatically computes the molecule’s QED value and generates a visual representation. Subsequently, the user selects a region of interest by drawing a rectangle around the area they wish to modify. Upon confirming the selection, the CLaSMO optimization process is initiated, targeting improvements in the selected molecular region. Upon completion, the optimized molecule is displayed, and the process can be continued by using the resulting molecule as input for further iterations. By incorporating user input in the region selection, we create a Human-in-the-Loop optimization workflow.\n###figure_12### ###figure_13### ###figure_14###"
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Summary of QED optimization results: Max and mean QED values from input scaffolds and CLaSMO experiments with various  levels, as well as mean and max improvement rates over QED values of input scaffold.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T1.6\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T1.6.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.6.4.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.6.4.5.1\">Metric</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.6.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.6.4.6.1\">Input</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.3.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.4.2.2\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.5.3.3\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.6.4.4\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T1.6.5.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T1.6.5.1.1\">Max QED</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.6.5.1.2\">0.8902</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.6.5.1.3\">0.9480</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.6.5.1.4\">0.9464</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.6.5.1.5\">0.9437</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.6.5.1.6\">0.9402</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.6.6.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T1.6.6.2.1\">Mean QED</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.6.2.2\">0.5876</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.6.2.3\">0.6778</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.6.2.4\">0.6715</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.6.2.5\">0.6602</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.6.2.6\">0.6434</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.6.7.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T1.6.7.3.1\">Mean Imp.</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.7.3.2\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.7.3.3\">21.43%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.7.3.4\">19.14%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.7.3.5\">16.08%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.6.7.3.6\">11.70%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.6.8.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r\" id=\"S5.T1.6.8.4.1\">Max Imp.</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.6.8.4.2\">-</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.6.8.4.3\">81.17%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.6.8.4.4\">114.57%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.6.8.4.5\">74.74%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T1.6.8.4.6\">72.41%</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 1: Summary of QED optimization results: Max and mean QED values from input scaffolds and CLaSMO experiments with various  levels, as well as mean and max improvement rates over QED values of input scaffold."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Comparison of top QED values achieved by various models with their dataset sizes.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T2.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T2.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.1.1.1.1\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.1.1.2.1\">Top QED</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.1.1.3.1\">Dataset Size</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T2.1.2.1.1\">JT-VAE <cite class=\"ltx_cite ltx_citemacro_cite\">Jin et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.01423v1#bib.bib18\" title=\"\">2018</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.2.1.2\">0.925</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.1.2.1.3\">250,000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T2.1.3.2.1\">Scaffold-GGM <cite class=\"ltx_cite ltx_citemacro_cite\">Lim et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.01423v1#bib.bib25\" title=\"\">2020</a>)</cite><span class=\"ltx_note ltx_role_footnote\" id=\"footnotex1\"><sup class=\"ltx_note_mark\">5</sup><span class=\"ltx_note_outer\"><span class=\"ltx_note_content\"><sup class=\"ltx_note_mark\">5</sup><span class=\"ltx_tag ltx_tag_note\">5</span>Scaffold-GGM results obtained by running their released code for QED task.</span></span></span>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.3.2.2\">0.928</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.3.2.3\">349,809</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T2.1.4.3.1\">DrugHIVE <cite class=\"ltx_cite ltx_citemacro_cite\">Weller &amp; Rohs (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.01423v1#bib.bib38\" title=\"\">2024</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.4.3.2\">0.940</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.4.3.3\">27 Million</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T2.1.5.4.1\">LIMO <cite class=\"ltx_cite ltx_citemacro_cite\">Eckmann et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.01423v1#bib.bib9\" title=\"\">2022</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.5.4.2\">0.947</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.5.4.3\">250,000</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T2.1.6.5.1\">PGFS <cite class=\"ltx_cite ltx_citemacro_cite\">Gottipati et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.01423v1#bib.bib10\" title=\"\">2020</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.6.5.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.6.5.2.1\">0.948</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.6.5.3\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T2.1.7.6.1\">GP-MOLFORMER <cite class=\"ltx_cite ltx_citemacro_cite\">Ross et al. (<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2411.01423v1#bib.bib32\" title=\"\">2024</a>)</cite>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.7.6.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.7.6.2.1\">0.948</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.1.7.6.3\">1.1 Billion</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.1.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r\" id=\"S5.T2.1.8.7.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.8.7.1.1\">CLaSMO (ours)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T2.1.8.7.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.8.7.2.1\">0.948</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T2.1.8.7.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.1.8.7.3.1\">18,706</span></td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 2: Comparison of top QED values achieved by various models with their dataset sizes."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>QED optimization results: Comparison of VAE and CVAE at different  thresholds, reporting mean and max improvement rates.</figcaption>\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"S5.T3.4\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T3.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.4.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.2.3.1\">Metric</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.1\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.4.2.2\"></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.4.3.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.4.3.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.3.1.1.1\">Mean Imp. (VAE)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.4.3.1.2\">12.31%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.4.3.1.3\">8.41%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.4.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r\" id=\"S5.T3.4.4.2.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.4.2.1.1\">Mean Imp. (CVAE)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.4.4.2.2\">19.14%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.4.4.2.3\">16.08%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.5.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T3.4.5.3.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.5.3.1.1\">Max Imp. (VAE)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.4.5.3.2\">68.16%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.4.5.3.3\">32.28%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.6.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r\" id=\"S5.T3.4.6.4.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.6.4.1.1\">Max Imp. (CVAE)</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T3.4.6.4.2\">114.57%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T3.4.6.4.3\">74.74%</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: QED optimization results: Comparison of VAE and CVAE at different  thresholds, reporting mean and max improvement rates."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A1.T4\">\n<table class=\"ltx_tabular ltx_centering ltx_guessed_headers ltx_align_middle\" id=\"A1.T4.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A1.T4.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.1.1.1.1.1\">Property</span></th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"A1.T4.1.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A1.T4.1.1.1.2.1\">\n<span class=\"ltx_p\" id=\"A1.T4.1.1.1.2.1.1\" style=\"width:284.5pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A1.T4.1.1.1.2.1.1.1\">Description</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A1.T4.1.2.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.1.2.1.1\">Atom Type</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A1.T4.1.2.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A1.T4.1.2.1.2.1\">\n<span class=\"ltx_p\" id=\"A1.T4.1.2.1.2.1.1\" style=\"width:284.5pt;\">Specifies the element (e.g., carbon, oxygen), which determines bonding capabilities and chemical behavior.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.3.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.1.3.2.1\">Hybridization</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A1.T4.1.3.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A1.T4.1.3.2.2.1\">\n<span class=\"ltx_p\" id=\"A1.T4.1.3.2.2.1.1\" style=\"width:284.5pt;\">Describes the mixing of atomic orbitals, influencing shape, bond angles, and bonding interactions.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.4.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.1.4.3.1\">Valence</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A1.T4.1.4.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A1.T4.1.4.3.2.1\">\n<span class=\"ltx_p\" id=\"A1.T4.1.4.3.2.1.1\" style=\"width:284.5pt;\">Refers to the number of bonds an atom can form, indicating potential for additional bonding.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.5.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.1.5.4.1\">Formal Charge</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A1.T4.1.5.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A1.T4.1.5.4.2.1\">\n<span class=\"ltx_p\" id=\"A1.T4.1.5.4.2.1.1\" style=\"width:284.5pt;\">Represents the charge if all bonding electrons are shared equally, crucial for reactivity and bonding sites.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.6.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.1.6.5.1\">Degree</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A1.T4.1.6.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A1.T4.1.6.5.2.1\">\n<span class=\"ltx_p\" id=\"A1.T4.1.6.5.2.1.1\" style=\"width:284.5pt;\">Denotes the number of directly attached atoms (neighbors), providing insight into the local atomic environment.</span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A1.T4.1.7.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"A1.T4.1.7.6.1\">Ring Membership</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_b ltx_border_r ltx_border_t\" id=\"A1.T4.1.7.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A1.T4.1.7.6.2.1\">\n<span class=\"ltx_p\" id=\"A1.T4.1.7.6.2.1.1\" style=\"width:284.5pt;\">Indicates if the atom is part of a ring structure, impacting substructure rigidity, stability, and bonding behavior.</span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Key atomic properties used in CVAE training in CLaSMO framework.</figcaption>\n</figure>",
+            "capture": "Table 4: Key atomic properties used in CVAE training in CLaSMO framework."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.01423v1_figure_1.png",
+            "caption": "Figure 1:  An example of the CLaSMO framework updating a scaffold for QED optimization. CLaSMO identifies optimal regions in the CVAE latent space and selects bonding points on the scaffold. Chemical features from these points are used to guide the generation of substructures, which are then integrated into the scaffold (A, B, C, D) through small, targeted modifications to improve molecular properties.",
+            "url": "http://arxiv.org/html/2411.01423v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2411.01423v1_figure_2.png",
+            "caption": "Figure 2: Examples of scaffold extraction from whole molecules. In both the upper and lower rows, side chains are removed, leaving the core structure of the molecule. These resulting scaffolds act as starting points for novel chemical design.",
+            "url": "http://arxiv.org/html/2411.01423v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2411.01423v1_figure_3.png",
+            "caption": "Figure 3: Illustration of the BRICS algorithm and its integration with the CVAE. The molecule in A is decomposed into substructures using the BRICS algorithm (B), with specific breaking points highlighted. Atomic environment features are extracted from these points to provide critical information about the bonding environment. Embeddings of these features are used as condition vectors, which are concatenated both at the encoder input along with the substructures and at the latent space of the CVAE (C), guiding the generation of substructures that are compatible with the scaffold.",
+            "url": "http://arxiv.org/html/2411.01423v1/x3.png"
+        },
+        "4(a)": {
+            "figure_path": "2411.01423v1_figure_4(a).png",
+            "caption": "Figure 4: Distribution of QED values of input scaffolds and CLaSMO optimization results at various similarity thresholds, illustrating the shift towards higher QED values at each similarity level. (A) τ=0𝜏0\\tau=0italic_τ = 0, showing the greatest improvement due to no similarity constraints. (B) τ=0.25𝜏0.25\\tau=0.25italic_τ = 0.25, demonstrating high QED gains. (C) τ=0.5𝜏0.5\\tau=0.5italic_τ = 0.5 and (D) τ=0.6𝜏0.6\\tau=0.6italic_τ = 0.6 are still able to demonstrate significant improvements while enforcing a balance between optimization and similarity.",
+            "url": "http://arxiv.org/html/2411.01423v1/x4.png"
+        },
+        "4(b)": {
+            "figure_path": "2411.01423v1_figure_4(b).png",
+            "caption": "Figure 4: Distribution of QED values of input scaffolds and CLaSMO optimization results at various similarity thresholds, illustrating the shift towards higher QED values at each similarity level. (A) τ=0𝜏0\\tau=0italic_τ = 0, showing the greatest improvement due to no similarity constraints. (B) τ=0.25𝜏0.25\\tau=0.25italic_τ = 0.25, demonstrating high QED gains. (C) τ=0.5𝜏0.5\\tau=0.5italic_τ = 0.5 and (D) τ=0.6𝜏0.6\\tau=0.6italic_τ = 0.6 are still able to demonstrate significant improvements while enforcing a balance between optimization and similarity.",
+            "url": "http://arxiv.org/html/2411.01423v1/x5.png"
+        },
+        "4(c)": {
+            "figure_path": "2411.01423v1_figure_4(c).png",
+            "caption": "Figure 4: Distribution of QED values of input scaffolds and CLaSMO optimization results at various similarity thresholds, illustrating the shift towards higher QED values at each similarity level. (A) τ=0𝜏0\\tau=0italic_τ = 0, showing the greatest improvement due to no similarity constraints. (B) τ=0.25𝜏0.25\\tau=0.25italic_τ = 0.25, demonstrating high QED gains. (C) τ=0.5𝜏0.5\\tau=0.5italic_τ = 0.5 and (D) τ=0.6𝜏0.6\\tau=0.6italic_τ = 0.6 are still able to demonstrate significant improvements while enforcing a balance between optimization and similarity.",
+            "url": "http://arxiv.org/html/2411.01423v1/x6.png"
+        },
+        "4(d)": {
+            "figure_path": "2411.01423v1_figure_4(d).png",
+            "caption": "Figure 4: Distribution of QED values of input scaffolds and CLaSMO optimization results at various similarity thresholds, illustrating the shift towards higher QED values at each similarity level. (A) τ=0𝜏0\\tau=0italic_τ = 0, showing the greatest improvement due to no similarity constraints. (B) τ=0.25𝜏0.25\\tau=0.25italic_τ = 0.25, demonstrating high QED gains. (C) τ=0.5𝜏0.5\\tau=0.5italic_τ = 0.5 and (D) τ=0.6𝜏0.6\\tau=0.6italic_τ = 0.6 are still able to demonstrate significant improvements while enforcing a balance between optimization and similarity.",
+            "url": "http://arxiv.org/html/2411.01423v1/x7.png"
+        },
+        "5": {
+            "figure_path": "2411.01423v1_figure_5.png",
+            "caption": "Figure 5: Examples of molecules obtained from different CLaSMO experiments in the QED setting. In both rows, the molecules on the left represent the input scaffolds. Each molecule to the right shows a step of substructure addition along with its resulting QED score. The results demonstrate QED improvements from 0.615 to 0.938 and from 0.827 to 0.948 in these examples.",
+            "url": "http://arxiv.org/html/2411.01423v1/x8.png"
+        },
+        "6": {
+            "figure_path": "2411.01423v1_figure_6.png",
+            "caption": "Figure 6: Distribution of docking scores for CLaSMO optimization experiments. Lower docking scores indicate better binding affinity, highlighting the efficacy of CLaSMO in enhancing docking performance across different similarity constraints.",
+            "url": "http://arxiv.org/html/2411.01423v1/x9.png"
+        },
+        "7": {
+            "figure_path": "2411.01423v1_figure_7.png",
+            "caption": "Figure 8: Examples of molecules obtained from CLaSMO τ=0.25𝜏0.25\\tau=0.25italic_τ = 0.25 experiments from docking score optimization setting. In both rows, molecules in the left refer to the input scaffolds. Each molecule to the right shows one step of substructure addition with their resulting docking scores. Docking scores are significantly improved by adding small substructures to different regions of the input molecule.",
+            "url": "http://arxiv.org/html/2411.01423v1/x10.png"
+        },
+        "8": {
+            "figure_path": "2411.01423v1_figure_8.png",
+            "caption": "Figure 9: QED value distribution of substructures derived from our data preparation methodology.",
+            "url": "http://arxiv.org/html/2411.01423v1/x11.png"
+        },
+        "9(a)": {
+            "figure_path": "2411.01423v1_figure_9(a).png",
+            "caption": "Figure 10: Screenshots from our web application showing the step-by-step process of molecule optimization using CLaSMO in interactive setting. The process includes inputting a SMILES string, visualizing the molecule’s QED value, selecting a region for modification, and initiating the optimization procedure. In this example, QED value of the input molecule is improved from 0.56 to 0.69, where resulting molecule is demonstrated in bottom-right figure.",
+            "url": "http://arxiv.org/html/2411.01423v1/extracted/5974022/app_new_1.png"
+        },
+        "9(b)": {
+            "figure_path": "2411.01423v1_figure_9(b).png",
+            "caption": "Figure 10: Screenshots from our web application showing the step-by-step process of molecule optimization using CLaSMO in interactive setting. The process includes inputting a SMILES string, visualizing the molecule’s QED value, selecting a region for modification, and initiating the optimization procedure. In this example, QED value of the input molecule is improved from 0.56 to 0.69, where resulting molecule is demonstrated in bottom-right figure.",
+            "url": "http://arxiv.org/html/2411.01423v1/extracted/5974022/app_new_2.png"
+        },
+        "9(c)": {
+            "figure_path": "2411.01423v1_figure_9(c).png",
+            "caption": "Figure 10: Screenshots from our web application showing the step-by-step process of molecule optimization using CLaSMO in interactive setting. The process includes inputting a SMILES string, visualizing the molecule’s QED value, selecting a region for modification, and initiating the optimization procedure. In this example, QED value of the input molecule is improved from 0.56 to 0.69, where resulting molecule is demonstrated in bottom-right figure.",
+            "url": "http://arxiv.org/html/2411.01423v1/extracted/5974022/app_new_3.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Why is tanimoto index an appropriate choice for fingerprint-based similarity calculations?",
+                "author": "D. Bajusz, A. Rácz, and K. Héberger.",
+                "venue": "Journal of Cheminformatics, 7:20, 2015.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "The properties of known drugs. 1. molecular frameworks.",
+                "author": "G. W. Bemis and M. A. Murcko.",
+                "venue": "Journal of Medicinal Chemistry, 39(15):2887–2893, Jul 1996.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Latent Space Bayesian Optimization With Latent Data Augmentation for Enhanced Exploration.",
+                "author": "Onur Boyar and Ichiro Takeuchi.",
+                "venue": "Neural Computation, 36(11):2446–2478, 10 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Crystal-lsbo: Automated design of de novo crystals with latent space bayesian optimization, 2024.",
+                "author": "Onur Boyar, Yanheng Gu, Yuji Tanaka, Shunsuke Tonogai, Tomoya Itakura, and Ichiro Takeuchi.",
+                "venue": "URL https://arxiv.org/abs/2405.17881.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "A model to search for synthesizable molecules.",
+                "author": "John Bradshaw, Brooks Paige, Matt J Kusner, Marwin Segler, and José Miguel Hernández-Lobato.",
+                "venue": "In H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (eds.), Advances in Neural Information Processing Systems, volume 32. Curran Associates, Inc., 2019.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Modulating early visual processing by language.",
+                "author": "Harm De Vries, Florian Strub, Jérémie Mary, Hugo Larochelle, Olivier Pietquin, and Aaron C Courville.",
+                "venue": "Advances in neural information processing systems, 30, 2017.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "On the art of compiling and using ’drug-like’ chemical fragment spaces.",
+                "author": "Jörg Degen, Christof Wegscheid-Gerlach, Andrea Zaliani, and Matthias Rarey.",
+                "venue": "ChemMedChem, 3(10):1503–1507, 2008.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Measures of the amount of ecologic association between species.",
+                "author": "Lee R. Dice.",
+                "venue": "Ecology, 26(3):297–302, 1945.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Limo: Latent inceptionism for targeted molecule generation.",
+                "author": "P Eckmann, K Sun, B Zhao, M Feng, MK Gilson, and RLIMO Yu.",
+                "venue": "arXiv preprint arXiv:2206.09010, 2022.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Learning to navigate the synthetically accessible chemical space using reinforcement learning.",
+                "author": "Sai Krishna Gottipati, Boris Sattarov, Sufeng Niu, Yashaswi Pathak, Haoran Wei, Shengchao Liu, Shengchao Liu, Simon Blackburn, Karam Thomas, Connor Coley, Jian Tang, Sarath Chandar, and Yoshua Bengio.",
+                "venue": "In Hal Daumé III and Aarti Singh (eds.), Proceedings of the 37th International Conference on Machine Learning, volume 119 of Proceedings of Machine Learning Research, pp.  3668–3679. PMLR, 13–18 Jul 2020.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Constrained Bayesian optimization for automatic chemical design using variational autoencoders.",
+                "author": "Ryan-Rhys Griffiths and José Miguel Hernández-Lobato.",
+                "venue": "Chemical science, 11(2):577–586, 2020.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "High-dimensional bayesian optimisation with variational autoencoders and deep metric learning.",
+                "author": "Antoine Grosnit, Rasul Tutunov, Alexandre Max Maraval, Ryan-Rhys Griffiths, Alexander Imani Cowen-Rivers, Lin Yang, Lin Zhu, Wenlong Lyu, Zhitang Chen, Jun Wang, Jan Peters, and Haitham Bou-Ammar.",
+                "venue": "ArXiv, abs/2106.03609, 2021.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Automatic chemical design using a data-driven continuous representation of molecules.",
+                "author": "Rafael Gómez-Bombarelli, Jennifer N. Wei, David Duvenaud, José Miguel Hernández-Lobato, Benjamín Sánchez-Lengeling, Dennis Sheberla, Jorge Aguilera-Iparraguirre, Timothy D. Hirzel, Ryan P. Adams, and Alán Aspuru-Guzik.",
+                "venue": "ACS Central Science, 4(2):268–276, 2018.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "beta-vae: Learning basic visual concepts with a constrained variational framework.",
+                "author": "Irina Higgins, Loïc Matthey, Arka Pal, Christopher P. Burgess, Xavier Glorot, Matthew M. Botvinick, Shakir Mohamed, and Alexander Lerchner.",
+                "venue": "In International Conference on Learning Representations, 2016.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Zinc- a free database of commercially available compounds for virtual screening.",
+                "author": "John J Irwin and Brian K Shoichet.",
+                "venue": "Journal of chemical information and modeling, 45(1):177–182, 2005.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Zinc20—a free ultralarge-scale chemical database for ligand discovery.",
+                "author": "John J Irwin, Khanh G Tang, Jennifer Young, Chinzorig Dandarchuluun, Benjamin R Wong, Munkhzul Khurelbaatar, Yurii S Moroz, John Mayfield, and Roger A Sayle.",
+                "venue": "Journal of chemical information and modeling, 60(12):6065–6073, 2020.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "A graph-based genetic algorithm and generative model/monte carlo tree search for the exploration of chemical space.",
+                "author": "J. H. Jensen.",
+                "venue": "Chemical Science, 10(12):3567–3572, 2019.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Junction tree variational autoencoder for molecular graph generation.",
+                "author": "Wengong Jin, Regina Barzilay, and Tommi Jaakkola.",
+                "venue": "In International Conference on Machine Learning, pp.  2323–2332, 2018.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Auto-encoding variational bayes.",
+                "author": "Diederik P. Kingma and Max Welling.",
+                "venue": "In Yoshua Bengio and Yann LeCun (eds.), 2nd International Conference on Learning Representations, ICLR 2014, 2014.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Self-referencing embedded strings (selfies): A 100% robust molecular string representation.",
+                "author": "Mario Krenn, Florian Häse, AkshatKumar Nigam, Pascal Friederich, and Alan Aspuru-Guzik.",
+                "venue": "Machine Learning: Science and Technology, 1(4):045024, oct 2020.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Grammar variational autoencoder.",
+                "author": "Matt J Kusner, Brooks Paige, and José Miguel Hernández-Lobato.",
+                "venue": "In International Conference on Machine Learning, pp.  1945–1954, 2017.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Rdkit.",
+                "author": "Greg Landrum.",
+                "venue": "2010.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Scaffold-constrained molecular generation.",
+                "author": "Maxime Langevin, Hervé Minoux, Maximilien Levesque, and Marc Bianciotto.",
+                "venue": "Journal of Chemical Information and Modeling, 60(12):5637–5646, 2020.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Deepscaffold: a comprehensive tool for scaffold-based de novo drug discovery using deep learning.",
+                "author": "Yibo Li, Jianxing Hu, Yanxing Wang, Jielong Zhou, Liangren Zhang, and Zhenming Liu.",
+                "venue": "Journal of chemical information and modeling, 60(1):77–91, 2019.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Scaffold-based molecular design with a graph generative model.",
+                "author": "Jaechang Lim, Sang-Yeon Hwang, Seokhyun Moon, Seungsu Kim, and Woo Youn Kim.",
+                "venue": "Chem. Sci., 11:1153–1164, 2020.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Experimental and computational approaches to estimate solubility and permeability in drug discovery and development settings.",
+                "author": "C. A. Lipinski, F. Lombardo, B. W. Dominy, and P. J. Feeney.",
+                "venue": "Advanced Drug Delivery Reviews, 46(1-3):3–26, March 2001.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Local latent space bayesian optimization over structured inputs.",
+                "author": "Natalie Maus, Haydn Jones, Juston Moore, Matt J Kusner, John Bradshaw, and Jacob Gardner.",
+                "venue": "Advances in Neural Information Processing Systems, 35:34505–34518, 2022.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Protein scaffold-based molecular probes for cancer molecular imaging.",
+                "author": "Zhenhuan Miao, Julian Levi, and Zhen Cheng.",
+                "venue": "Amino Acids, 41(5):1037–1047, 2011.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "The generation of a unique machine description for chemical structures - a technique developed at chemical abstracts service.",
+                "author": "H. L. Morgan.",
+                "venue": "Journal of Chemical Documentation, 5(2):107–113, 1965.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Quantum chemistry structures and properties of 134 kilo molecules.",
+                "author": "Raghunathan Ramakrishnan, Pavlo Dral, Matthias Rupp, and Anatole von Lilienfeld.",
+                "venue": "Scientific Data, 1, 08 2014.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Extended-connectivity fingerprints.",
+                "author": "David Rogers and Mathew Hahn.",
+                "venue": "Journal of Chemical Information and Modeling, 50(5):742–754, 2010.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Gp-molformer: A foundation model for molecular generation.",
+                "author": "Jerret Ross, Brian Belgodere, Samuel C Hoffman, Vijil Chenthamarakshan, Youssef Mroueh, and Payel Das.",
+                "venue": "arXiv preprint arXiv:2405.04912, 2024.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Enumeration of 166 billion organic small molecules in the chemical universe database gdb-17.",
+                "author": "Lars Ruddigkeit, Ruud van Deursen, Lorenz C. Blum, and Jean-Louis Reymond.",
+                "venue": "Journal of Chemical Information and Modeling, 52(11):2864–2875, 2012.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Target-oriented and diversity-oriented organic synthesis in drug discovery.",
+                "author": "Stuart L. Schreiber.",
+                "venue": "Science, 287(5460):1964–1969, 2000.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Schrödinger Suite.",
+                "author": "Schrödinger.",
+                "venue": "Computer Software, 2023.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Sample-efficient optimization in the latent space of deep generative models via weighted retraining.",
+                "author": "Austin Tripp, Erik Daxberger, and José Hernández-Lobato.",
+                "venue": "In Advances in Neural Information Processing Systems, 06 2020.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Smiles, a chemical language and information system. 1. introduction to methodology and encoding rules.",
+                "author": "David Weininger.",
+                "venue": "Journal of Chemical Information and Computer Sciences, 28(1):31–36, 1988.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Structure-based drug design with a deep hierarchical generative model.",
+                "author": "Jesse A Weller and Remo Rohs.",
+                "venue": "Journal of Chemical Information and Modeling, 64(16):6450–6463, 2024.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Privileged scaffolds for library design and drug discovery.",
+                "author": "Matthew E Welsch, Scott A Snyder, and Brent R Stockwell.",
+                "venue": "Current Opinion in Chemical Biology, 14(3):347–361, 2010.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Re-balancing variational autoencoder loss for molecule sequence generation.",
+                "author": "Chaochao Yan, Sheng Wang, Jinyu Yang, Tingyang Xu, and Junzhou Huang.",
+                "venue": "In Proceedings of the 11th ACM International Conference on Bioinformatics, Computational Biology and Health Informatics, pp.  1–7, 2020.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.01423v1",
+    "Chart": [
+        "4(a)",
+        "4(b)",
+        "4(c)",
+        "4(d)",
+        "6",
+        "8"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "The accelerated discovery of chemical compounds represents a crucial challenge with the potential to revolutionize global health, offering new ways to combat diseases and viruses.",
+                "The ability to efficiently discover and develop new chemical compounds could lead to groundbreaking treatments and therapies, addressing some of the most pressing health issues of our time.",
+                "As the importance of this field grows, so too does the research focused on finding effective solutions.",
+                "Over the past few years, artificial intelligence (AI) has emerged as a powerful tool in this endeavor.",
+                "The combination of increased computational power and advancements in generative modeling has brought us closer than ever to achieving significant breakthroughs in accelerated discovery.",
+                "Generative models offer various approaches to exploring and creating new chemical compounds.",
+                "A common strategy involves training a generative model on a comprehensive database of chemical compounds.",
+                "Once trained, the model can generate entirely new compounds (Gómez-Bombarelli et al., 2018 , Tripp et al., 2020 , Griffiths & Hernández-Lobato, 2020 , Boyar & Takeuchi, 2024 , Grosnit et al., 2021 , Boyar et al., 2024 ).",
+                "This approach opens the door to discovering novel molecules that are unlike any currently known, potentially revealing a vast, untapped universe of chemical possibilities.",
+                "However, while the generation of these novel molecules is exciting, their practical applicability is often constrained.",
+                "The challenges lie in synthesizing these novel molecules and in the limited understanding of their properties, which makes it difficult for domain experts to assess their viability Lim et al.",
+                "(2020 ).",
+                "To address these challenges, another strategy for designing new molecules focuses on modifying/editing existing compounds using generative models Bradshaw et al.",
+                "(2019 ), Lim et al.",
+                "(2020 ), reinforcement learning Gottipati et al.",
+                "(2020 ), genetic algorithms Jensen (2019 ), or from the domain experts themselves by trial and error Bemis & Murcko (1996 ), Schreiber (2000 ), Welsch et al.",
+                "(2010 ).",
+                "These approaches are more likely to produce synthesizable molecules because the base molecule is known to exist and, therefore, can be more tractable for real-world applications.",
+                "However, even with this strategy, a significant obstacle remains: sample efficiency, i.e., how efficiently a method finds a promising molecular modification with a limited number of molecular property evaluations.",
+                "Evaluating the properties of a chemical compound is a time-consuming and costly process, and many existing methods in the literature require numerous trials, making them less practical for accelerated discovery.",
+                "Consequently, there is a critical need for a methodology that can generate target chemical compounds in a more sample-efficient manner.",
+                "In this study, we introduce Conditional Latent Space Molecular Scaffold Optimization (CLaSMO) method, a framework designed to address two critical challenges in chemical compound discovery: real-world applicability and sample efficiency.",
+                "CLaSMO combines a Conditional Variational Autoencoder (CVAE) Higgins et al.",
+                "(2016 ) with Latent Space Bayesian Optimization (LSBO) Gómez-Bombarelli et al.",
+                "(2018 ) to strategically modify input molecules and optimize their chemical properties.",
+                "In drug discovery, a common strategy for generating synthesizable molecules is to work with molecular scaffolds—key substructures that serve as the foundation for chemical modifications and drug design Bemis & Murcko (1996 ).",
+                "Building on this approach, our framework integrates small substructures into these scaffolds to improve key molecular properties.",
+                "For modifications to be both effective and synthesizable, it’s crucial that the generative model understands how new substructures bond with the scaffold and enhance its properties.",
+                "To achieve this, we condition substructure generation on the scaffold’s chemical features using a CVAE.",
+                "Our novel data preparation and training strategy enables the CVAE to generate substructures that align with specific atomic environments.",
+                "We further optimize this process using LSBO, which efficiently explores both the latent space of the CVAE and the scaffold’s chemical features.",
+                "This allows CLaSMO to effectively select regions for modification and generate substructures that are chemically meaningful.",
+                "By tracking molecular similarity between the initial scaffold and the optimized molecule, CLaSMO ensures that modifications are realistic and applicable in real-world settings.",
+                "Ultimately, this approach accelerates the discovery of novel, synthesizable compounds with improved properties, as illustrated in Figure 1 .",
+                "We evaluate our approach in two scenarios: optimizing the Quantitative Estimate of Drug-likeness (QED) in Section 5.2 and improving docking simulation scores in Section 5.3 .",
+                "QED assesses how likely a compound is to become a viable drug, while docking scores measure how well a molecule binds to a protein target using a simulator Schrödinger (2023 ).",
+                "Our experiments demonstrate that CLaSMO efficiently improves both QED and docking scores in a sample-efficient manner, highlighting its effectiveness.",
+                "Contributions of this study can be listed as follows: We propose CLaSMO, a pioneering CVAE and LSBO-based molecule modification algorithm for molecular design.",
+                "We use a novel data preparation strategy that enables CVAE to learn how substructures bond with target molecules, providing tailored generations.",
+                "We show that CLaSMO improves target properties with sample-efficiency while keeping the optimized molecules structurally similar to the input scaffolds, increasing the likelihood of identifying synthesizable compounds with desirable properties.",
+                "We demonstrate that CLaSMO achieves state-of-the-art results using a significantly smaller model and training dataset than its competitors, highlighting its efficiency.",
+                "We open source a web-application, https://clasmo.streamlit.app/ , that enables interactive optimization of input molecules via CLaSMO, which allows chemical experts to decide the region to modify in input molecule, enabling Human-in-the-Loop optimization settings."
+            ]
+        },
+        "2": {
+            "3.3": [
+                "Scaffolds Bemis & Murcko (1996 ) are the stable core structures within molecules that serve as the framework for chemical modifications in drug design.",
+                "Scaffolds retain the essential biological activity of the molecule.",
+                "They play a crucial role in molecular design by providing a foundation for chemical modifications aimed at optimizing properties like QED.",
+                "Researchers often use scaffolds to systematically explore chemical variations Schreiber (2000 ), Welsch et al.",
+                "(2010 ), which can lead to the discovery of new compounds with improved properties.",
+                "In this study, we follow the scaffold extraction method from Bemis & Murcko (1996 ), where non-essential components like side chains are removed, leaving the core structure.",
+                "This extracted scaffold serves as a starting point for further modifications, allowing efficient exploration of chemical space.",
+                "By focusing on scaffolds, molecular design becomes more streamlined, increasing the likelihood of identifying novel, synthesizable compounds with the desired biological activity.",
+                "Examples of whole molecule and scaffold pairs are provided in Figure 2 ."
+            ]
+        },
+        "3": {
+            "4.1": [
+                "Our proposed method requires a uniquely tailored dataset because no existing dataset in the literature fully meets the specific needs of our approach.",
+                "To create this dataset, we developed a BRICS (Breaking Retrosynthetically Interesting Chemical Substructures) Degen et al.",
+                "(2008 ) based approach.",
+                "BRICS is an algorithm designed to decompose organic molecules into smaller, synthetically feasible substructures by identifying breaking points within a molecule’s structure based on chemical retrosynthetic rules.",
+                "These breaking points, also known as division points, are the connections between subgraphs within the molecule that BRICS identifies.",
+                "The algorithm systematically breaks down a molecule into substructures, Figure 3 demonstrates this procedure.",
+                "The division points found by BRICS are of particular importance because they serve as both the points where the molecule is split into substructures and the potential bonding sites where these substructures can be reattached.",
+                "Therefore, they provide us a valuable information about these substructures in terms of what kind of bonds they can form.",
+                "This dual role makes the division points a crucial piece of information for our generative model.",
+                "By preserving the properties and features of atoms at these division points, we capture the chemical context around the atom that dictates how substructures can bond with other parts of a molecule.",
+                "The atomic features we consider are atom type, hybridization, valence, formal charge, degree, and ring membership.",
+                "Detailed explanations of these features are provided in the Appendix A.1 .",
+                "These features, when used as condition vectors in our CVAE, are essential for guiding the generation of substructures that can successfully bond with the scaffold, as they provide a detailed understanding of the chemical environment at each division point, such as their atom types and if the selected atom has the capacity for forming additional bonds.",
+                "Therefore, our dataset for CVAE training includes the substructures obtained via the BRICS algorithm and six different atomic features of the atom at their breaking points.",
+                "The illustration of the BRICS algorithm, atomic feature extraction points, and their integration with CVAE is provided in Figure 3 ."
+            ],
+            "4.2": [
+                "Our CVAE consists of an encoder, parameterized by , and a decoder, parameterized by .",
+                "The encoder takes the substructure and the associated condition vector , and maps this input into a latent space, producing a latent representation .",
+                "The decoder then takes a point from this latent space, along with the condition vector , and generates a substructure that is conditioned on the given atomic properties.",
+                "The loss function of the proposed CVAE is defined as: where is the encoder, is the decoder, and balances the reconstruction and KL divergence terms Higgins et al.",
+                "(2016 ).",
+                "The condition vectors allow the CVAE to learn how different substructures interact with specific atomic environments, building a deeper understanding of their bonding behavior.",
+                "Figure 3 B demonstrates the input substructures that CVAE uses in its training, and Figure 3 C visualizes the CVAE architecture along with the condition vectors.",
+                "After training, if during the generation phase, we provide the CVAE with a condition vector that specifies the atomic environment of the target scaffold, the decoder, using a latent vector along with the condition vector, generates substructures that are tailored to bond effectively with the scaffold.",
+                "This conditioning mechanism ensures that the generated substructures are not random but specifically designed to fit the scaffold’s atomic environment, improving the efficiency of scaffold modifications and the likelihood of successful bonding.",
+                "In the proposed CLaSMO method, we jointly optimize the bonding position and the latent vector , conditioned on the atomic properties of the bonding site in order to optimize both the bonding position and the substructure added to the position."
+            ],
+            "4.2.1": [
+                "In Section 4.1 , we detailed our data preparation process and the extraction of six atomic environmental features, resulting in a 6-dimensional condition vector.",
+                "As we will explain in Section 5.1 , the relatively simple nature of the substructures used in CVAE training allows for a much lower latent dimension than the actual conditional vector dimension of 6.",
+                "To align with this simplicity and ensure efficient representation, we employed an Autoencoder model to generate -dimensional embeddings of the atomic features.",
+                "These embeddings preserve the key characteristics within the atomic environments and learn the relationship among distinct atomic features while reducing dimensionality, which helps lower computational complexity and improves the model’s ability to generalize.",
+                "After its training, the encoder of the Autoencoder, , is used to provide the final condition vector to be inputted to CVAE by encoding the six-dimensional atomic environmental feature vector.",
+                "This process is visualized in Figure 3 C."
+            ]
+        },
+        "4(a)": {
+            "5.2": [
+                "In this section, we present the results of our QED optimization experiments, where we used RDKit Landrum (2010 ) to calculate QED values.",
+                "The QED metric, defined between 0 and 1, inherently limits the range of potential improvements, making optimization within this closed range particularly challenging.",
+                "To further complicate this task, we imposed similarity constraints to ensure the optimized molecules remain close to their original scaffolds, by running the CLaSMO algorithm with values .",
+                "For each threshold, CLaSMO was run for 100 iterations on 100 input scaffolds, where their whole molecules are sampled randomly from the ZINC250K dataset Gómez-Bombarelli et al.",
+                "(2018 ).",
+                "The search domain for each latent dimension in is set to .",
+                "The GP model is trained using 100 training instances.",
+                "Such an experimental setting is designed to demonstrate the optimization capabilities of CLaSMO at changing similarity thresholds, within the limited range of QED optimization tasks.",
+                "Initially, the average QED score of the input scaffold molecules was 0.5876, with a maximum QED of 0.8902.",
+                "After optimization, CLaSMO with no similarity constraint () achieved the highest QED score of 0.9480 and an average QED of 0.6778, representing a mean improvement rate of 21.43%222Mean improvement rates calculated as the average of the relative improvements obtained by CLaSMO for each input scaffolds.",
+                "and a maximum improvement rate of 81.17%.",
+                "As the similarity constraint was tightened, the performance remained competitive.",
+                "With , the maximum QED score was 0.9464, with an average QED of 0.6715, leading to a mean improvement rate of 19.14%.",
+                "Further increasing the similarity threshold to , the maximum QED score was 0.9437, and the average QED was 0.6602, yielding a mean improvement rate of 16.08%.",
+                "For , the maximum QED score was 0.9402, and the average QED was 0.6434, resulting in a mean improvement rate of 11.70%.",
+                "The results clearly demonstrate that CLaSMO consistently enhances the QED values across a range of similarity thresholds, effectively balancing the trade-off between maximizing QED and preserving structural similarity.",
+                "Notably, even under more stringent similarity constraints, CLaSMO achieves significant improvements over the initial QED values, highlighting its robust optimization capabilities.",
+                "This consistent performance across different thresholds underscores CLaSMO’s versatility and effectiveness in optimizing QED, making it a powerful tool for scaffold-based molecular optimization tasks.",
+                "Table 1 summarizes these findings.",
+                "These results were achieved with only 100 iterations per input scaffold, demonstrating the sample efficiency of our approach.",
+                "Additionally, Figure 4 demonstrates two example sets of scaffold optimization results from the CLaSMO experiments, in which it can be observed that our algorithm finds a molecule with a QED score of 0.948 by very limited additions, keeping the similarity between the input and optimized molecule at the high level."
+            ]
+        },
+        "4(b)": {
+            "5.2": [
+                "In this section, we present the results of our QED optimization experiments, where we used RDKit Landrum (2010 ) to calculate QED values.",
+                "The QED metric, defined between 0 and 1, inherently limits the range of potential improvements, making optimization within this closed range particularly challenging.",
+                "To further complicate this task, we imposed similarity constraints to ensure the optimized molecules remain close to their original scaffolds, by running the CLaSMO algorithm with values .",
+                "For each threshold, CLaSMO was run for 100 iterations on 100 input scaffolds, where their whole molecules are sampled randomly from the ZINC250K dataset Gómez-Bombarelli et al.",
+                "(2018 ).",
+                "The search domain for each latent dimension in is set to .",
+                "The GP model is trained using 100 training instances.",
+                "Such an experimental setting is designed to demonstrate the optimization capabilities of CLaSMO at changing similarity thresholds, within the limited range of QED optimization tasks.",
+                "Initially, the average QED score of the input scaffold molecules was 0.5876, with a maximum QED of 0.8902.",
+                "After optimization, CLaSMO with no similarity constraint () achieved the highest QED score of 0.9480 and an average QED of 0.6778, representing a mean improvement rate of 21.43%222Mean improvement rates calculated as the average of the relative improvements obtained by CLaSMO for each input scaffolds.",
+                "and a maximum improvement rate of 81.17%.",
+                "As the similarity constraint was tightened, the performance remained competitive.",
+                "With , the maximum QED score was 0.9464, with an average QED of 0.6715, leading to a mean improvement rate of 19.14%.",
+                "Further increasing the similarity threshold to , the maximum QED score was 0.9437, and the average QED was 0.6602, yielding a mean improvement rate of 16.08%.",
+                "For , the maximum QED score was 0.9402, and the average QED was 0.6434, resulting in a mean improvement rate of 11.70%.",
+                "The results clearly demonstrate that CLaSMO consistently enhances the QED values across a range of similarity thresholds, effectively balancing the trade-off between maximizing QED and preserving structural similarity.",
+                "Notably, even under more stringent similarity constraints, CLaSMO achieves significant improvements over the initial QED values, highlighting its robust optimization capabilities.",
+                "This consistent performance across different thresholds underscores CLaSMO’s versatility and effectiveness in optimizing QED, making it a powerful tool for scaffold-based molecular optimization tasks.",
+                "Table 1 summarizes these findings.",
+                "These results were achieved with only 100 iterations per input scaffold, demonstrating the sample efficiency of our approach.",
+                "Additionally, Figure 4 demonstrates two example sets of scaffold optimization results from the CLaSMO experiments, in which it can be observed that our algorithm finds a molecule with a QED score of 0.948 by very limited additions, keeping the similarity between the input and optimized molecule at the high level."
+            ]
+        },
+        "4(c)": {
+            "5.2": [
+                "In this section, we present the results of our QED optimization experiments, where we used RDKit Landrum (2010 ) to calculate QED values.",
+                "The QED metric, defined between 0 and 1, inherently limits the range of potential improvements, making optimization within this closed range particularly challenging.",
+                "To further complicate this task, we imposed similarity constraints to ensure the optimized molecules remain close to their original scaffolds, by running the CLaSMO algorithm with values .",
+                "For each threshold, CLaSMO was run for 100 iterations on 100 input scaffolds, where their whole molecules are sampled randomly from the ZINC250K dataset Gómez-Bombarelli et al.",
+                "(2018 ).",
+                "The search domain for each latent dimension in is set to .",
+                "The GP model is trained using 100 training instances.",
+                "Such an experimental setting is designed to demonstrate the optimization capabilities of CLaSMO at changing similarity thresholds, within the limited range of QED optimization tasks.",
+                "Initially, the average QED score of the input scaffold molecules was 0.5876, with a maximum QED of 0.8902.",
+                "After optimization, CLaSMO with no similarity constraint () achieved the highest QED score of 0.9480 and an average QED of 0.6778, representing a mean improvement rate of 21.43%222Mean improvement rates calculated as the average of the relative improvements obtained by CLaSMO for each input scaffolds.",
+                "and a maximum improvement rate of 81.17%.",
+                "As the similarity constraint was tightened, the performance remained competitive.",
+                "With , the maximum QED score was 0.9464, with an average QED of 0.6715, leading to a mean improvement rate of 19.14%.",
+                "Further increasing the similarity threshold to , the maximum QED score was 0.9437, and the average QED was 0.6602, yielding a mean improvement rate of 16.08%.",
+                "For , the maximum QED score was 0.9402, and the average QED was 0.6434, resulting in a mean improvement rate of 11.70%.",
+                "The results clearly demonstrate that CLaSMO consistently enhances the QED values across a range of similarity thresholds, effectively balancing the trade-off between maximizing QED and preserving structural similarity.",
+                "Notably, even under more stringent similarity constraints, CLaSMO achieves significant improvements over the initial QED values, highlighting its robust optimization capabilities.",
+                "This consistent performance across different thresholds underscores CLaSMO’s versatility and effectiveness in optimizing QED, making it a powerful tool for scaffold-based molecular optimization tasks.",
+                "Table 1 summarizes these findings.",
+                "These results were achieved with only 100 iterations per input scaffold, demonstrating the sample efficiency of our approach.",
+                "Additionally, Figure 4 demonstrates two example sets of scaffold optimization results from the CLaSMO experiments, in which it can be observed that our algorithm finds a molecule with a QED score of 0.948 by very limited additions, keeping the similarity between the input and optimized molecule at the high level."
+            ]
+        },
+        "4(d)": {
+            "5.2": [
+                "In this section, we present the results of our QED optimization experiments, where we used RDKit Landrum (2010 ) to calculate QED values.",
+                "The QED metric, defined between 0 and 1, inherently limits the range of potential improvements, making optimization within this closed range particularly challenging.",
+                "To further complicate this task, we imposed similarity constraints to ensure the optimized molecules remain close to their original scaffolds, by running the CLaSMO algorithm with values .",
+                "For each threshold, CLaSMO was run for 100 iterations on 100 input scaffolds, where their whole molecules are sampled randomly from the ZINC250K dataset Gómez-Bombarelli et al.",
+                "(2018 ).",
+                "The search domain for each latent dimension in is set to .",
+                "The GP model is trained using 100 training instances.",
+                "Such an experimental setting is designed to demonstrate the optimization capabilities of CLaSMO at changing similarity thresholds, within the limited range of QED optimization tasks.",
+                "Initially, the average QED score of the input scaffold molecules was 0.5876, with a maximum QED of 0.8902.",
+                "After optimization, CLaSMO with no similarity constraint () achieved the highest QED score of 0.9480 and an average QED of 0.6778, representing a mean improvement rate of 21.43%222Mean improvement rates calculated as the average of the relative improvements obtained by CLaSMO for each input scaffolds.",
+                "and a maximum improvement rate of 81.17%.",
+                "As the similarity constraint was tightened, the performance remained competitive.",
+                "With , the maximum QED score was 0.9464, with an average QED of 0.6715, leading to a mean improvement rate of 19.14%.",
+                "Further increasing the similarity threshold to , the maximum QED score was 0.9437, and the average QED was 0.6602, yielding a mean improvement rate of 16.08%.",
+                "For , the maximum QED score was 0.9402, and the average QED was 0.6434, resulting in a mean improvement rate of 11.70%.",
+                "The results clearly demonstrate that CLaSMO consistently enhances the QED values across a range of similarity thresholds, effectively balancing the trade-off between maximizing QED and preserving structural similarity.",
+                "Notably, even under more stringent similarity constraints, CLaSMO achieves significant improvements over the initial QED values, highlighting its robust optimization capabilities.",
+                "This consistent performance across different thresholds underscores CLaSMO’s versatility and effectiveness in optimizing QED, making it a powerful tool for scaffold-based molecular optimization tasks.",
+                "Table 1 summarizes these findings.",
+                "These results were achieved with only 100 iterations per input scaffold, demonstrating the sample efficiency of our approach.",
+                "Additionally, Figure 4 demonstrates two example sets of scaffold optimization results from the CLaSMO experiments, in which it can be observed that our algorithm finds a molecule with a QED score of 0.948 by very limited additions, keeping the similarity between the input and optimized molecule at the high level."
+            ]
+        },
+        "5": {},
+        "6": {},
+        "7": {
+            "5.3": [
+                "In this section, we present our docking simulation score optimization results using the KAT1 protein as the target.",
+                "KAT1 is an ion channel protein, and compounds with favorable docking scores are more likely to bind effectively and influence its function, which is crucial for developing therapeutic agents targeting ion channel-related conditions444Details of the KAT1 protein can be found at https://pdbj.org/mine/summary/6v1x .. By optimizing docking scores, we aim to identify compounds with the potential to modulate ion channel function and develop novel therapeutic strategies.",
+                "Unlike the relatively simple calculation of QED values, optimizing docking scores for KAT1 requires computationally intensive simulations.",
+                "For these calculations, we used Schrödinger Software Schrödinger (2023 ), known for providing reliable and accurate results, with each simulation taking anywhere from a few minutes to several hours.",
+                "Given the high computational cost of these simulations, CLaSMO’s sample-efficient approach is particularly valuable, enabling effective optimization while minimizing the number of expensive evaluations.",
+                "Similar to the QED optimization setting, the search domain for each latent dimension in was set to .",
+                "To address the high cost of obtaining labeled data for docking scores, we leveraged the same training set used in the QED experiments, treating them as low-fidelity instances for training the GP model.",
+                "This approach allows the surrogate model to learn the relationships between atoms and latent vectors, even though the labels originate from QED rather than docking scores.",
+                "By reusing this shared data, we enhance the GP model’s capacity to generalize and effectively guide the optimization process, reducing the dependency on extensive docking score evaluations.",
+                "Given the significant time required for each docking score calculation, we limited the experiments to 10 compounds from the ZINC250K dataset and ran CLaSMO for 100 iterations per compound using two Dice similarity thresholds, .",
+                "This setup ensures that despite the computational expense, we can still obtain comprehensive and meaningful results for docking score optimization, and observe if CLaSMO is capable of optimizing docking scores under similarity constraints.",
+                "We present the distribution of docking scores obtained from both CLaSMO experiments in Figure 7 .",
+                "The results clearly demonstrate that CLaSMO, at both similarity thresholds, achieves significant improvements in docking scores compared to the initial scaffolds.",
+                "Figure 7 provides detailed metrics, including the maximum and average improvements across the models, as well as the initial best values.",
+                "Notably, CLaSMO with a similarity threshold of achieved improvements of up to 96.3% over the initial scaffold docking score, while CLaSMO with achieved improvements of up to 75.1%, both indicating strong optimization performance despite the limited number of LSBO iterations, showcasing CLasMO’s sample-efficiency.",
+                "In Figure 8 , we provide example molecules obtained from our experiment, where we observe that, even at the beginning stages of the optimization where still above 0.70, we observe substantial improvements.",
+                "Metric Input Min DS -5.051 -9.30 -8.57 Mean DS -4.934 -8.32 -6.62 Mean Imp.",
+                "- 70.1% 35.4% Max Imp.",
+                "- 96.3% 75.1% Figure 7: Summary of docking score (DS) optimization results: Max and mean DS values from input scaffolds and CLaSMO experiments with various levels, and mean and max improvement rates over DS values of input scaffold."
+            ]
+        },
+        "8": {
+            "5.3": [
+                "In this section, we present our docking simulation score optimization results using the KAT1 protein as the target.",
+                "KAT1 is an ion channel protein, and compounds with favorable docking scores are more likely to bind effectively and influence its function, which is crucial for developing therapeutic agents targeting ion channel-related conditions444Details of the KAT1 protein can be found at https://pdbj.org/mine/summary/6v1x .. By optimizing docking scores, we aim to identify compounds with the potential to modulate ion channel function and develop novel therapeutic strategies.",
+                "Unlike the relatively simple calculation of QED values, optimizing docking scores for KAT1 requires computationally intensive simulations.",
+                "For these calculations, we used Schrödinger Software Schrödinger (2023 ), known for providing reliable and accurate results, with each simulation taking anywhere from a few minutes to several hours.",
+                "Given the high computational cost of these simulations, CLaSMO’s sample-efficient approach is particularly valuable, enabling effective optimization while minimizing the number of expensive evaluations.",
+                "Similar to the QED optimization setting, the search domain for each latent dimension in was set to .",
+                "To address the high cost of obtaining labeled data for docking scores, we leveraged the same training set used in the QED experiments, treating them as low-fidelity instances for training the GP model.",
+                "This approach allows the surrogate model to learn the relationships between atoms and latent vectors, even though the labels originate from QED rather than docking scores.",
+                "By reusing this shared data, we enhance the GP model’s capacity to generalize and effectively guide the optimization process, reducing the dependency on extensive docking score evaluations.",
+                "Given the significant time required for each docking score calculation, we limited the experiments to 10 compounds from the ZINC250K dataset and ran CLaSMO for 100 iterations per compound using two Dice similarity thresholds, .",
+                "This setup ensures that despite the computational expense, we can still obtain comprehensive and meaningful results for docking score optimization, and observe if CLaSMO is capable of optimizing docking scores under similarity constraints.",
+                "We present the distribution of docking scores obtained from both CLaSMO experiments in Figure 7 .",
+                "The results clearly demonstrate that CLaSMO, at both similarity thresholds, achieves significant improvements in docking scores compared to the initial scaffolds.",
+                "Figure 7 provides detailed metrics, including the maximum and average improvements across the models, as well as the initial best values.",
+                "Notably, CLaSMO with a similarity threshold of achieved improvements of up to 96.3% over the initial scaffold docking score, while CLaSMO with achieved improvements of up to 75.1%, both indicating strong optimization performance despite the limited number of LSBO iterations, showcasing CLasMO’s sample-efficiency.",
+                "In Figure 8 , we provide example molecules obtained from our experiment, where we observe that, even at the beginning stages of the optimization where still above 0.70, we observe substantial improvements.",
+                "Metric Input Min DS -5.051 -9.30 -8.57 Mean DS -4.934 -8.32 -6.62 Mean Imp.",
+                "- 70.1% 35.4% Max Imp.",
+                "- 96.3% 75.1% Figure 7: Summary of docking score (DS) optimization results: Max and mean DS values from input scaffolds and CLaSMO experiments with various levels, and mean and max improvement rates over DS values of input scaffold."
+            ]
+        },
+        "9(a)": {},
+        "9(b)": {},
+        "9(c)": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "5.2": [
+                "In this section, we present the results of our QED optimization experiments, where we used RDKit Landrum (2010 ) to calculate QED values.",
+                "The QED metric, defined between 0 and 1, inherently limits the range of potential improvements, making optimization within this closed range particularly challenging.",
+                "To further complicate this task, we imposed similarity constraints to ensure the optimized molecules remain close to their original scaffolds, by running the CLaSMO algorithm with values .",
+                "For each threshold, CLaSMO was run for 100 iterations on 100 input scaffolds, where their whole molecules are sampled randomly from the ZINC250K dataset Gómez-Bombarelli et al.",
+                "(2018 ).",
+                "The search domain for each latent dimension in is set to .",
+                "The GP model is trained using 100 training instances.",
+                "Such an experimental setting is designed to demonstrate the optimization capabilities of CLaSMO at changing similarity thresholds, within the limited range of QED optimization tasks.",
+                "Initially, the average QED score of the input scaffold molecules was 0.5876, with a maximum QED of 0.8902.",
+                "After optimization, CLaSMO with no similarity constraint () achieved the highest QED score of 0.9480 and an average QED of 0.6778, representing a mean improvement rate of 21.43%222Mean improvement rates calculated as the average of the relative improvements obtained by CLaSMO for each input scaffolds.",
+                "and a maximum improvement rate of 81.17%.",
+                "As the similarity constraint was tightened, the performance remained competitive.",
+                "With , the maximum QED score was 0.9464, with an average QED of 0.6715, leading to a mean improvement rate of 19.14%.",
+                "Further increasing the similarity threshold to , the maximum QED score was 0.9437, and the average QED was 0.6602, yielding a mean improvement rate of 16.08%.",
+                "For , the maximum QED score was 0.9402, and the average QED was 0.6434, resulting in a mean improvement rate of 11.70%.",
+                "The results clearly demonstrate that CLaSMO consistently enhances the QED values across a range of similarity thresholds, effectively balancing the trade-off between maximizing QED and preserving structural similarity.",
+                "Notably, even under more stringent similarity constraints, CLaSMO achieves significant improvements over the initial QED values, highlighting its robust optimization capabilities.",
+                "This consistent performance across different thresholds underscores CLaSMO’s versatility and effectiveness in optimizing QED, making it a powerful tool for scaffold-based molecular optimization tasks.",
+                "Table 1 summarizes these findings.",
+                "These results were achieved with only 100 iterations per input scaffold, demonstrating the sample efficiency of our approach.",
+                "Additionally, Figure 4 demonstrates two example sets of scaffold optimization results from the CLaSMO experiments, in which it can be observed that our algorithm finds a molecule with a QED score of 0.948 by very limited additions, keeping the similarity between the input and optimized molecule at the high level."
+            ]
+        },
+        "2": {
+            "5.2.1": [
+                "Table 2 shows the top QED values achieved by various models, highlighting CLaSMO’s performance.",
+                "Our method reaches a top QED score of 0.948, matching state-of-the-art results from PGFS Gottipati et al.",
+                "(2020 ) and GP-MOLFORMER Ross et al.",
+                "(2024 ).",
+                "Among these models, Scaffold-GGM, DrugHIVE, and PGFS are substructure-addition-based methodologies, while the others generate molecules from scratch.",
+                "A key distinction is that CLaSMO’s CVAE is trained only on substructures, not complete molecules, using a dataset of only 18,706 instances.",
+                "The maximum QED value of the substructure among these instances is 0.53, with average QED value overall 0.427333Distribution of the QED values used in CVAE training is provided in the Appendix A.2 ..",
+                "In contrast, competitor models are trained on significantly larger datasets and full molecules, often encountering molecules with high QED values during training.",
+                "These results underscore CLaSMO’s efficiency and lower computational cost, demonstrating the advantages of using carefully curated datasets and tailored methodologies for the target task."
+            ]
+        },
+        "3": {
+            "5.4": [
+                "We conducted an ablation study to evaluate the impact of incorporating atomic environment features as condition vectors in the generative process.",
+                "In the training of the baseline VAE model, only substructures of the molecules were used, without conditioning on atomic properties.",
+                "This setup allowed us to isolate the effect of conditioning on scaffold optimization.",
+                "We repeated the QED optimization experiments using the VAE model.",
+                "The QED optimization results, shown in Table 3 , demonstrate that incorporating atomic environment features in the CVAE significantly improves the generation of substructures.",
+                "The conditioning mechanism enhances the model’s ability to generate substructures that bond more effectively with the scaffold, leading to higher success rates in optimizing molecular properties.",
+                "While the VAE without conditioning still gains from the LSBO framework’s efficient optimization, incorporating atomic properties as conditions significantly enhances the quality of the generated molecules."
+            ]
+        },
+        "4": {}
+    },
+    "image_result": {
+        "4(a)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    10,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18
+                ]
+            }
+        },
+        "4(b)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    10,
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "4(c)": {
+            "5.2": {}
+        },
+        "4(d)": {
+            "5.2": {}
+        },
+        "8": {
+            "5.3": {
+                "related_sentences_ids": [
+                    16
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5.2": {
+                "related_sentences_ids": [
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19
+                ]
+            }
+        },
+        "2": {
+            "5.2.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "3": {
+            "5.4": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6
+                ]
+            }
+        }
+    }
+}

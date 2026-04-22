@@ -1,0 +1,762 @@
+{
+    "title": "DAVIDE: Depth-Aware Video Deblurring",
+    "abstract": "Video deblurring aims at recovering sharp details from a sequence of blurry frames.\nDespite the proliferation of depth sensors in mobile phones and the potential of depth information to guide deblurring, depth-aware deblurring has received only limited attention.\nIn this work, we introduce the ’Depth-Aware VIdeo DEblurring’ (DAVIDE) dataset to study the impact of depth information in video deblurring.\nThe dataset comprises synchronized blurred, sharp, and depth videos.\nWe investigate how the depth information should be injected into the existing deep RGB video deblurring models, and propose a strong baseline for depth-aware video deblurring.\nOur findings reveal the significance of depth information in video deblurring and provide insights into the use cases where depth cues are beneficial.\nIn addition, our results demonstrate that while the depth improves deblurring performance, this effect diminishes\nwhen models are provided with a longer temporal context.\nProject page: https://germanftv.github.io/DAVIDE.github.io/.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "###figure_1### Motion video deblurring consists of removing the visual artifacts caused by the relative motion from the scene to the camera during the video recording.\nThe growing demand for slow motion and other filmographic effects justifies the development of video deblurring solutions.\nState-of-the-Art deblurring methods comprise deep architectures trained in a supervised manner on large datasets containing pairs of blurry and sharp images to learn mappings from blurry to sharp.\nUnlike single-image deblurring, video deblurring architectures consider temporal correlations among frames within a context window.\nThis temporal information aids in reconstructing the sharp details by either implicitly or explicitly aligning and fusing data in the embedding space.\nMotion blur varies spatially due to multiple factors, including depth, which is often overlooked in video deblurring research.\nFor instance, due to the parallax effect, objects closer to the camera exhibit more motion, and thus more blur than those farther away.\nThis effect is pronounced in scenarios with a moving camera and static scene, but also occurs when objects at varying depths move at the same speed, captured by a static camera; the closer objects display more motion blur.\nFurthermore, depth maps indicate occlusions and depth discontinuities that should appear as sharp edges in RGB frames.\nIn this context, depth information could guide the deblurring process, as it provides essential cues about how the blur is formed and what is the underlying structure in the sharp image.\nAccordingly, the motivation behind this work arises from the curiosity to determine the extent to which depth information can enhance performance.\nSeveral conventional deblurring algorithms incorporate depth in their blur formation model [51  ###reference_b51###, 11  ###reference_b11###, 33  ###reference_b33###, 32  ###reference_b32###, 38  ###reference_b38###].\nNevertheless, those only handle camera motion blur and are computationally expensive, even for single-image deblurring.\nDepth has been included as an additional input in deep deblurring to enhance image quality [21  ###reference_b21###, 64  ###reference_b64###].\nHowever, these methods require initializing input depth maps by monocular depth estimation from RGB.\nThis raises questions about the true effectiveness of depth information when captured with a real sensor, as SotA monocular depth estimation methods do not generalize well to unseen content.\nFor single-image deblurring, Li et al. [21  ###reference_b21###] reported improvements up to 0.64 dB in PSNR, but those results do not necessarily transfer to video deblurring as a sequence of moving camera frames provides stereo cues that deep architectures may learn to use instead of depth.\nThere is, therefore, a need for: 1) a large dataset with synchronized blurred, sharp, and depth videos captured by real sensors; 2) deep video deblurring methods that effectively fuse depth and RGB;\nand 3) a thorough analysis of depth as an auxiliary input for video deblurring.\nIn this work, we address the items 1-3). We introduce a ’Depth-Aware VIdeo DEblurring’ (DAVIDE) dataset for video deblurring, including synchronized blur, sharp, and depth map videos, captured with an iPhone 13 Pro that uses a LiDAR for depth sensing.\nTo the best of our knowledge, this is the first large-scale video debluring dataset that includes depth information, allowing training and evaluation of deep models for depth-aware video deblurring.\nSecondly, we build upon a recent SotA video deblurring architecture [19  ###reference_b19###] and devise a depth-aware video deblurring network that processes blurry video frames and depth maps to produce sharp frames.\nSpecifically, we propose a depth injection method that employs the Grouped Spatial Shift (GSS) block [19  ###reference_b19###] to enlarge the receptive field of depth features, along with our Depth-aware Transformer (DaT) block for more effective integration of depth into RGB features.\nFinally, we conducted a comprehensive evaluation of the role of depth in video deblurring.\nOur findings indicate that as the context window extends, video deblurring methods progressively mitigate the lack of explicit depth cues (See Fig. 1  ###reference_###)."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Depth-Aware VIdeo DEblurring dataset (DAVIDE)",
+            "text": "DAVIDE follows the construction steps of the REDS dataset for video deblurring [26  ###reference_b26###]: 1) data recording, 2) frame interpolation, 3) camera response calibration, 4) blur synthesis, and 5) splitting to train, validation, and test sets."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Background",
+            "text": "Dynamic blur can be synthesized by averaging high rate video frames [27  ###reference_b27###, 43  ###reference_b43###, 26  ###reference_b26###, 37  ###reference_b37###].\nThe original frames ,  are averaged to produce\nblurry frames ,\nIn Eq. 1  ###reference_###,  is the number of averaged frames,\nCRF is a non-linear Camera Response Function, and  are sharp high-speed\ncamera frames in the linear color space obtained by inverse CRF,  (Sec. 3.3  ###reference_###).\nFor each synthesized blurry frame , the middle original frame is the sharp groundtruth"
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Data recording",
+            "text": "Any RGBD sensor that provides registered and synchronized RGB frames and depth maps is suitable for data capture, as long as it has a sufficiently high frame rate and RGB quality. We selected a high-end mobile phone that captures high-quality RGB frames at 60 fps. In addition, the phone allows storage of depth maps produced by its depth estimation pipeline. The pipeline combines real depth measurements, via an on-device LiDAR sensor, and monocular depth estimation.\nWe implemented an iOS app for data capture and deployed it on an iPhone 13 Pro.\nThe iOS app captures and stores aligned and synchronized RGB frames and depth maps at 60 fps. The RGB resolution is the sensor’s native 1920x1440 pixels, and the depth maps are 256x192.\nAdditionally, the App stores confidence maps, camera poses, and IMU measurements.\nThe confidence maps, sourced from the ARKit library, provide reliability values of the LiDAR depth measurements, particularly less accurate on highly reflective or absorbent surfaces.\nThese maps, along with camera poses and IMU data from ARKit and CoreMotion libraries, are included in the DAVIDE dataset to encourage further research, although we do not utilize the pose and IMU data in this work.\nThe captured videos represent natural indoor and outdoor camera movements when tracking various moving targets.\nNo identifiable information, such as people’s faces or other recognizable identifiers,\nwas included to comply with the GDPR.\nSince the frame rate was hardware-limited to 60 fps, we carefully selected clips without too fast motion. Later, all sequences were manually checked and videos with notable motion blur were removed.\n###figure_2###"
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Blur synthesis",
+            "text": "The blur synthesis pipeline of DAVIDE is depicted in Fig. 2  ###reference_###. The first step after data recording is frame interpolation. Frame interpolation is needed to produce more natural and smooth blur, since otherwise the averaging in Eq. 1  ###reference_### can produce ’ghost images’ of fast moving objects [26  ###reference_b26###]. The deep learning-based frame interpolation methods VFI-ASC[29  ###reference_b29###] (used in REDS [26  ###reference_b26###]), SS-SloMo [15  ###reference_b15###], XVFI [40  ###reference_b40###], and EMA-VFI [54  ###reference_b54###] were tested. XVFI was found the best and then used to\ngenerate 7 intermediate frames between each two original frames.\nThis procedure increased the time resolution 8 times corresponding to 480 fps.\nCamera Response Function (CRF) and its inverse are needed to map the pixel colors to a linear color space for Eq. 1  ###reference_###.\nStandard Gamma function and its inverse were used in the GoPro dataset [27  ###reference_b27###], but the CRF can be calibrated for a known sensor by applying the Robertson’s [35  ###reference_b35###] or Debevec’s [8  ###reference_b8###] methods. Robertson’s was used in REDS [26  ###reference_b26###], but we found Debevec more straightforward and as it produces strictly monotonic mapping.\nThe details of the CRF calibration process are described in Sec. 0.A.1  ###reference_.SS1###.\nBlur synthesis was performed according to Eq. 1  ###reference_### by averaging interpolated 480 fps video to create a blurry virtual video of 15 fps.\nSharp and depth correspondences were derived from the middle frame, as specified in Eq. 2  ###reference_###."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "Dataset details",
+            "text": "Original videos containing blurry frames and interpolated frames with an excessive amount of artifacts were removed.\nIn the end, the final DAVIDE dataset comprises 90 clips divided into 69 (16,106 frames) for training, 7 (1,669 frames) for validation, and 14 (3,670 frames) for testing.\nIn the test split (14 clips), each frame was annotated with seven content attributes (see Tab. 1  ###reference_###), categorized by: 1) environment (indoors/outdoors), 2) motion (camera motion/camera and object motion), and 3) scene proximity (close/mid/far).\nThe ’environment’ and ’motion’ categories were determined manually for each clip, and ’proximity’ values were determined using an automated procedure for each frame. The procedure involves segmenting the depth map into three distance bins:\n (Close),  (Mid), and  (Far) meters. Each depth map pixel was assigned to one of the three bins, and the largest bin was used to assign the attribute value.\nThese annotations aim to facilitate further analysis into scenarios where depth information proves most beneficial."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Method",
+            "text": "Shift-Net [19  ###reference_b19###] was selected as the base model for our depth-aware video deblurring.\nIt performs well in multiple video restoration tasks and is more compact than the competing ones [22  ###reference_b22###, 63  ###reference_b63###, 4  ###reference_b4###, 47  ###reference_b47###].\nShift-Net utilizes the Grouped Spatial-Temporal Shift (GSTS) block to implicitly aggregate correspondences among the neighboring input frames.\nThis block, with minimal computation, provides a wide receptive field for efficient multi-frame fusion and has been proven effective.\n###figure_3###"
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Overview of Shift-Net",
+            "text": "Given a blurry sequence , where  denotes the image resolution and  is the temporal length of the context window, Shift-Net produces a sequence of sharp estimates .\nShift-Net operates in three stages (Fig. 3  ###reference_###): 1) feature extraction, 2) multi-frame feature fusion, and 3) restoration.\nThe feature extraction and restoration are performed by stacks of  and  3-level U-Nets, respectively. The output of stage 1 is a feature tensor with  channels for each frame. Stage 2 has a stack of  Grouped Spatial-Temporal Shift (GSTS) blocks that establish temporal feature correspondences at different spatial resolutions with  feature channels.\nA GSTS block consists of a grouped spatio-temporal shift operation followed by a lightweight fusion layer (based on the NAFNet [4  ###reference_b4###]).\nWhile the shift operation mixes the features across adjacent frames and channels, the fusion layer aggregates the information from these mixed features.\nA single spatial-temporal shift can process only two adjacent frames, and\ntherefore GSTS blocks alternate forward and backward spatio-temporal shifts to establish bidirectional aggregation.\nWe outline the spatio-temporal shift algorithmically; for further details, see the original paper [19  ###reference_b19###].\nThe feature sequence  in GSTS is reshaped to a 4D tensor , where  is the level resolution.\nThe tensor is temporally shifted by ,\nwhere \"\" and \"\" denote the forward and backward shift direction.\nEq. 3  ###reference_### effectively shifts each channel of the frame halfway across the total number of channels, mixing temporal information across adjacent frames and channels.\nGrouped Spatial Shift (GSS). Following that, a subset of channels  is selected for spatial shifting, either the first half or the last half, depending on the forward/backward direction.\nThe channels are spatially shifted by , specific for each channel group:\nPrior to the lightweight fusion, the features  and  are concatenated."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Depth injection",
+            "text": "###figure_4### We first replicate the Shift-Net’s RGB processing blocks of stages 1 and 2 to extract features for the depth itself. Then, depth fusion blocks are applied at several points of the RGB features to integrate the relevant information of the depth.\nSpecifically, we add these depth fusion blocks after shallow and deep feature extraction in stage 1, and at each level of the stage 2 decoder multi-frame fusion.\nThe two previous works [21  ###reference_b21###, 64  ###reference_b64###] on depth-aware image/video deblurring both utilize the Spatial Feature Transform (SFT) layer [48  ###reference_b48###] for depth fusion.\nWe propose another extension that incorporates GSS and our Depth-aware Transformer (DaT) block.\nGSS expands the receptive field of depth features with spatial shift, while DaT more effectively aggregates features to capture depth cues.\nThe DaT structure (Fig. 4  ###reference_###) is inspired by the Restormer architecture [53  ###reference_b53###] and the SFT layer.\nThe fusion principle in SFT is to modulate the RGB features with an affine function of scale  and offset  that are predicted through convolution layers conditioned by the depth features .\nOur DaT block adapts the conditioned features with a cross-attention module (’X-Atten’ block in Fig. 4  ###reference_###) and performs feature aggregation with a gated feed-forward network [53  ###reference_b53###] (’GDFN’ block in Fig. 4  ###reference_###).\nThe exact details of the DaT block are in Sec. 0.B.1  ###reference_.SS1###."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experimental results",
+            "text": "Implementation details.\nWe trained both RGB-only Shift-Net and our RGBD extension with stack sizes , , and ; and channel dimensions  and .\nFor data augmentation, we used horizontal and vertical flips, using a patch size of .\nThe models were trained for 200 epochs with a batch size of 4 using an AdamW optimizer.\nThe learning rate was reduced from  to , using a cosine annealing strategy.\nFor evaluation, we adopted the standard Peak-Signal-to-Noise-Ratio (PSNR) and Structural Similarity (SSIM) index used in the previous benchmark datasets."
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "Impact of the depth cue",
+            "text": "###figure_5### While depth informs about sharp edges, learning-based methods may extract the same information from multiple frames.\nIn this experiment, we investigated the relative impact of adding depth information versus extending the context window in the input sequence.\nTo study this, we trained the original RGB Shift-Net and our RGBD variant three times each, with varying temporal lengths  of context window in the blurry input sequence (Sec. 4.1  ###reference_###).\nThe performance numbers in Fig. 5  ###reference_###(b) show that depth contributes to deblurring performance, but the contribution quickly diminishes when the context window has more than 5 frames. The gain was +0.275 dB for  and +0.150 dB for  with clear margins (see Fig. 5  ###reference_###(a)), but negligible for  frames ( being a positive outlier). Visual examples illustrating this behavior are shown in Fig. 1  ###reference_###.\nFor , our RGBD Shift-Net model can better recover the sharp details of the front chair and the sofa in the background compared to its RGB-only counterpart, probably leveraging the geometric information available from the depth. For , while still beneficial, the advantage of depth information diminishes. Meanwhile, for , the results of RGBD and RGB-only are perceptually indistinguishable.\nThis shows that Shift-Net can compensate for the absence of explicit depth cues as the temporal length of the context window  increases.\n###figure_6### ###figure_7### We utilized the confidence maps provided in the DAVIDE dataset to analyze the effect of feeding unreliable depth measurements to our extended RGBD Shift-Net.\nFig. 6  ###reference_###(a) shows the histogram of the average confidence in the test set, which roughly follows a Gaussian distribution centered around 50%, with a slightly higher proportion of frames exceeding 50% confidence.\nThen we aggregated the PSNR gains in various confidence bins, as shown in\nFig. 6  ###reference_###(b). For , where depth’s contribution to Shift-Net is minimal, the gains are small or sometimes negative, exhibiting no clear pattern.\nHowever, for , all gains are positive and evenly distributed.\nParticularly, for , depth information significantly improves deblurring at confidence levels of 70% or higher, with no negative impact for lower confidence levels.\n###figure_8### ###figure_9### The DAVIDE test set was annotated with attributes in the hope of finding the cases where depth is most helpful (Sec. 3.4  ###reference_###).\nFig. 7  ###reference_###(a) illustrates the PSNR gains for adding our depth block to Shift-Net across the annotated attributes.\nAs already observed from the average results, the depth contribution diminishes when the context window has more than 5 frames.\nFor , the gains are uniform across the attributes, but the single-frame case () shows interesting differences.\nThe three cases that benefit from depth are i) indoor, ii) close proximity, and camera motion (CM) scenes, with indoors standing out the most.\nThis could justified by the fact that depth sensors are more accurate at close-range distances and in indoor scenes, as shown in Fig. 7  ###reference_###(b).\nRefer to the video samples in the project page for visual examples."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "State-of-the-Art comparison",
+            "text": "We evaluated the original RGB Shift-Net and our RGBD extension against various SotA single-image and video deblurring models.\nWe included RGB-only video-based methods such as EDVR [47  ###reference_b47###], RVRT [23  ###reference_b23###], and VRT [22  ###reference_b22###].\nFor depth-aware deblurring, we only considered the DGN [21  ###reference_b21###], which we trained for both single-image and video deblurring, using  and , respectively (values taken from the original paper [21  ###reference_b21###]).\nWe excluded the method from [64  ###reference_b64###] due to its inaccessible implementation.\nAll models were trained from scratch.\nThe training parameters were taken from the original publications, including the temporal length  of the context window.\nOnly a few adjustments to the original settings were required to ensure solid convergence.\nDetailed training settings for these models are provided in Sec. 0.C.1  ###reference_.SS1###.\nThe results in Tab. 2  ###reference_### validate our choice of using Shift-Net as the base model.\nIn single-image deblurring (), our extended RGBD Shift-Net model not only surpasses the original Shift-Net in performance, as shown in Sec. 5.1  ###reference_###, but also outperforms DGN in depth-aware deblurring requiring less computations.\nNotably, the base structure of Shift-Net demonstrates greater robustness than DGN even without depth cues.\nIn video deblurring,\nthe performance of VRT is almost on par with the two Shift-Net variants, but their model is substantially larger and slower to train.\nQualitative examples of video deblurring are shown in Fig. 8  ###reference_###.\nIt is observed that RVRT provides a more natural curvature of the moving ball. However, our RGBD Shift-Net reveals finer textures within and sharper details around the ball, although the differences are minor.\n###figure_10###"
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Ablation studies",
+            "text": "For faster training times the ablation studies were made using a smaller version of Shift-Net\n(stack sizes , , , and ).\nAblation performances are reported for DAVIDE validation data to ensure that the test set results in Sec. 5.1  ###reference_### and Sec. 5.2  ###reference_### are unbiased.\nWe compared the effectiveness of our depth fusion method in Sec. 4.2  ###reference_### against competitive approaches.\nAs a baseline, we considered a simple fusion block where the depth and RGB features are simply concatenated and then processed by a convolution layer. This model is referred to as ’Concat+Conv’.\nIn addition, we included the original SFT and DAM blocks in DGN [21  ###reference_b21###] and DAST-Net[64  ###reference_b64###] since our DaT is partially inspired by those.\nEach model was trained three times, and the mean and standard deviation results are summarized in Tab. 3  ###reference_###.\nThe results show slightly better performance for DaT and GSS improves all except DAM.\nAnother important aspect is whether the noisy measurements from a depth sensor provide advantage over monocular depth. Two variants of monocular depth maps were generated with the Kim et al. [16  ###reference_b16###] method.\nMonocular depth estimated from blurry inputs represents a more realistic case while monocular depth from the sharp RGB represents an ideal case as it uses the ground truth frames.\nKim et al. was used since its code is publicly available and obtains high performance on multiple datasets.\nIn particular, we used pre-trained weights from the NYUv2 dataset [39  ###reference_b39###].\nThe results in Tab. 4  ###reference_### verify that including real depth measurements is beneficial for deblurring. Moreover, the superior results with sharp monocular depth (’ideal case’) indicate that sharp details might be more critical than depth per se.\nThese findings are illustrated in Fig. 9  ###reference_###.\n† ideal case as the sharp inputs are also groundtruth"
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Discussion and Limitations",
+            "text": "The application of the methods introduced in this paper are limited to devices where depth is available.\nHowever, this research work intends to unveil the benefits of incorporating depth information, beyond the specific depth-aware deblurring architecture that is proposed.\nConsequently, we offer insights that could assist camera manufacturers in determining the value of integrating depth sensors into their image processing pipelines. Given the increasing availability of RGB-D devices, our findings are relevant and timely.\nOur results in Sec. 5.1  ###reference_### demonstrated that unreliable depth measurements do not negatively impact our RGBD Shift-Net model compared to a baseline model that does not use depth inputs.\nNevertheless, these results may not generalize to other depth sensors, as the depth maps from the iPhone’s ARKit, enhanced with monocular depth, might be more robust against highly reflective and absorbent surfaces.\nAdditionally, the depth resolution in the DAVIDE dataset is relatively low compared to the image resolution and those offered by other sensors in the market.\nFor instance, Fig. 9  ###reference_### illustrates the lack of sharp details in our sensed depth compared to the depth map obtained from pure monocular depth estimation with the sharp RGB image.\nDespite this lower resolution, our RGBD Shift-Net model still benefits from the available depth information.\nWe showed that combining our DaT block with the GSS block results in the most effective model for depth-aware video deblurring in Sec. 5.3  ###reference_###.\nNotwithstanding, such depth injection methods increase the computational complexity by 53.8% (for  frames) and the number of parameters by 36.7% compared to the RGB-only architecture (refer to Tab. 2  ###reference_###).\nAlthough this additional complexity may restrict their use in real-time or resource-limited environments, it remains significantly lower than other SotA methods like VRT or RVRT.\n###figure_11###"
+        },
+        {
+            "section_id": "7",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "We proposed a new dataset (DAVIDE) and a robust network architecture for depth-aware video deblurring.\nOur architecture utilizes a depth injection method including the newly proposed DaT block, to incorporate depth information into the existing RGB video deblurring method Shift-Net.\nWith their help, we provided novel insights into the use of depth in video processing.\nOur findings indicate that video deblurring methods can compensate for the lack of depth information by accessing longer context windows.\nIn the case of single-image deblurring, indoor, close proximity, and camera motion scenes clearly benefit from depth.\nThe advantage in indoor and close proximity conditions is due to the LiDAR sensor’s higher accuracy in these conditions.\nFor scenarios with only camera motion, we believe depth cues could be more easily used to resolve parallax blur.\nFinally, depth maps might not inform the amount of motion blur, but instead, they supply edges and structures that help deblurring methods reconstruct sharp details.\nAcknowledgements.\nThis project was supported by a Huawei Technologies Oy (Finland) project. The authors thank Jussi Yliayho for general project discussions and Lauri Suomela for his valuable comments on a previous version of the manuscript."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix t0",
+            "parent_section_id": null,
+            "section_name": "Appendix 0.A DAVIDE dataset: Further details",
+            "text": "###figure_12### We calibrated the inverse camera response function (CRF) of our capture device using the Debevec algorithm [8  ###reference_b8###].\nThis process requires capturing images of a static scene at various exposure times, a.k.a exposure bracketing.\nTo ensure accurate CRF calibration, we secured the capturing device on a tripod and performed computational image alignment post-capture, before running the calibration algorithm.\nSpecifically, we warped the images towards a reference frame using estimated homography transformations computed from matched SIFT feature points [25  ###reference_b25###].\nThe Debevec algorithm was then applied to these aligned images.\nTo cope with the inaccuracies in the saturated region, we made a linear approximation following to the calibration procedure of the REDS dataset [26  ###reference_b26###]:\nwhere  denotes the inverse CRF obtained through the Debevec algorithm,  is the pixel value of the color channel, and  is the linear approximation calculated as .\nFig. 0.A.1.1  ###reference_.SS1.F1### depicts the inverse CRF that is obtained and used in the synthesis pipeline."
+        },
+        {
+            "section_id": "Appendix t0",
+            "parent_section_id": null,
+            "section_name": "Appendix 0.B Shift-Net and RGBD extension",
+            "text": "Fig. 4  ###reference_### in the main manuscript illustrates the Depth-aware Transformer Block (DaT) that is used for depth fusion in our depth-extended Shift-Net architecture.\nHere, we provide a more detailed description of the DaT block.\nThe DaT block consists of three main components: 1) a cross-attention module to adapt the depth features based on reference RGB features, 2) a Spatial Feature Transform (SFT) layer to module the RGB features based on the attention depth features, and 3) a gated feed-forward network to control the feature aggregation. The DaT block is inspired by the Restormer architecture [53  ###reference_b53###], which incorporates the multi-Dconv head transposed attention (MDTA) module and a gated-Dconv feed-forward network (GDFN).\nWhile our gated feed-forward network corresponds to the same GDFN block as in Restormer, the cross-attention module is an adaptation of the MDTA module to perform cross-attention with the depth features."
+        },
+        {
+            "section_id": "Appendix t0",
+            "parent_section_id": null,
+            "section_name": "Appendix 0.C State-of-the-Art comparison",
+            "text": "† Exponential Moving Average (EMA)\n§ Automatic Mixed Precision (AMP)\nFor reproducibility, Tab. 0.C.1.1  ###reference_.SS1.T1### details the training settings used in our state-of-the-art comparison experiment. Both our RGBD and RGB-only Shift-Net models used identical settings. In general, we adhered to the default settings from the original works but fine-tuned them to ensure robust convergence on the DAVIDE dataset."
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S3.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S3.T1.2.1.1\" style=\"font-size:90%;\">Table 1</span>: </span><span class=\"ltx_text\" id=\"S3.T1.3.2\" style=\"font-size:90%;\">Details of the DAVIDE test clips and the 7 annotated attributes (CM: camera motion; MO: moving objects).</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S3.T1.4\" style=\"width:312.2pt;height:60.1pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-30.9pt,5.9pt) scale(0.834962576273079,0.834962576273079) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S3.T1.4.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S3.T1.4.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.4.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S3.T1.4.1.1.1.1.1\">Test set</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S3.T1.4.1.1.1.2\"><span class=\"ltx_text ltx_font_italic\" id=\"S3.T1.4.1.1.1.2.1\">Environment</span></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.4.1.1.1.3\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S3.T1.4.1.1.1.4\"><span class=\"ltx_text ltx_font_italic\" id=\"S3.T1.4.1.1.1.4.1\">Motion</span></th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_tt\" id=\"S3.T1.4.1.1.1.5\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" colspan=\"3\" id=\"S3.T1.4.1.1.1.6\"><span class=\"ltx_text ltx_font_italic\" id=\"S3.T1.4.1.1.1.6.1\">Proximity</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.4.1.2.2\">\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.1.2.2.1\">Indoors</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.1.2.2.2\">Outdoors</td>\n<td class=\"ltx_td\" id=\"S3.T1.4.1.2.2.3\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.1.2.2.4\">CM</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.1.2.2.5\">CM+MO</td>\n<td class=\"ltx_td\" id=\"S3.T1.4.1.2.2.6\"></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.1.2.2.7\">Close</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.1.2.2.8\">Mid</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S3.T1.4.1.2.2.9\">Far</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.4.1.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.1\"># of clips</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.2\">4</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.3\">10</th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.4\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.5\">4</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.6\">10</th>\n<th class=\"ltx_td ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.7\"></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.8\">-</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.9\">-</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S3.T1.4.1.3.3.10\">-</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S3.T1.4.1.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.1\"># of frames</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.2\">1,043</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.3\">2,627</td>\n<td class=\"ltx_td ltx_border_bb\" id=\"S3.T1.4.1.4.4.4\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.5\">1,249</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.6\">2,421</td>\n<td class=\"ltx_td ltx_border_bb\" id=\"S3.T1.4.1.4.4.7\"></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.8\">1,363</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.9\">1,481</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S3.T1.4.1.4.4.10\">826</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1: Details of the DAVIDE test clips and the 7 annotated attributes (CM: camera motion; MO: moving objects)."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T2.7.3.1\" style=\"font-size:90%;\">Table 2</span>: </span><span class=\"ltx_text\" id=\"S5.T2.4.2\" style=\"font-size:90%;\">SotA deblurring comparison using the DAVIDE test set. Single-image methods with  and video-based methods with . ’Depth’ column indicates whether depth is used in the model.</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T2.5\" style=\"width:381.6pt;height:135pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-63.6pt,22.5pt) scale(0.749935600449414,0.749935600449414) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T2.5.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.1\">\n<td class=\"ltx_td ltx_border_tt\" id=\"S5.T2.5.1.1.2\"></td>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.5.1.1.3\">Depth</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.5.1.1.1\">\n (frames)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.5.1.1.4\">PSNR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.5.1.1.5\">SSIM</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.5.1.1.6\">GFLOPs</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.5.1.1.7\">MParams</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T2.5.1.1.8\">Training time [hrs]</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.5.1.2.1.1\">DGN <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib21\" title=\"\">21</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.2.1.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.2.1.3\">1</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.2.1.4\">23.94</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.2.1.5\">0.8346</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.1.2.1.6\">223.5</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.1.2.1.7\">10.69</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.1.2.1.8\">50</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.3.2\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.5.1.3.2.1\">Base Shift-Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib19\" title=\"\">19</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.3.2.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.3.2.3\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.3.2.4\">25.28</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.3.2.5\">0.8696</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.3.2.6\">116.4</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.3.2.7\">3.05</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.3.2.8\">20</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.4.3\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.5.1.4.3.1\">Our Shift-Net</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.4.3.2\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.4.3.3\">1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.4.3.4\">25.55</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.4.3.5\">0.8735</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.4.3.6\">177.7</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.4.3.7\">4.17</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.4.3.8\">30</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.5.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S5.T2.5.1.5.4.1\">DGN <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib21\" title=\"\">21</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.5.4.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.5.4.3\">5</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.5.4.4\">25.63</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.5.1.5.4.5\">0.8675</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.1.5.4.6\">228.5</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.1.5.4.7\">10.73</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S5.T2.5.1.5.4.8\">110</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.6.5\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.5.1.6.5.1\">EDVR <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib47\" title=\"\">47</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.6.5.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.6.5.3\">5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.6.5.4\">27.67</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.6.5.5\">0.9098</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.6.5.6\">778.1</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.6.5.7\">23.60</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.6.5.8\">90</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.7.6\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.5.1.7.6.1\">RVRT <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib23\" title=\"\">23</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.7.6.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.7.6.3\">16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.7.6.4\">28.62</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.7.6.5\">0.9286</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.7.6.6\">933.9</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.7.6.7\">13.57</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.7.6.8\">370</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.8.7\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.5.1.8.7.1\">VRT <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib22\" title=\"\">22</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.8.7.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.8.7.3\">6</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.8.7.4\">29.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.8.7.5\">0.9341</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.8.7.6\">1118.4</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.8.7.7\">18.03</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.8.7.8\">290</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.9.8\">\n<td class=\"ltx_td ltx_align_left\" id=\"S5.T2.5.1.9.8.1\">Base Shift-Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib19\" title=\"\">19</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.9.8.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.9.8.3\">11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.9.8.4\">29.29</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.5.1.9.8.5\">0.9353</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.9.8.6\">313.2</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.9.8.7\">3.05</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S5.T2.5.1.9.8.8\">110</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.5.1.10.9\">\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"S5.T2.5.1.10.9.1\">Our Shift-Net</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.5.1.10.9.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.5.1.10.9.3\">11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.5.1.10.9.4\">29.33</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T2.5.1.10.9.5\">0.9353</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T2.5.1.10.9.6\">481.8</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T2.5.1.10.9.7\">4.17</td>\n<td class=\"ltx_td ltx_align_right ltx_border_bb\" id=\"S5.T2.5.1.10.9.8\">150</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n<br class=\"ltx_break ltx_centering\"/>\n</figure>",
+            "capture": "Table 2: SotA deblurring comparison using the DAVIDE test set. Single-image methods with  and video-based methods with . ’Depth’ column indicates whether depth is used in the model."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T3.2.1.1\" style=\"font-size:90%;\">Table 3</span>: </span><span class=\"ltx_text\" id=\"S5.T3.3.2\" style=\"font-size:90%;\">Comparison of depth fusion blocks in <a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#S4.SS2\" title=\"4.2 Depth injection ‣ 4 Method ‣ DAVIDE: Depth-Aware Video Deblurring\"><span class=\"ltx_text ltx_ref_tag\">Sec.</span> <span class=\"ltx_text ltx_ref_tag\">4.2</span></a> with three input frames.</span></figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.4\" style=\"width:281.9pt;height:177.9pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(12.6pt,-8.0pt) scale(1.09841322057904,1.09841322057904) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T3.4.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S5.T3.4.1.1.1.1\">Fusion Module</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.4.1.1.1.2\">GSS</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.4.1.1.1.3\">PSNR</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T3.4.1.1.1.4\">SSIM</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S5.T3.4.1.2.1.1\">Concat+Conv</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.2.1.2\">✗</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.2.1.3\">24.37 ± 0.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.4.1.2.1.4\">0.8078 ± 0.0051</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T3.4.1.3.2.1\">Concat+Conv</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.2.2\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.2.3\">24.85 ± 0.11</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.3.2.4\">0.8263 ± 0.0045</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T3.4.1.4.3.1\">SFT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.4.3.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.4.3.3\">24.92 ± 0.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.4.3.4\">0.8277 ± 0.0051</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T3.4.1.5.4.1\">SFT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.4.2\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.4.3\">25.10 ± 0.08</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.5.4.4\">0.8351 ± 0.0030</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T3.4.1.6.5.1\">DAM</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.6.5.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.6.5.3\">25.12 ± 0.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.6.5.4\">0.8360 ± 0.0015</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T3.4.1.7.6.1\">DAM</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.6.2\">✓</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.6.3\">25.07 ± 0.01</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.7.6.4\">0.8344 ± 0.0008</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.8.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S5.T3.4.1.8.7.1\">DaT</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.8.7.2\">✗</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.8.7.3\">25.12 ± 0.12</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.4.1.8.7.4\">0.8376 ± 0.0038</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.4.1.9.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S5.T3.4.1.9.8.1\">DaT</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.4.1.9.8.2\">✓</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.4.1.9.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.1.9.8.3.1\">25.16 ± 0.06</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T3.4.1.9.8.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.4.1.9.8.4.1\">0.8381 ± 0.0016</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3: Comparison of depth fusion blocks in Sec. 4.2 with three input frames."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S5.T4.4.1.1\" style=\"font-size:90%;\">Table 4</span>: </span><span class=\"ltx_text\" id=\"S5.T4.5.2\" style=\"font-size:90%;\">Evaluation of depth-aware deblurring with LiDAR sensor (iPhone) and monocular depth estimation.</span></figcaption><div class=\"ltx_flex_figure\">\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<div class=\"ltx_inline-block ltx_figure_panel ltx_align_center ltx_transformed_outer\" id=\"S5.T4.1\" style=\"width:303.5pt;height:53.3pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-1.9pt,0.3pt) scale(0.987667314144797,0.987667314144797) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T4.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_tt\" id=\"S5.T4.1.1.1.2\">Input</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.3\">Monocular (blur)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.4\">LiDAR (iPhone)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_tt\" id=\"S5.T4.1.1.1.1\">Monocular (sharp)<sup class=\"ltx_sup\" id=\"S5.T4.1.1.1.1.1\">†</sup>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S5.T4.1.1.2.1.1\">PSNR</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.1.2.1.2\">25.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.1.2.1.3\">25.24</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T4.1.1.2.1.4\">25.37</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"S5.T4.1.1.3.2.1\">SSIM</th>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.3.2.2\">0.840</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.3.2.3\">0.842</td>\n<td class=\"ltx_td ltx_align_center ltx_border_bb\" id=\"S5.T4.1.1.3.2.4\">0.846</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</div>\n<div class=\"ltx_flex_break\"></div>\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<p class=\"ltx_p ltx_figure_panel ltx_align_center\" id=\"S5.T4.2\"><sup class=\"ltx_sup\" id=\"S5.T4.2.1\"><span class=\"ltx_text\" id=\"S5.T4.2.1.1\" style=\"font-size:90%;\">†</span></sup><span class=\"ltx_text\" id=\"S5.T4.2.2\" style=\"font-size:90%;\"> ideal case as the sharp inputs are also groundtruth</span></p>\n</div>\n</div>\n</figure>",
+            "capture": "Table 4: Evaluation of depth-aware deblurring with LiDAR sensor (iPhone) and monocular depth estimation."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"Pt0.A3.SS1.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"Pt0.A3.SS1.T1.18.1.1\" style=\"font-size:90%;\">Table 0.C.1.1</span>: </span><span class=\"ltx_text\" id=\"Pt0.A3.SS1.T1.19.2\" style=\"font-size:90%;\">Training settings used in our SotA comparison.</span></figcaption><div class=\"ltx_flex_figure\">\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<div class=\"ltx_inline-block ltx_figure_panel ltx_align_center ltx_transformed_outer\" id=\"Pt0.A3.SS1.T1.14\" style=\"width:424.9pt;height:313.8pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-94.6pt,69.9pt) scale(0.691842054009365,0.691842054009365) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"Pt0.A3.SS1.T1.14.14\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.15.1\">\n<th class=\"ltx_td ltx_th ltx_th_row ltx_border_tt\" id=\"Pt0.A3.SS1.T1.14.14.15.1.1\"></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_tt\" id=\"Pt0.A3.SS1.T1.14.14.15.1.2\">DGN <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib21\" title=\"\">21</a>]</cite>\n</th>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Pt0.A3.SS1.T1.14.14.15.1.3\">EDVR <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib47\" title=\"\">47</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Pt0.A3.SS1.T1.14.14.15.1.4\">RVRT <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib23\" title=\"\">23</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Pt0.A3.SS1.T1.14.14.15.1.5\">VRT <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib22\" title=\"\">22</a>]</cite>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_tt\" id=\"Pt0.A3.SS1.T1.14.14.15.1.6\">Shift-Net <cite class=\"ltx_cite ltx_citemacro_cite\">[<a class=\"ltx_ref\" href=\"https://arxiv.org/html/2409.01274v1#bib.bib19\" title=\"\">19</a>]</cite>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.16.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"Pt0.A3.SS1.T1.14.14.16.2.1\">patch size</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"Pt0.A3.SS1.T1.14.14.16.2.2\">304</th>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"Pt0.A3.SS1.T1.14.14.16.2.3\">256</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"Pt0.A3.SS1.T1.14.14.16.2.4\">256</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"Pt0.A3.SS1.T1.14.14.16.2.5\">192</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"Pt0.A3.SS1.T1.14.14.16.2.6\">256</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.17.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.17.3.1\">epochs</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.17.3.2\">300</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.17.3.3\">600</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.17.3.4\">300</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.17.3.5\">150</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.17.3.6\">200</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.18.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.18.4.1\">warm-up</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.18.4.2\">1</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.18.4.3\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.18.4.4\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.18.4.5\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.18.4.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.19.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.19.5.1\">batch size</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.19.5.2\">4</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.19.5.3\">16</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.19.5.4\">4</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.19.5.5\">4</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.19.5.6\">4</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.20.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.20.6.1\">optimizer</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.20.6.2\">AdamW</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.20.6.3\">Adam</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.20.6.4\">Adam</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.20.6.5\">Adam</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.20.6.6\">AdamW</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.5.5.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.5.5.5.6\">lr</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.1.1.1.1\"></th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.2.2.2.2\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.3.3.3.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.4.4.4.4\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.5.5.5.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.6.6.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.6.6.6.2\">weight decay</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.6.6.6.1\"></th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.6.6.6.3\">0.0</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.6.6.6.4\">0.0</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.6.6.6.5\">0.0</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.6.6.6.6\">0.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.21.7\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.21.7.1\">betas</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.21.7.2\">0.9, 0.99</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.21.7.3\">0.9, 0.99</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.21.7.4\">0.9, 0.99</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.21.7.5\">0.9, 0.99</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.21.7.6\">0.9, 0.99</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.22.8\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.22.8.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"Pt0.A3.SS1.T1.14.14.22.8.1.1\">scheduler</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.22.8.2\">cosine annealing</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.22.8.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.22.8.3.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.22.8.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.22.8.3.1.1.1\">cosine annealing</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.22.8.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.22.8.3.1.2.1\">with restart</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.22.8.4\">cosine annealing</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.22.8.5\">cosine annealing</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.22.8.6\">cosine annealing</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.23.9\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.23.9.1\"></th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.23.9.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.23.9.2.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.23.9.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.23.9.2.1.1.1\">periods:</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.23.9.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.23.9.2.1.2.1\">25, 100, 150, 150, 175</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.23.9.3\"></td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.23.9.4\"></td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.23.9.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.24.10\">\n<th class=\"ltx_td ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.24.10.1\"></th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.24.10.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.24.10.2.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.24.10.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.24.10.2.1.1.1\">weights:</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.24.10.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.24.10.2.1.2.1\">1, 0.8, 0.5, 0.5, 0.2</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.24.10.3\"></td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.24.10.4\"></td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.24.10.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.11.11.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.11.11.11.6\">min. lr</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.7.7.7.1\"></th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.8.8.8.2\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.9.9.9.3\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.10.10.10.4\"></td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.11.11.11.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.25.11\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.25.11.1\">gradient clip</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.25.11.2\">1.0</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.25.11.3\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.25.11.4\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.25.11.5\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.25.11.6\">1.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.12.12.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.12.12.12.1\">EMA<sup class=\"ltx_sup\" id=\"Pt0.A3.SS1.T1.12.12.12.1.1\">†</sup> decay</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.12.12.12.2\">0.0</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.12.12.12.3\">0.999</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.12.12.12.4\">0.0</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.12.12.12.5\">0.0</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.12.12.12.6\">0.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.13.13.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.13.13.13.1\">enable AMP<sup class=\"ltx_sup\" id=\"Pt0.A3.SS1.T1.13.13.13.1.1\">§</sup>\n</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.13.13.13.2\">True</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.13.13.13.3\">False</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.13.13.13.4\">False</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.13.13.13.5\">False</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.13.13.13.6\">True</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.26.12\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.26.12.1\">pixel loss</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.26.12.2\">MAE</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.26.12.3\">Charbonnier loss</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.26.12.4\">Charbonnier loss</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.26.12.5\">Charbonnier loss</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.26.12.6\">MAE</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.27.13\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.27.13.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"Pt0.A3.SS1.T1.14.14.27.13.1.1\">perceptual loss</span></th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.27.13.2\">vgg19</th>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.27.13.3\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.27.13.4\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.27.13.5\">-</td>\n<td class=\"ltx_td ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.27.13.6\">-</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"Pt0.A3.SS1.T1.14.14.14.1\">weight: \n</th>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.14.2\"></td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.14.3\"></td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.14.4\"></td>\n<td class=\"ltx_td\" id=\"Pt0.A3.SS1.T1.14.14.14.5\"></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"Pt0.A3.SS1.T1.14.14.28.14.1\">computing units</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_bb\" id=\"Pt0.A3.SS1.T1.14.14.28.14.2\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.28.14.2.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.2.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.2.1.1.1\">2xNvidia V100</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.2.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.2.1.2.1\">(32 GB)</td>\n</tr>\n</table>\n</th>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"Pt0.A3.SS1.T1.14.14.28.14.3\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.28.14.3.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.3.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.3.1.1.1\">4xNvidia V100</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.3.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.3.1.2.1\">(32 GB)</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"Pt0.A3.SS1.T1.14.14.28.14.4\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.28.14.4.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.4.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.4.1.1.1\">4xNvidia V100</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.4.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.4.1.2.1\">(32 GB)</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"Pt0.A3.SS1.T1.14.14.28.14.5\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.28.14.5.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.5.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.5.1.1.1\">4xNvidia A100</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.5.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.5.1.2.1\">(40 GB)</td>\n</tr>\n</table>\n</td>\n<td class=\"ltx_td ltx_align_left ltx_border_bb\" id=\"Pt0.A3.SS1.T1.14.14.28.14.6\">\n<table class=\"ltx_tabular ltx_align_top\" id=\"Pt0.A3.SS1.T1.14.14.28.14.6.1\">\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.6.1.1\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.6.1.1.1\">4xNvidia V100</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"Pt0.A3.SS1.T1.14.14.28.14.6.1.2\">\n<td class=\"ltx_td ltx_nopad_r ltx_align_left\" id=\"Pt0.A3.SS1.T1.14.14.28.14.6.1.2.1\">(32 GB)</td>\n</tr>\n</table>\n</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</div>\n<div class=\"ltx_flex_break\"></div>\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<p class=\"ltx_p ltx_figure_panel ltx_align_center\" id=\"Pt0.A3.SS1.T1.16\"><sup class=\"ltx_sup\" id=\"Pt0.A3.SS1.T1.16.2\"><span class=\"ltx_text\" id=\"Pt0.A3.SS1.T1.16.2.1\" style=\"font-size:70%;\">†</span></sup><span class=\"ltx_text\" id=\"Pt0.A3.SS1.T1.16.1\" style=\"font-size:70%;\"> Exponential Moving Average (EMA)\n<br class=\"ltx_break\"/><sup class=\"ltx_sup\" id=\"Pt0.A3.SS1.T1.16.1.1\">§</sup> Automatic Mixed Precision (AMP)\n<br class=\"ltx_break\"/></span></p>\n</div>\n</div>\n</figure>",
+            "capture": "Table 0.C.1.1: Training settings used in our SotA comparison."
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.01274v1_figure_1.png",
+            "caption": "Figure 1: Examples of depth-aware video deblurring (RGBD) with increasing temporal length T𝑇Titalic_T of the context window (see Sec. 5.1 for details).",
+            "url": "http://arxiv.org/html/2409.01274v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2409.01274v1_figure_2.png",
+            "caption": "Figure 2: The DAVIDE blur synthesis pipeline.",
+            "url": "http://arxiv.org/html/2409.01274v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2409.01274v1_figure_3.png",
+            "caption": "Figure 3: Overview of Shift-Net.",
+            "url": "http://arxiv.org/html/2409.01274v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2409.01274v1_figure_4.png",
+            "caption": "Figure 4: Depth fusion block.",
+            "url": "http://arxiv.org/html/2409.01274v1/x4.png"
+        },
+        "5": {
+            "figure_path": "2409.01274v1_figure_5.png",
+            "caption": "Figure 5: Impact of the depth cue with varying T𝑇Titalic_T (temporal length of the context window); (a) 95% confidence (±plus-or-minus\\pm±2 std) plot between the RGB and RGBD performance; (b) avg. results over three independent runs.",
+            "url": "http://arxiv.org/html/2409.01274v1/x5.png"
+        },
+        "6(a)": {
+            "figure_path": "2409.01274v1_figure_6(a).png",
+            "caption": "(a)\nFigure 6: Effect of unreliable depth across confidence bins. (a) Histogram of average depth frame confidence in the test set. (b) PSNR gain across confidence ranges",
+            "url": "http://arxiv.org/html/2409.01274v1/x6.png"
+        },
+        "6(b)": {
+            "figure_path": "2409.01274v1_figure_6(b).png",
+            "caption": "(b)\nFigure 6: Effect of unreliable depth across confidence bins. (a) Histogram of average depth frame confidence in the test set. (b) PSNR gain across confidence ranges",
+            "url": "http://arxiv.org/html/2409.01274v1/x7.png"
+        },
+        "7(a)": {
+            "figure_path": "2409.01274v1_figure_7(a).png",
+            "caption": "(a)\nFigure 7: Impact of the depth cue across attributes (see Tab. 1). (a) PSNR gains. (b) Average confidence depth per attribute.",
+            "url": "http://arxiv.org/html/2409.01274v1/x8.png"
+        },
+        "7(b)": {
+            "figure_path": "2409.01274v1_figure_7(b).png",
+            "caption": "(b)\nFigure 7: Impact of the depth cue across attributes (see Tab. 1). (a) PSNR gains. (b) Average confidence depth per attribute.",
+            "url": "http://arxiv.org/html/2409.01274v1/x9.png"
+        },
+        "8": {
+            "figure_path": "2409.01274v1_figure_8.png",
+            "caption": "Figure 8: Video deblurring examples from the SotA comparison.",
+            "url": "http://arxiv.org/html/2409.01274v1/x10.png"
+        },
+        "9": {
+            "figure_path": "2409.01274v1_figure_9.png",
+            "caption": "Figure 9: Video deblurring examples using different depth inputs.",
+            "url": "http://arxiv.org/html/2409.01274v1/x11.png"
+        },
+        "10": {
+            "figure_path": "2409.01274v1_figure_10.png",
+            "caption": "Figure 0.A.1.1: Inverse CRF used in our DAVIDE synthesis pipeline.",
+            "url": "http://arxiv.org/html/2409.01274v1/x12.png"
+        }
+    },
+    "validation": true,
+    "references": [],
+    "url": "http://arxiv.org/html/2409.01274v1",
+    "Chart": [
+        "5",
+        "6(a)",
+        "6(b)",
+        "7(a)",
+        "7(b)",
+        "10"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Motion video deblurring consists of removing the visual artifacts caused by the relative motion from the scene to the camera during the video recording.",
+                "The growing demand for slow motion and other filmographic effects justifies the development of video deblurring solutions.",
+                "State-of-the-Art deblurring methods comprise deep architectures trained in a supervised manner on large datasets containing pairs of blurry and sharp images to learn mappings from blurry to sharp.",
+                "Unlike single-image deblurring, video deblurring architectures consider temporal correlations among frames within a context window.",
+                "This temporal information aids in reconstructing the sharp details by either implicitly or explicitly aligning and fusing data in the embedding space.",
+                "Motion blur varies spatially due to multiple factors, including depth, which is often overlooked in video deblurring research.",
+                "For instance, due to the parallax effect, objects closer to the camera exhibit more motion, and thus more blur than those farther away.",
+                "This effect is pronounced in scenarios with a moving camera and static scene, but also occurs when objects at varying depths move at the same speed, captured by a static camera; the closer objects display more motion blur.",
+                "Furthermore, depth maps indicate occlusions and depth discontinuities that should appear as sharp edges in RGB frames.",
+                "In this context, depth information could guide the deblurring process, as it provides essential cues about how the blur is formed and what is the underlying structure in the sharp image.",
+                "Accordingly, the motivation behind this work arises from the curiosity to determine the extent to which depth information can enhance performance.",
+                "Several conventional deblurring algorithms incorporate depth in their blur formation model [51 , 11 , 33 , 32 , 38 ].",
+                "Nevertheless, those only handle camera motion blur and are computationally expensive, even for single-image deblurring.",
+                "Depth has been included as an additional input in deep deblurring to enhance image quality [21 , 64 ].",
+                "However, these methods require initializing input depth maps by monocular depth estimation from RGB.",
+                "This raises questions about the true effectiveness of depth information when captured with a real sensor, as SotA monocular depth estimation methods do not generalize well to unseen content.",
+                "For single-image deblurring, Li et al.",
+                "[21 ] reported improvements up to 0.64 dB in PSNR, but those results do not necessarily transfer to video deblurring as a sequence of moving camera frames provides stereo cues that deep architectures may learn to use instead of depth.",
+                "There is, therefore, a need for: 1) a large dataset with synchronized blurred, sharp, and depth videos captured by real sensors; 2) deep video deblurring methods that effectively fuse depth and RGB; and 3) a thorough analysis of depth as an auxiliary input for video deblurring.",
+                "In this work, we address the items 1-3).",
+                "We introduce a ’Depth-Aware VIdeo DEblurring’ (DAVIDE) dataset for video deblurring, including synchronized blur, sharp, and depth map videos, captured with an iPhone 13 Pro that uses a LiDAR for depth sensing.",
+                "To the best of our knowledge, this is the first large-scale video debluring dataset that includes depth information, allowing training and evaluation of deep models for depth-aware video deblurring.",
+                "Secondly, we build upon a recent SotA video deblurring architecture [19 ] and devise a depth-aware video deblurring network that processes blurry video frames and depth maps to produce sharp frames.",
+                "Specifically, we propose a depth injection method that employs the Grouped Spatial Shift (GSS) block [19 ] to enlarge the receptive field of depth features, along with our Depth-aware Transformer (DaT) block for more effective integration of depth into RGB features.",
+                "Finally, we conducted a comprehensive evaluation of the role of depth in video deblurring.",
+                "Our findings indicate that as the context window extends, video deblurring methods progressively mitigate the lack of explicit depth cues (See Figure 1 )."
+            ],
+            "5.1": [
+                "While depth informs about sharp edges, learning-based methods may extract the same information from multiple frames.",
+                "In this experiment, we investigated the relative impact of adding depth information versus extending the context window in the input sequence.",
+                "To study this, we trained the original RGB Shift-Net and our RGBD variant three times each, with varying temporal lengths of context window in the blurry input sequence (Sec.",
+                "4.1 ).",
+                "The performance numbers in Figure 5 (b) show that depth contributes to deblurring performance, but the contribution quickly diminishes when the context window has more than 5 frames.",
+                "The gain was +0.275 dB for and +0.150 dB for with clear margins (see Figure 5 (a)), but negligible for frames ( being a positive outlier).",
+                "Visual examples illustrating this behavior are shown in Figure 1 .",
+                "For , our RGBD Shift-Net model can better recover the sharp details of the front chair and the sofa in the background compared to its RGB-only counterpart, probably leveraging the geometric information available from the depth.",
+                "For , while still beneficial, the advantage of depth information diminishes.",
+                "Meanwhile, for , the results of RGBD and RGB-only are perceptually indistinguishable.",
+                "This shows that Shift-Net can compensate for the absence of explicit depth cues as the temporal length of the context window increases.",
+                "We utilized the confidence maps provided in the DAVIDE dataset to analyze the effect of feeding unreliable depth measurements to our extended RGBD Shift-Net.",
+                "Figure 6 (a) shows the histogram of the average confidence in the test set, which roughly follows a Gaussian distribution centered around 50%, with a slightly higher proportion of frames exceeding 50% confidence.",
+                "Then we aggregated the PSNR gains in various confidence bins, as shown in Figure 6 (b).",
+                "For , where depth’s contribution to Shift-Net is minimal, the gains are small or sometimes negative, exhibiting no clear pattern.",
+                "However, for , all gains are positive and evenly distributed.",
+                "Particularly, for , depth information significantly improves deblurring at confidence levels of 70% or higher, with no negative impact for lower confidence levels.",
+                "The DAVIDE test set was annotated with attributes in the hope of finding the cases where depth is most helpful (Sec.",
+                "3.4 ).",
+                "Figure 7 (a) illustrates the PSNR gains for adding our depth block to Shift-Net across the annotated attributes.",
+                "As already observed from the average results, the depth contribution diminishes when the context window has more than 5 frames.",
+                "For , the gains are uniform across the attributes, but the single-frame case () shows interesting differences.",
+                "The three cases that benefit from depth are i) indoor, ii) close proximity, and camera motion (CM) scenes, with indoors standing out the most.",
+                "This could justified by the fact that depth sensors are more accurate at close-range distances and in indoor scenes, as shown in Figure 7 (b).",
+                "Refer to the video samples in the project page for visual examples."
+            ]
+        },
+        "2": {
+            "3.3": [
+                "The blur synthesis pipeline of DAVIDE is depicted in Figure 2 .",
+                "The first step after data recording is frame interpolation.",
+                "Frame interpolation is needed to produce more natural and smooth blur, since otherwise the averaging in Eq.",
+                "1 can produce ’ghost images’ of fast moving objects [26 ].",
+                "The deep learning-based frame interpolation methods VFI-ASC[29 ] (used in REDS [26 ]), SS-SloMo [15 ], XVFI [40 ], and EMA-VFI [54 ] were tested.",
+                "XVFI was found the best and then used to generate 7 intermediate frames between each two original frames.",
+                "This procedure increased the time resolution 8 times corresponding to 480 fps.",
+                "Camera Response Function (CRF) and its inverse are needed to map the pixel colors to a linear color space for Eq.",
+                "Standard Gamma function and its inverse were used in the GoPro dataset [27 ], but the CRF can be calibrated for a known sensor by applying the Robertson’s [35 ] or Debevec’s [8 ] methods.",
+                "Robertson’s was used in REDS [26 ], but we found Debevec more straightforward and as it produces strictly monotonic mapping.",
+                "The details of the CRF calibration process are described in Sec.",
+                "0.A.1 .",
+                "Blur synthesis was performed according to Eq.",
+                "1 by averaging interpolated 480 fps video to create a blurry virtual video of 15 fps.",
+                "Sharp and depth correspondences were derived from the middle frame, as specified in Eq."
+            ]
+        },
+        "3": {
+            "4.1": [
+                "Given a blurry sequence , where denotes the image resolution and is the temporal length of the context window, Shift-Net produces a sequence of sharp estimates .",
+                "Shift-Net operates in three stages (Figure 3 ): 1) feature extraction, 2) multi-frame feature fusion, and 3) restoration.",
+                "The feature extraction and restoration are performed by stacks of and 3-level U-Nets, respectively.",
+                "The output of stage 1 is a feature tensor with channels for each frame.",
+                "Stage 2 has a stack of Grouped Spatial-Temporal Shift (GSTS) blocks that establish temporal feature correspondences at different spatial resolutions with feature channels.",
+                "A GSTS block consists of a grouped spatio-temporal shift operation followed by a lightweight fusion layer (based on the NAFNet [4 ]).",
+                "While the shift operation mixes the features across adjacent frames and channels, the fusion layer aggregates the information from these mixed features.",
+                "A single spatial-temporal shift can process only two adjacent frames, and therefore GSTS blocks alternate forward and backward spatio-temporal shifts to establish bidirectional aggregation.",
+                "We outline the spatio-temporal shift algorithmically; for further details, see the original paper [19 ].",
+                "The feature sequence in GSTS is reshaped to a 4D tensor , where is the level resolution.",
+                "The tensor is temporally shifted by , where \"\" and \"\" denote the forward and backward shift direction.",
+                "3 effectively shifts each channel of the frame halfway across the total number of channels, mixing temporal information across adjacent frames and channels.",
+                "Grouped Spatial Shift (GSS).",
+                "Following that, a subset of channels is selected for spatial shifting, either the first half or the last half, depending on the forward/backward direction.",
+                "The channels are spatially shifted by , specific for each channel group: Prior to the lightweight fusion, the features and are concatenated."
+            ]
+        },
+        "4": {
+            "4.2": [
+                "We first replicate the Shift-Net’s RGB processing blocks of stages 1 and 2 to extract features for the depth itself.",
+                "Then, depth fusion blocks are applied at several points of the RGB features to integrate the relevant information of the depth.",
+                "Specifically, we add these depth fusion blocks after shallow and deep feature extraction in stage 1, and at each level of the stage 2 decoder multi-frame fusion.",
+                "The two previous works [21 , 64 ] on depth-aware image/video deblurring both utilize the Spatial Feature Transform (SFT) layer [48 ] for depth fusion.",
+                "We propose another extension that incorporates GSS and our Depth-aware Transformer (DaT) block.",
+                "GSS expands the receptive field of depth features with spatial shift, while DaT more effectively aggregates features to capture depth cues.",
+                "The DaT structure (Figure 4 ) is inspired by the Restormer architecture [53 ] and the SFT layer.",
+                "The fusion principle in SFT is to modulate the RGB features with an affine function of scale and offset that are predicted through convolution layers conditioned by the depth features .",
+                "Our DaT block adapts the conditioned features with a cross-attention module (’X-Atten’ block in Figure 4 ) and performs feature aggregation with a gated feed-forward network [53 ] (’GDFN’ block in Figure 4 ).",
+                "The exact details of the DaT block are in Sec.",
+                "0.B.1 ."
+            ]
+        },
+        "5": {
+            "5.1": [
+                "While depth informs about sharp edges, learning-based methods may extract the same information from multiple frames.",
+                "In this experiment, we investigated the relative impact of adding depth information versus extending the context window in the input sequence.",
+                "To study this, we trained the original RGB Shift-Net and our RGBD variant three times each, with varying temporal lengths of context window in the blurry input sequence (Sec.",
+                "4.1 ).",
+                "The performance numbers in Figure 5 (b) show that depth contributes to deblurring performance, but the contribution quickly diminishes when the context window has more than 5 frames.",
+                "The gain was +0.275 dB for and +0.150 dB for with clear margins (see Figure 5 (a)), but negligible for frames ( being a positive outlier).",
+                "Visual examples illustrating this behavior are shown in Figure 1 .",
+                "For , our RGBD Shift-Net model can better recover the sharp details of the front chair and the sofa in the background compared to its RGB-only counterpart, probably leveraging the geometric information available from the depth.",
+                "For , while still beneficial, the advantage of depth information diminishes.",
+                "Meanwhile, for , the results of RGBD and RGB-only are perceptually indistinguishable.",
+                "This shows that Shift-Net can compensate for the absence of explicit depth cues as the temporal length of the context window increases.",
+                "We utilized the confidence maps provided in the DAVIDE dataset to analyze the effect of feeding unreliable depth measurements to our extended RGBD Shift-Net.",
+                "Figure 6 (a) shows the histogram of the average confidence in the test set, which roughly follows a Gaussian distribution centered around 50%, with a slightly higher proportion of frames exceeding 50% confidence.",
+                "Then we aggregated the PSNR gains in various confidence bins, as shown in Figure 6 (b).",
+                "For , where depth’s contribution to Shift-Net is minimal, the gains are small or sometimes negative, exhibiting no clear pattern.",
+                "However, for , all gains are positive and evenly distributed.",
+                "Particularly, for , depth information significantly improves deblurring at confidence levels of 70% or higher, with no negative impact for lower confidence levels.",
+                "The DAVIDE test set was annotated with attributes in the hope of finding the cases where depth is most helpful (Sec.",
+                "3.4 ).",
+                "Figure 7 (a) illustrates the PSNR gains for adding our depth block to Shift-Net across the annotated attributes.",
+                "As already observed from the average results, the depth contribution diminishes when the context window has more than 5 frames.",
+                "For , the gains are uniform across the attributes, but the single-frame case () shows interesting differences.",
+                "The three cases that benefit from depth are i) indoor, ii) close proximity, and camera motion (CM) scenes, with indoors standing out the most.",
+                "This could justified by the fact that depth sensors are more accurate at close-range distances and in indoor scenes, as shown in Figure 7 (b).",
+                "Refer to the video samples in the project page for visual examples."
+            ]
+        },
+        "6(a)": {
+            "5.1": [
+                "While depth informs about sharp edges, learning-based methods may extract the same information from multiple frames.",
+                "In this experiment, we investigated the relative impact of adding depth information versus extending the context window in the input sequence.",
+                "To study this, we trained the original RGB Shift-Net and our RGBD variant three times each, with varying temporal lengths of context window in the blurry input sequence (Sec.",
+                "4.1 ).",
+                "The performance numbers in Figure 5 (b) show that depth contributes to deblurring performance, but the contribution quickly diminishes when the context window has more than 5 frames.",
+                "The gain was +0.275 dB for and +0.150 dB for with clear margins (see Figure 5 (a)), but negligible for frames ( being a positive outlier).",
+                "Visual examples illustrating this behavior are shown in Figure 1 .",
+                "For , our RGBD Shift-Net model can better recover the sharp details of the front chair and the sofa in the background compared to its RGB-only counterpart, probably leveraging the geometric information available from the depth.",
+                "For , while still beneficial, the advantage of depth information diminishes.",
+                "Meanwhile, for , the results of RGBD and RGB-only are perceptually indistinguishable.",
+                "This shows that Shift-Net can compensate for the absence of explicit depth cues as the temporal length of the context window increases.",
+                "We utilized the confidence maps provided in the DAVIDE dataset to analyze the effect of feeding unreliable depth measurements to our extended RGBD Shift-Net.",
+                "Figure 6 (a) shows the histogram of the average confidence in the test set, which roughly follows a Gaussian distribution centered around 50%, with a slightly higher proportion of frames exceeding 50% confidence.",
+                "Then we aggregated the PSNR gains in various confidence bins, as shown in Figure 6 (b).",
+                "For , where depth’s contribution to Shift-Net is minimal, the gains are small or sometimes negative, exhibiting no clear pattern.",
+                "However, for , all gains are positive and evenly distributed.",
+                "Particularly, for , depth information significantly improves deblurring at confidence levels of 70% or higher, with no negative impact for lower confidence levels.",
+                "The DAVIDE test set was annotated with attributes in the hope of finding the cases where depth is most helpful (Sec.",
+                "3.4 ).",
+                "Figure 7 (a) illustrates the PSNR gains for adding our depth block to Shift-Net across the annotated attributes.",
+                "As already observed from the average results, the depth contribution diminishes when the context window has more than 5 frames.",
+                "For , the gains are uniform across the attributes, but the single-frame case () shows interesting differences.",
+                "The three cases that benefit from depth are i) indoor, ii) close proximity, and camera motion (CM) scenes, with indoors standing out the most.",
+                "This could justified by the fact that depth sensors are more accurate at close-range distances and in indoor scenes, as shown in Figure 7 (b).",
+                "Refer to the video samples in the project page for visual examples."
+            ]
+        },
+        "6(b)": {
+            "5.1": [
+                "While depth informs about sharp edges, learning-based methods may extract the same information from multiple frames.",
+                "In this experiment, we investigated the relative impact of adding depth information versus extending the context window in the input sequence.",
+                "To study this, we trained the original RGB Shift-Net and our RGBD variant three times each, with varying temporal lengths of context window in the blurry input sequence (Sec.",
+                "4.1 ).",
+                "The performance numbers in Figure 5 (b) show that depth contributes to deblurring performance, but the contribution quickly diminishes when the context window has more than 5 frames.",
+                "The gain was +0.275 dB for and +0.150 dB for with clear margins (see Figure 5 (a)), but negligible for frames ( being a positive outlier).",
+                "Visual examples illustrating this behavior are shown in Figure 1 .",
+                "For , our RGBD Shift-Net model can better recover the sharp details of the front chair and the sofa in the background compared to its RGB-only counterpart, probably leveraging the geometric information available from the depth.",
+                "For , while still beneficial, the advantage of depth information diminishes.",
+                "Meanwhile, for , the results of RGBD and RGB-only are perceptually indistinguishable.",
+                "This shows that Shift-Net can compensate for the absence of explicit depth cues as the temporal length of the context window increases.",
+                "We utilized the confidence maps provided in the DAVIDE dataset to analyze the effect of feeding unreliable depth measurements to our extended RGBD Shift-Net.",
+                "Figure 6 (a) shows the histogram of the average confidence in the test set, which roughly follows a Gaussian distribution centered around 50%, with a slightly higher proportion of frames exceeding 50% confidence.",
+                "Then we aggregated the PSNR gains in various confidence bins, as shown in Figure 6 (b).",
+                "For , where depth’s contribution to Shift-Net is minimal, the gains are small or sometimes negative, exhibiting no clear pattern.",
+                "However, for , all gains are positive and evenly distributed.",
+                "Particularly, for , depth information significantly improves deblurring at confidence levels of 70% or higher, with no negative impact for lower confidence levels.",
+                "The DAVIDE test set was annotated with attributes in the hope of finding the cases where depth is most helpful (Sec.",
+                "3.4 ).",
+                "Figure 7 (a) illustrates the PSNR gains for adding our depth block to Shift-Net across the annotated attributes.",
+                "As already observed from the average results, the depth contribution diminishes when the context window has more than 5 frames.",
+                "For , the gains are uniform across the attributes, but the single-frame case () shows interesting differences.",
+                "The three cases that benefit from depth are i) indoor, ii) close proximity, and camera motion (CM) scenes, with indoors standing out the most.",
+                "This could justified by the fact that depth sensors are more accurate at close-range distances and in indoor scenes, as shown in Figure 7 (b).",
+                "Refer to the video samples in the project page for visual examples."
+            ]
+        },
+        "7(a)": {
+            "5.1": [
+                "While depth informs about sharp edges, learning-based methods may extract the same information from multiple frames.",
+                "In this experiment, we investigated the relative impact of adding depth information versus extending the context window in the input sequence.",
+                "To study this, we trained the original RGB Shift-Net and our RGBD variant three times each, with varying temporal lengths of context window in the blurry input sequence (Sec.",
+                "4.1 ).",
+                "The performance numbers in Figure 5 (b) show that depth contributes to deblurring performance, but the contribution quickly diminishes when the context window has more than 5 frames.",
+                "The gain was +0.275 dB for and +0.150 dB for with clear margins (see Figure 5 (a)), but negligible for frames ( being a positive outlier).",
+                "Visual examples illustrating this behavior are shown in Figure 1 .",
+                "For , our RGBD Shift-Net model can better recover the sharp details of the front chair and the sofa in the background compared to its RGB-only counterpart, probably leveraging the geometric information available from the depth.",
+                "For , while still beneficial, the advantage of depth information diminishes.",
+                "Meanwhile, for , the results of RGBD and RGB-only are perceptually indistinguishable.",
+                "This shows that Shift-Net can compensate for the absence of explicit depth cues as the temporal length of the context window increases.",
+                "We utilized the confidence maps provided in the DAVIDE dataset to analyze the effect of feeding unreliable depth measurements to our extended RGBD Shift-Net.",
+                "Figure 6 (a) shows the histogram of the average confidence in the test set, which roughly follows a Gaussian distribution centered around 50%, with a slightly higher proportion of frames exceeding 50% confidence.",
+                "Then we aggregated the PSNR gains in various confidence bins, as shown in Figure 6 (b).",
+                "For , where depth’s contribution to Shift-Net is minimal, the gains are small or sometimes negative, exhibiting no clear pattern.",
+                "However, for , all gains are positive and evenly distributed.",
+                "Particularly, for , depth information significantly improves deblurring at confidence levels of 70% or higher, with no negative impact for lower confidence levels.",
+                "The DAVIDE test set was annotated with attributes in the hope of finding the cases where depth is most helpful (Sec.",
+                "3.4 ).",
+                "Figure 7 (a) illustrates the PSNR gains for adding our depth block to Shift-Net across the annotated attributes.",
+                "As already observed from the average results, the depth contribution diminishes when the context window has more than 5 frames.",
+                "For , the gains are uniform across the attributes, but the single-frame case () shows interesting differences.",
+                "The three cases that benefit from depth are i) indoor, ii) close proximity, and camera motion (CM) scenes, with indoors standing out the most.",
+                "This could justified by the fact that depth sensors are more accurate at close-range distances and in indoor scenes, as shown in Figure 7 (b).",
+                "Refer to the video samples in the project page for visual examples."
+            ]
+        },
+        "7(b)": {
+            "5.1": [
+                "While depth informs about sharp edges, learning-based methods may extract the same information from multiple frames.",
+                "In this experiment, we investigated the relative impact of adding depth information versus extending the context window in the input sequence.",
+                "To study this, we trained the original RGB Shift-Net and our RGBD variant three times each, with varying temporal lengths of context window in the blurry input sequence (Sec.",
+                "4.1 ).",
+                "The performance numbers in Figure 5 (b) show that depth contributes to deblurring performance, but the contribution quickly diminishes when the context window has more than 5 frames.",
+                "The gain was +0.275 dB for and +0.150 dB for with clear margins (see Figure 5 (a)), but negligible for frames ( being a positive outlier).",
+                "Visual examples illustrating this behavior are shown in Figure 1 .",
+                "For , our RGBD Shift-Net model can better recover the sharp details of the front chair and the sofa in the background compared to its RGB-only counterpart, probably leveraging the geometric information available from the depth.",
+                "For , while still beneficial, the advantage of depth information diminishes.",
+                "Meanwhile, for , the results of RGBD and RGB-only are perceptually indistinguishable.",
+                "This shows that Shift-Net can compensate for the absence of explicit depth cues as the temporal length of the context window increases.",
+                "We utilized the confidence maps provided in the DAVIDE dataset to analyze the effect of feeding unreliable depth measurements to our extended RGBD Shift-Net.",
+                "Figure 6 (a) shows the histogram of the average confidence in the test set, which roughly follows a Gaussian distribution centered around 50%, with a slightly higher proportion of frames exceeding 50% confidence.",
+                "Then we aggregated the PSNR gains in various confidence bins, as shown in Figure 6 (b).",
+                "For , where depth’s contribution to Shift-Net is minimal, the gains are small or sometimes negative, exhibiting no clear pattern.",
+                "However, for , all gains are positive and evenly distributed.",
+                "Particularly, for , depth information significantly improves deblurring at confidence levels of 70% or higher, with no negative impact for lower confidence levels.",
+                "The DAVIDE test set was annotated with attributes in the hope of finding the cases where depth is most helpful (Sec.",
+                "3.4 ).",
+                "Figure 7 (a) illustrates the PSNR gains for adding our depth block to Shift-Net across the annotated attributes.",
+                "As already observed from the average results, the depth contribution diminishes when the context window has more than 5 frames.",
+                "For , the gains are uniform across the attributes, but the single-frame case () shows interesting differences.",
+                "The three cases that benefit from depth are i) indoor, ii) close proximity, and camera motion (CM) scenes, with indoors standing out the most.",
+                "This could justified by the fact that depth sensors are more accurate at close-range distances and in indoor scenes, as shown in Figure 7 (b).",
+                "Refer to the video samples in the project page for visual examples."
+            ]
+        },
+        "8": {
+            "5.2": [
+                "We evaluated the original RGB Shift-Net and our RGBD extension against various SotA single-image and video deblurring models.",
+                "We included RGB-only video-based methods such as EDVR [47 ], RVRT [23 ], and VRT [22 ].",
+                "For depth-aware deblurring, we only considered the DGN [21 ], which we trained for both single-image and video deblurring, using and , respectively (values taken from the original paper [21 ]).",
+                "We excluded the method from [64 ] due to its inaccessible implementation.",
+                "All models were trained from scratch.",
+                "The training parameters were taken from the original publications, including the temporal length of the context window.",
+                "Only a few adjustments to the original settings were required to ensure solid convergence.",
+                "Detailed training settings for these models are provided in Sec.",
+                "0.C.1 .",
+                "The results in Table 2 validate our choice of using Shift-Net as the base model.",
+                "In single-image deblurring (), our extended RGBD Shift-Net model not only surpasses the original Shift-Net in performance, as shown in Sec.",
+                "5.1 , but also outperforms DGN in depth-aware deblurring requiring less computations.",
+                "Notably, the base structure of Shift-Net demonstrates greater robustness than DGN even without depth cues.",
+                "In video deblurring, the performance of VRT is almost on par with the two Shift-Net variants, but their model is substantially larger and slower to train.",
+                "Qualitative examples of video deblurring are shown in Figure 8 .",
+                "It is observed that RVRT provides a more natural curvature of the moving ball.",
+                "However, our RGBD Shift-Net reveals finer textures within and sharper details around the ball, although the differences are minor."
+            ]
+        },
+        "9": {
+            "5.3": [
+                "For faster training times the ablation studies were made using a smaller version of Shift-Net (stack sizes , , , and ).",
+                "Ablation performances are reported for DAVIDE validation data to ensure that the test set results in Sec.",
+                "5.1 and Sec.",
+                "5.2 are unbiased.",
+                "We compared the effectiveness of our depth fusion method in Sec.",
+                "4.2 against competitive approaches.",
+                "As a baseline, we considered a simple fusion block where the depth and RGB features are simply concatenated and then processed by a convolution layer.",
+                "This model is referred to as ’Concat+Conv’.",
+                "In addition, we included the original SFT and DAM blocks in DGN [21 ] and DAST-Net[64 ] since our DaT is partially inspired by those.",
+                "Each model was trained three times, and the mean and standard deviation results are summarized in Table 3 .",
+                "The results show slightly better performance for DaT and GSS improves all except DAM.",
+                "Another important aspect is whether the noisy measurements from a depth sensor provide advantage over monocular depth.",
+                "Two variants of monocular depth maps were generated with the Kim et al.",
+                "[16 ] method.",
+                "Monocular depth estimated from blurry inputs represents a more realistic case while monocular depth from the sharp RGB represents an ideal case as it uses the ground truth frames.",
+                "Kim et al.",
+                "was used since its code is publicly available and obtains high performance on multiple datasets.",
+                "In particular, we used pre-trained weights from the NYUv2 dataset [39 ].",
+                "The results in Table 4 verify that including real depth measurements is beneficial for deblurring.",
+                "Moreover, the superior results with sharp monocular depth (’ideal case’) indicate that sharp details might be more critical than depth per se.",
+                "These findings are illustrated in Figure 9 .",
+                "† ideal case as the sharp inputs are also groundtruth"
+            ],
+            "6": [
+                "The application of the methods introduced in this paper are limited to devices where depth is available.",
+                "However, this research work intends to unveil the benefits of incorporating depth information, beyond the specific depth-aware deblurring architecture that is proposed.",
+                "Consequently, we offer insights that could assist camera manufacturers in determining the value of integrating depth sensors into their image processing pipelines.",
+                "Given the increasing availability of RGB-D devices, our findings are relevant and timely.",
+                "Our results in Sec.",
+                "5.1 demonstrated that unreliable depth measurements do not negatively impact our RGBD Shift-Net model compared to a baseline model that does not use depth inputs.",
+                "Nevertheless, these results may not generalize to other depth sensors, as the depth maps from the iPhone’s ARKit, enhanced with monocular depth, might be more robust against highly reflective and absorbent surfaces.",
+                "Additionally, the depth resolution in the DAVIDE dataset is relatively low compared to the image resolution and those offered by other sensors in the market.",
+                "For instance, Figure 9 illustrates the lack of sharp details in our sensed depth compared to the depth map obtained from pure monocular depth estimation with the sharp RGB image.",
+                "Despite this lower resolution, our RGBD Shift-Net model still benefits from the available depth information.",
+                "We showed that combining our DaT block with the GSS block results in the most effective model for depth-aware video deblurring in Sec.",
+                "Notwithstanding, such depth injection methods increase the computational complexity by 53.8% (for frames) and the number of parameters by 36.7% compared to the RGB-only architecture (refer to Table 2 ).",
+                "Although this additional complexity may restrict their use in real-time or resource-limited environments, it remains significantly lower than other SotA methods like VRT or RVRT."
+            ]
+        },
+        "10": {}
+    },
+    "extract_table_info": {
+        "1": {
+            "3.4": [
+                "Original videos containing blurry frames and interpolated frames with an excessive amount of artifacts were removed.",
+                "In the end, the final DAVIDE dataset comprises 90 clips divided into 69 (16,106 frames) for training, 7 (1,669 frames) for validation, and 14 (3,670 frames) for testing.",
+                "In the test split (14 clips), each frame was annotated with seven content attributes (see Table 1 ), categorized by: 1) environment (indoors/outdoors), 2) motion (camera motion/camera and object motion), and 3) scene proximity (close/mid/far).",
+                "The ’environment’ and ’motion’ categories were determined manually for each clip, and ’proximity’ values were determined using an automated procedure for each frame.",
+                "The procedure involves segmenting the depth map into three distance bins: (Close), (Mid), and (Far) meters.",
+                "Each depth map pixel was assigned to one of the three bins, and the largest bin was used to assign the attribute value.",
+                "These annotations aim to facilitate further analysis into scenarios where depth information proves most beneficial."
+            ]
+        },
+        "2": {
+            "5.2": [
+                "We evaluated the original RGB Shift-Net and our RGBD extension against various SotA single-image and video deblurring models.",
+                "We included RGB-only video-based methods such as EDVR [47 ], RVRT [23 ], and VRT [22 ].",
+                "For depth-aware deblurring, we only considered the DGN [21 ], which we trained for both single-image and video deblurring, using and , respectively (values taken from the original paper [21 ]).",
+                "We excluded the method from [64 ] due to its inaccessible implementation.",
+                "All models were trained from scratch.",
+                "The training parameters were taken from the original publications, including the temporal length of the context window.",
+                "Only a few adjustments to the original settings were required to ensure solid convergence.",
+                "Detailed training settings for these models are provided in Sec.",
+                "0.C.1 .",
+                "The results in Table 2 validate our choice of using Shift-Net as the base model.",
+                "In single-image deblurring (), our extended RGBD Shift-Net model not only surpasses the original Shift-Net in performance, as shown in Sec.",
+                "5.1 , but also outperforms DGN in depth-aware deblurring requiring less computations.",
+                "Notably, the base structure of Shift-Net demonstrates greater robustness than DGN even without depth cues.",
+                "In video deblurring, the performance of VRT is almost on par with the two Shift-Net variants, but their model is substantially larger and slower to train.",
+                "Qualitative examples of video deblurring are shown in Figure 8 .",
+                "It is observed that RVRT provides a more natural curvature of the moving ball.",
+                "However, our RGBD Shift-Net reveals finer textures within and sharper details around the ball, although the differences are minor."
+            ],
+            "6": [
+                "The application of the methods introduced in this paper are limited to devices where depth is available.",
+                "However, this research work intends to unveil the benefits of incorporating depth information, beyond the specific depth-aware deblurring architecture that is proposed.",
+                "Consequently, we offer insights that could assist camera manufacturers in determining the value of integrating depth sensors into their image processing pipelines.",
+                "Given the increasing availability of RGB-D devices, our findings are relevant and timely.",
+                "Our results in Sec.",
+                "5.1 demonstrated that unreliable depth measurements do not negatively impact our RGBD Shift-Net model compared to a baseline model that does not use depth inputs.",
+                "Nevertheless, these results may not generalize to other depth sensors, as the depth maps from the iPhone’s ARKit, enhanced with monocular depth, might be more robust against highly reflective and absorbent surfaces.",
+                "Additionally, the depth resolution in the DAVIDE dataset is relatively low compared to the image resolution and those offered by other sensors in the market.",
+                "For instance, Figure 9 illustrates the lack of sharp details in our sensed depth compared to the depth map obtained from pure monocular depth estimation with the sharp RGB image.",
+                "Despite this lower resolution, our RGBD Shift-Net model still benefits from the available depth information.",
+                "We showed that combining our DaT block with the GSS block results in the most effective model for depth-aware video deblurring in Sec.",
+                "Notwithstanding, such depth injection methods increase the computational complexity by 53.8% (for frames) and the number of parameters by 36.7% compared to the RGB-only architecture (refer to Table 2 ).",
+                "Although this additional complexity may restrict their use in real-time or resource-limited environments, it remains significantly lower than other SotA methods like VRT or RVRT."
+            ]
+        },
+        "3": {
+            "5.3": [
+                "For faster training times the ablation studies were made using a smaller version of Shift-Net (stack sizes , , , and ).",
+                "Ablation performances are reported for DAVIDE validation data to ensure that the test set results in Sec.",
+                "5.1 and Sec.",
+                "5.2 are unbiased.",
+                "We compared the effectiveness of our depth fusion method in Sec.",
+                "4.2 against competitive approaches.",
+                "As a baseline, we considered a simple fusion block where the depth and RGB features are simply concatenated and then processed by a convolution layer.",
+                "This model is referred to as ’Concat+Conv’.",
+                "In addition, we included the original SFT and DAM blocks in DGN [21 ] and DAST-Net[64 ] since our DaT is partially inspired by those.",
+                "Each model was trained three times, and the mean and standard deviation results are summarized in Table 3 .",
+                "The results show slightly better performance for DaT and GSS improves all except DAM.",
+                "Another important aspect is whether the noisy measurements from a depth sensor provide advantage over monocular depth.",
+                "Two variants of monocular depth maps were generated with the Kim et al.",
+                "[16 ] method.",
+                "Monocular depth estimated from blurry inputs represents a more realistic case while monocular depth from the sharp RGB represents an ideal case as it uses the ground truth frames.",
+                "Kim et al.",
+                "was used since its code is publicly available and obtains high performance on multiple datasets.",
+                "In particular, we used pre-trained weights from the NYUv2 dataset [39 ].",
+                "The results in Table 4 verify that including real depth measurements is beneficial for deblurring.",
+                "Moreover, the superior results with sharp monocular depth (’ideal case’) indicate that sharp details might be more critical than depth per se.",
+                "These findings are illustrated in Figure 9 .",
+                "† ideal case as the sharp inputs are also groundtruth"
+            ]
+        },
+        "4": {
+            "5.3": [
+                "For faster training times the ablation studies were made using a smaller version of Shift-Net (stack sizes , , , and ).",
+                "Ablation performances are reported for DAVIDE validation data to ensure that the test set results in Sec.",
+                "5.1 and Sec.",
+                "5.2 are unbiased.",
+                "We compared the effectiveness of our depth fusion method in Sec.",
+                "4.2 against competitive approaches.",
+                "As a baseline, we considered a simple fusion block where the depth and RGB features are simply concatenated and then processed by a convolution layer.",
+                "This model is referred to as ’Concat+Conv’.",
+                "In addition, we included the original SFT and DAM blocks in DGN [21 ] and DAST-Net[64 ] since our DaT is partially inspired by those.",
+                "Each model was trained three times, and the mean and standard deviation results are summarized in Table 3 .",
+                "The results show slightly better performance for DaT and GSS improves all except DAM.",
+                "Another important aspect is whether the noisy measurements from a depth sensor provide advantage over monocular depth.",
+                "Two variants of monocular depth maps were generated with the Kim et al.",
+                "[16 ] method.",
+                "Monocular depth estimated from blurry inputs represents a more realistic case while monocular depth from the sharp RGB represents an ideal case as it uses the ground truth frames.",
+                "Kim et al.",
+                "was used since its code is publicly available and obtains high performance on multiple datasets.",
+                "In particular, we used pre-trained weights from the NYUv2 dataset [39 ].",
+                "The results in Table 4 verify that including real depth measurements is beneficial for deblurring.",
+                "Moreover, the superior results with sharp monocular depth (’ideal case’) indicate that sharp details might be more critical than depth per se.",
+                "These findings are illustrated in Figure 9 .",
+                "† ideal case as the sharp inputs are also groundtruth"
+            ]
+        },
+        "5": {}
+    },
+    "image_result": {
+        "5": {
+            "5.1": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "6(a)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17
+                ]
+            }
+        },
+        "6(b)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17
+                ]
+            }
+        },
+        "7(a)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    20,
+                    21,
+                    22,
+                    23
+                ]
+            }
+        },
+        "7(b)": {
+            "5.1": {
+                "related_sentences_ids": [
+                    22,
+                    23
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "3.4": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "2": {
+            "5.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16
+                ]
+            },
+            "6": {
+                "related_sentences_ids": [
+                    11
+                ]
+            }
+        },
+        "3": {
+            "5.3": {
+                "related_sentences_ids": [
+                    4,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "4": {
+            "5.3": {
+                "related_sentences_ids": [
+                    16,
+                    17,
+                    18,
+                    19,
+                    20
+                ]
+            }
+        }
+    }
+}

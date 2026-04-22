@@ -1,0 +1,900 @@
+{
+    "title": "EasyST: A Simple Framework for Spatio-Temporal Prediction",
+    "abstract": "Spatio-temporal prediction is a crucial research area in data-driven urban computing, with implications for transportation, public safety, and environmental monitoring. However, scalability and generalization challenges remain significant obstacles. Advanced models often rely on Graph Neural Networks to encode spatial and temporal correlations, but struggle with the increased complexity of large-scale datasets. The recursive GNN-based message passing schemes used in these models hinder their training and deployment in real-life urban sensing scenarios. Moreover, long-spanning large-scale spatio-temporal data introduce distribution shifts, necessitating improved generalization performance. To address these challenges, we propose a simple framework for spatio-temporal prediction - EasyST paradigm. It learns lightweight and robust Multi-Layer Perceptrons (MLPs) by effectively distilling knowledge from complex spatio-temporal GNNs. We ensure robust knowledge distillation by integrating the spatio-temporal information bottleneck with teacher-bounded regression loss, filtering out task-irrelevant noise and avoiding erroneous guidance. We further enhance the generalization ability of the student model by incorporating spatial and temporal prompts to provide downstream task contexts. Evaluation on three spatio-temporal datasets for urban computing tasks demonstrates that EasyST surpasses state-of-the-art approaches in terms of efficiency and accuracy.\nThe implementation code is available at: https://github.com/HKUDS/EasyST.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Spatio-temporal prediction is the ability to analyze and model the complex relationships between spatial and temporal data. This involves understanding how different spatial features (e.g., location, distance, and connectivity) and temporal features (e.g., time of day, seasonality, and trends) interact with each other to produce dynamic patterns and trends over time. By accurately predicting these patterns and trends, spatio-temporal prediction enables a wide range of applications in urban computing. For example, in transportation, it can be used to predict traffic flow and congestion patterns, optimize traffic signal timing, and improve route planning for public transit systems (zheng2020gman,  ###reference_b41###). In public safety, it can be used to predict crime hotspots and allocate police resources more effectively (xia2021spatial,  ###reference_b26###). In environmental monitoring, it can be used to predict air and water quality, monitor the spread of pollutants, and predict the impact of climate change (yi2018deep,  ###reference_b33###).\nTraditional spatio-temporal forecasting techniques often overlook spatial dependencies present in data (DMVST-Net,  ###reference_b32###; STDN,  ###reference_b31###; ST-MetaNet,  ###reference_b17###; ConvLSTM,  ###reference_b19###). The emergence of Graph Neural Network (GNN)-based models (STGCN,  ###reference_b34###; STGODE,  ###reference_b7###; DMSTGCN,  ###reference_b11###; MTGNN,  ###reference_b24###) are motivated by the need to capture high-order spatial relationships between different locations, thereby enhancing the forecasting accuracy. By incorporating multiple graph convolutional or attention layers with recursively message passing frameworks, these models can model the interactions among spatially connected nodes (STMGCN,  ###reference_b9###). However, two key challenges hinder the performance of existing solutions in GNN-based spatio-temporal forecasting:\nScalability. Spatio-temporal prediction often involves large-scale datasets with complex spatial and temporal relationships. However, the computational complexity of GNNs can become prohibitive in such cases. Specifically, GNN-based models for spatio-temporal prediction can be computationally demanding and memory-intensive due to the large-scale spatio-temporal graph they need to handle.\nGeneralization. Spatio-temporal prediction models need to generalize well to unseen data and adapt to distribution shifts that occur over time due to various factors, such as changes in the environment, human behavior, or other external factors (zhou2023maintaining,  ###reference_b43###). These distribution shifts can lead to a significant decrease in the performance of spatio-temporal prediction models (zhang2022dynamic,  ###reference_b40###). Therefore, it’s important to consider spatio-temporal data distribution shift to ensure that models can adapt to changes in the underlying distribution and maintain their accuracy over time.\nContribution. To tackle the aforementioned challenges, we propose a simple framework for spatio-temporal prediction (EasyST) that enables the transfer of knowledge from a larger, more complex teacher spatio-temporal GNN to a smaller, more efficient student model. This compression improves model scalability and efficiency, allowing for faster training and inference on resource-constrained systems in dealing with large-scale spatio-temporal data. Simultaneously, we focus on capturing and modeling the accurate and invariant temporal and spatial dependencies to enhance generalization capabilities. This enables the lightweight student model i) to be robust against noisy or irrelevant information after knowledge distillation from the teacher GNN; and ii) to adapt to distribution shifts when dealing with downstream unseen spatio-temporal data.\nIn the realm of spatio-temporal predictions, two types of noise can hinder the effectiveness of knowledge distillation: errors or inconsistencies in the teacher model’s predictions and shifts in data distribution between training and testing data. Mitigating these biases in the teacher model’s predictions and effectively handling data distribution shifts are crucial for achieving successful spatio-temporal knowledge distillation. This process holds the potential to improve the scalability and efficiency of spatio-temporal prediction models while enhancing their generalization capabilities. To accomplish this, we incorporate the principle of the spatio-temporal information bottleneck into the knowledge distillation framework, aiming to enhance model generalization and robustness. To prevent the student model from being misled by erroneous regression results from the teacher model, we employ a teacher-bounded regression loss for robust knowledge alignment.\nAdditionally, to further enhance the student model’s performance on downstream tasks by incorporating spatio-temporal contextual information, we utilize spatio-temporal prompt learning. This approach allows us to provide explicit cues that guide the model in capturing spatial and temporal patterns in unseen data, effectively imparting task-specific knowledge to the compressed model. The evaluation results demonstrate the effectiveness of our proposed method, which has the potential to significantly improve efficiency and accuracy in various spatio-temporal prediction tasks in urban computing domains."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Related Work",
+            "text": "Spatio-Temporal Forecasting.\nIn recent years, there have been significant advancements in spatio-temporal prediction within the domain of urban intelligence. This field enables accurate forecasting of complex phenomena such as traffic flow, air quality, and urban outliers. Researchers have developed a range of neural network techniques, including convolutional neural networks (CNNs) (ST-ResNet,  ###reference_b36###; DeepST,  ###reference_b37###), as well as graph neural networks (GNNs) (ASTGCN,  ###reference_b10###; GMAN,  ###reference_b42###; DMSTGCN,  ###reference_b11###). Moreover, recent self-supervised spatio-temporal learning methods (e.g., ST-SSL (STSSL,  ###reference_b14###) and AutoST (zhang2023automated,  ###reference_b38###)) have shown great promise in capturing complex spatio-temporal patterns, especially in scenarios with sparse data. However, SOTA approaches still face challenges in terms of scalability and computational complexity when dealing with large-scale spatio-temporal graphs. Additionally, it is crucial for spatio-temporal prediction models to adapt well to distribution shifts over time in order to maintain their accuracy. This work aims to address these challenges by developing efficient and robust spatio-temporal forecasting frameworks.\nKnowledge Distillation on General Graphs.\nResearch on knowledge distillation (KD) for graph-based models has gained significant attention in recent years (zhang2021graph,  ###reference_b39###). The proposed paradigms of knowledge distillation can be grouped into two categories: i) Logits Distillation involves using logits as indicators of the inputs for the final softmax function, which represent the predicted probabilities. In the context of graph-based KD models, the primary objective is to minimize the difference between the probability distributions or scores of a teacher model and a student model. Noteworthy works that leverage logits in knowledge distillation for graphs include TinyGNN (TinyGNN,  ###reference_b27###), CPF (CPF,  ###reference_b28###), and GFKD (GFKD,  ###reference_b6###). ii) Structures Distillation aims to preserve and distill either local structure information (e.g., LSP (LSP,  ###reference_b30###), FreeKD (FreeKD,  ###reference_b8###), GNN-SD (GNN-SD,  ###reference_b3###)) or global structure information (e.g., CKD (CKD,  ###reference_b23###), GKD (GKD,  ###reference_b29###)) from a teacher model to a student model. Notable examples in this category include T2-GNN (T2-GNN,  ###reference_b13###), SAIL (SAIL,  ###reference_b35###), and GraphAKD (GraphAKD,  ###reference_b12###). Drawing upon prior research, this study capitalizes on the benefits of KD to improve spatio-temporal prediction tasks. The objective is to streamline the process by employing a lightweight yet effective model. A significant contribution of this work lies in the novel integration of the spatio-temporal information bottleneck into the KD framework. By doing so, the model effectively mitigates the impact of noise through debiased knowledge transfer."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Preliminaries",
+            "text": "Spatio-Temporal Units. Different urban downstream tasks may employ varying strategies for generating spatio-temporal units. For instance, in the domain of crime forecasting, the urban geographical space is often partitioned into  grids, where each grid represents a distinct region . Spatio-temporal signals, such as crime counts, are then collected from each grid at previous  time intervals. On the other hand, when modeling traffic data, spatio-temporal traffic volume signals are gathered using a network of sensors (e.g., ), with data recorded at specific time intervals ().\nSpatio-Temporal Graph Forecasting. The utilization of a Spatio-Temporal Graph (STG)  provides an effective means of capturing the relationships among different spatio-temporal units. In this context,  is the collection of nodes (e.g., regions or sensors) and  denotes the set of edges that connect these nodes. The adjacency matrix,  (where ), captures the relationships between the nodes in the spatio-temporal graph.  represents the STG features, which encompass spatio-temporal signals such as traffic flow or crime counts. Here,  signifies the number of time steps, while  denotes the number of features associated with each node. This graph-based structure allows for an efficient characterization of spatial and temporal relationships, enabling a comprehensive analysis of the underlying urban dynamics. Our goal in STG prediction is to learn a function, denoted as , that can forecast the future STG signals (i.e., ) for the next  steps based on the available information from  historical frames."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Methodology",
+            "text": "In this section, we present our EasyST along with its technical details, as shown in Figure 1  ###reference_###. Throughout this section, subscripts are used to represent matrix indices, while superscripts are employed to indicate specific distinguishing labels, unless stated otherwise."
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Knowledge Distillation with Spatio-Temporal GNNs",
+            "text": "The effectiveness of spatio-temporal GNNs heavily relies on complex network models with recursive message passing schemes. In our EasyST, we aim to overcome this complexity by transferring the soft-label supervision from a large teacher model to a lightweight student model, while still preserving strong performance in spatio-temporal prediction. The teacher spatio-temporal GNN provides supervision through spatio-temporal signals (i.e., ), and it generates predictive labels (i.e., ). Our goal is to distill the valuable knowledge embedded in the GNN teacher and effectively transfer it to a simpler MLP, enabling more efficient and streamlined learning.\nThe prediction of the student MLP is denoted as . We introduce the trade-off coefficient  to balance the two terms in our objective. The first term, , represents the predictive MAE-based or MSE-based loss function used in the original STG forecasting tasks. However, when it comes to knowledge distillation, the second term, , which aims to bring the student’s predictions closer to the teacher’s results, requires careful reconsideration, especially for regression tasks. In the following subsection, we will present our well-designed objective that addresses this issue.\n###figure_1###"
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Robust Knowledge Transfer with Information Bottleneck",
+            "text": "In the context of spatio-temporal predictions, the presence of two types of noise can indeed have a detrimental impact on the effectiveness of the knowledge distillation process. The predictions produced by the teacher model can be prone to errors or inconsistencies, which can misguide the knowledge transfer paradigm during the distillation process. Additionally, the presence of data distribution shift between the training and test data can pose a challenge for knowledge distillation. This can result in the student model struggling to identify relevant information for the downstream prediction task. As a result, addressing bias in the teacher model’s predictions and handling data distribution shift are important considerations for successful spatio-temporal knowledge distillation.\nTo address the above challenges, we enhance our spatio-temporal knowledge distillation paradigm with Information Bottleneck principle (IB), to improve the model generalization and robustness. In particular, our objective of our framework in information compression is to generate compressed representations of input data that retains the invariant and most relevant information while discarding unnecessary or redundant information. Formally, we aim to minimize the objective by considering the student’s predictions, denoted as , the teacher’s predictions, denoted as , the ground-truth result, denoted as , and the input spatio-temporal features, denoted as .\nThe hidden representation, denoted as , represents the encoded information of the input  in the student model. To incorporate certain constraints in the objective function, we introduce Lagrange multipliers  and . In our IB-enhanced knowledge distillation paradigm, we conduct two channels of distillation. The first channel aligns the predictions of the teacher model with those of the student model, while the second channel aligns the predictions of the student model with the downstream labels. By striking a balance between compression and relevance, our framework enables the discovery of compressed representations that capture the most salient and informative aspects of the data, while discarding irrelevant or redundant information."
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1. Variational Bounds our IB Mechanism",
+            "text": "Since directly computing the mutual information terms , , and  is intractable, we resort to using variational bounds to estimate each term in the objective, as motivated by the work (VIB,  ###reference_b1###). Concerning the lower bound of , its formalization can be expressed as follows:\nAs we always have , we can obtain that:\nThe variational approximations  and  are used to approximate the true distributions  and , respectively. These approximations aim to closely match the ground-truth result  and mimic the behavior of the teacher model  based on the hidden embeddings . As for the upper bound of , we can express it as follows:\nSince we always have , the following equation can be derived:\nThe variational approximation  is used to approximate the marginal distribution . In our spatio-temporal IB paradigm, the objective to be minimized is given by Equation 3  ###reference_###."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2. Spatio-Temporal IB Instantiating",
+            "text": "To instantiate the objective in Eq 8  ###reference_###, we characterize the following distributions: , , , and . These distributions play a crucial role in defining and instantiating the objective in Eq 8  ###reference_###, allowing us to optimize the model based on the information bottleneck principle.\nEncoder with . To obtain the mean and variance matrices of the distribution of  from the input feature , we employ a Multilayer Perceptron (MLP) encoder . The formulation is:\nDecoder with  and . After obtaining the distribution of  with mean () and variance () matrices, we utilize the reparameterization trick to sample from this learned distribution and obtain the hidden representation . The reparameterization is given by , where  is a stochastic noise sampled from a standard normal distribution (). Subsequently, we decode the obtained  using an MLP decoder  to generate the final prediction :\nFor tasks involving discrete predictions, such as classification, the cross-entropy loss is commonly used to maximize the likelihood in the first term of Equation 3  ###reference_###. On the other hand, for regression tasks with continuous predictions, Equation 2  ###reference_### is employed, utilizing mean squared error (MSE) or mean absolute error (MAE) to maximize the likelihood. This choice of loss function depends on the nature of the prediction task and the type of output being considered.\nMarginal Distribution Control with . In our approach, we assume the prior marginal distribution of  to be a standard Gaussian distribution . This choice is inspired by the spirit of variational auto-encoders (VAE) as discussed in the work (VAE,  ###reference_b16###). Consequently, for the KL-divergence term in Equation 3  ###reference_###, we can express it as follows:"
+        },
+        {
+            "section_id": "4.2.3",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.3. Teacher-Bounded Regression Loss",
+            "text": "To effectively control the knowledge distillation process for regression tasks, a teacher-bounded regression loss  is employed as the knowledge distillation loss . The purpose of this approach is to prevent the student model from being misled by deterministic yet erroneous regression results generated by the teacher model. The formulation of the teacher-bounded regression loss  is:\nThe symbol  represents any standard regression loss, such as mean absolute error (MAE) or mean squared error (MSE). The threshold  is used to control the knowledge transfer process. The vectors , , and  correspond to the predictions of the student, the teacher, and the ground truth, respectively. In detail, the student model does not directly take the teacher’s predictions as its target but instead treats them as an upper bound. The objective of the student model is to approach the ground truth results and closely mimic the behavior of the teacher model. However, once the student model’s performance surpasses that of the teacher model by a certain degree (exceeding the threshold ), it no longer incurs additional penalties for knowledge distillation. To conclude, we extend the original KD loss, which is constrained by the proposed spatio-temporal IB principle, resulting in a robust and generalizable KD framework. Our objective is to minimize the following function :"
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "4.3. Spatio-Temporal Context Learning with Prompts",
+            "text": "To infuse the spatio-temporal contextual information into the student model from downstream tasks, we leverage spatio-temporal prompt learning as a mechanism to impart task-specific knowledge to the compressed model. These prompts serve as explicit cues that guide the model in capturing data-specific spatial and temporal patterns. We incorporate the following spatio-temporal prompts:\nSpatial Prompt. The diverse nodes present in the spatio-temporal graph showcase distinct global spatial characteristics, which are closely linked to the functional regions (e.g., commercial and residential areas) they represent in urban geographical space. To effectively model this essential feature, we introduce a learnable spatial prompt denoted as , where  denotes the number of nodes (e.g., regions, sensors) within the spatio-temporal graph. This spatial prompt enables us to incorporate and encode the unique spatial characteristics associated with each spatial units.\nTemporal Prompt. To further enhance the student’s temporal awareness, we incorporate two temporal prompts into the model, taking inspiration from previous works (STID,  ###reference_b18###; GraphWaveNet,  ###reference_b25###). These prompts include the ”time of day” prompt, represented by , and the ”day of week” prompt, represented by . The dimensionality of the ”time of day” prompt is set to , corresponding to 5-minute intervals, while the ”day of week” prompt has a dimensionality of  to represent the seven days of the week.\nSpatio-Temporal Transitional Prompt.\nThe spatial and temporal dependencies among nodes in the spatio-temporal graph can vary across different time periods, often reflecting daily mobility patterns, such as peak traffic during morning and evening rush hours in residential areas due to commuting. Consequently, it becomes crucial to learn spatio-temporal context with transitional prompts for different timestamps. However, this task can be time-consuming and resource-intensive, particularly when dealing with large-scale datasets. Taking inspiration from the work(DMSTGCN,  ###reference_b11###), we tackle this challenge by scaling all timestamps to represent a single day. We then employ Tucker decomposition (tucker,  ###reference_b22###) to learn the dynamic spatio-temporal transitional prompt for each node at all timestamps within a day, denoted as .\nLet  represent the Tucker core tensor with a Tucker dimension of . We define  to represent the temporal prompts, and  to represent prompts for spatial locations. Additionally,  and  indicate the intermediate and final prompts for spatio-temporal transitional patterns, respectively.\nInformation Fusion with Spatio-Temporal Prompts and Representations. To summarize, we aggregate spatio-temporal information from both prompts and latent representations to create the input  for the information bottleneck-regularize student model. The formal expression is:\nHere, , where , refers to fully-connected layers that map all embeddings to the same dimensional space. The terms , , and  represent the learnable spatio-temporal prompts queried by the input ”time of day” and ”day of week” indices of the STG. After passing the student model according to Equations 9  ###reference_### and 10  ###reference_###, we optimize our EasyST using Equation 13  ###reference_###. For a more detailed explanation of the learning process of our EasyST framework, please refer to the Supplementary Materials."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "4.4. In-depth Discussion of our Proposed EasyST Framework",
+            "text": ""
+        },
+        {
+            "section_id": "4.4.1",
+            "parent_section_id": "4.4",
+            "section_name": "4.4.1. Rationale Analysis of EasyST’s Robustness",
+            "text": "Previous methods for knowledge distillation (KD) on vanilla graphs have mainly focused on robustness in handling noise. For example, NOSMOG (NOSMOG,  ###reference_b21###) uses adversarial training to ensure that the student model is resilient to feature noise during KD. Similarly, GCRD (GCRD,  ###reference_b15###) uses self-supervised contrastive learning to enhance robustness. However, our model takes a unique approach by prioritizing information control to achieve robust KD. The information control process within our KD framework plays a crucial role in determining the inherent robustness of KD. In our proposed spatio-temporal IB principle, our EasyST aims to achieve simultaneous alignment of the encoded hidden representations  with both the ground-truth  and the teacher’s predictions  while reducing their correlation with the input spatio-temporal graph (STG) features . We posit that the input STG features are prone to noise originating from various sources, such as sensor malfunctions and inherent spatio-temporal distribution shifts. By mitigating the correlation between the hidden representations and the input features, our EasyST effectively captures environment-invariant information during the student encoding and teacher distillation process, thereby facilitating robust learning (VIB,  ###reference_b1###).\nDuring the training stage, we optimize the loss function expressed in Equation 13  ###reference_###. The first term of the loss function aims to minimize the discrepancy between the predicted outputs of the student model and the ground-truth labels. The second term of the loss function minimizes the difference between the student’s predictions and the teacher’s predictions, promoting knowledge transfer from the teacher model to the student. The third term aims to reduce the correlation with the input spatio-temporal features. By jointly optimizing these terms, our model achieves robust KD by aligning the hidden representations with both the desired outputs and the teacher’s knowledge while reducing their dependence on noisy input features."
+        },
+        {
+            "section_id": "4.4.2",
+            "parent_section_id": "4.4",
+            "section_name": "4.4.2. Model Complexity Analysis",
+            "text": "In this analysis, we compare the time complexity of our EasyST with other state-of-the-art baselines. In many advanced STGNN models, Graph Convolutional Networks (GCNs) and self-attention mechanisms are commonly used to capture spatial correlations. Let’s consider an L-layer GCN with fixed hidden features of size . In STGNNs that utilize a predefined adjacency matrix, the time complexity is approximately . However, when an adaptive adjacency matrix is employed to enhance performance, the complexity becomes approximately . Regarding the self-attention mechanism, models typically require  time complexity to compute the query, key, and value matrices. On the other hand, previous approaches often incorporate Temporal Convolutional Networks (TCNs) and self-attention to capture temporal dependencies. For an L-layer TCN with hidden feature dimension , STGNNs require approximately  time complexity. In the case of self-attention, the time complexity for calculating the query, key, and value matrices is approximately . In contrast, our EasyST captures spatial and temporal correlations using a unified encoder-decoder MLP with a hidden dimension of , input dimension of , and output dimension of . Therefore, the overall time complexity of our unified model is approximately .\nTheoretically speaking, our EasyST exhibits significant computational complexity advantages compared to advanced STGNNs, thanks to its lightweight MLP architecture."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "4.5. Learning Process of the EasyST",
+            "text": "We present detailed learning process of our EasyST in Algorithm 1  ###reference_###."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Evaluation",
+            "text": "To assess the effectiveness of our EasyST model, our experiments are designed to address the following research questions:\nRQ1: How does the proposed EasyST framework perform compare to state-of-the-art baselines on different experimental datasets?\nRQ2: To what extent do the various sub-modules of the proposed EasyST framework contribute to the overall performance?\nRQ3: How scalable is our EasyST for large-scale spatio-temporal prediction?\nRQ4: What is the generalization and robustness performance of our EasyST?\nRQ5: How does EasyST perform with different teacher STGNNs?\nRQ6: How do various hyperparameter settings influence EasyST’s performance?\nRQ7: How is the model interpretation ability of our EasyST?"
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "5.1. Experimental Settings",
+            "text": ""
+        },
+        {
+            "section_id": "5.1.1",
+            "parent_section_id": "5.1",
+            "section_name": "5.1.1. Experimental Datasets",
+            "text": "To evaluate the effectiveness of our model in large-scale spatio-temporal prediction, we employ urban sensing datasets for three distinct tasks: traffic flow prediction, crime forecasting and weather prediction. i) Traffic Data. PEMS is a traffic dataset collected from the California Performance of Transportation (PeMS) project. It consists of data from 1481 sensors, with a time interval of 5 minutes. The dataset spans from Sep 1, 2022, to Feb 28, 2023. ii) Crime Data. CHI-Crime is a crime dataset obtained from crime reporting platforms in Chicago. For this dataset, we divide the city of Chicago into spatial units of size , resulting in a total of 1470 grids. The time interval for this dataset is 1 day, covering the period from Jan 1, 2002, to Dec 31, 2022. ii) Weather Data. This is a weather dataset released by (Weather2k,  ###reference_b44###). It comprises data from 1866 sensors, with a temporal resolution of 1 hour. The dataset spans from Jan 1, 2017, to Aug 31, 2021.\nTo show the superiority of our EasyST more intuitively, we also evaluate it on the public dataset PEMS-4."
+        },
+        {
+            "section_id": "5.1.2",
+            "parent_section_id": "5.1",
+            "section_name": "5.1.2. Evaluation Protocols",
+            "text": "To ensure a fair comparison, we divided the three datasets into a ratio of 6:2:2 for training, validation, and testing, respectively. For traffic prediction, we specifically focused on the flow variable to perform our predictions. For crime forecasting, we select four specific crime types for our analysis. In the task of weather prediction, our attention was directed towards the vertical visibility variable. To evaluate the performance of our model, we utilized three commonly adopted evaluation metrics: Mean Absolute Error (MAE), Root Mean Squared Error (RMSE), and Mean Absolute Percentage Error (MAPE)."
+        },
+        {
+            "section_id": "5.1.3",
+            "parent_section_id": "5.1",
+            "section_name": "5.1.3. Compared Baseline Methods",
+            "text": "We conducted a comparative analysis of our model against 12 state-of-the-art baselines. The baseline models include: (1) Statistical Approach: HI (HI,  ###reference_b4###); (2) Conventional Deep Learning Models: MLP, FC-LSTM (FCLSTM,  ###reference_b20###); (3) GNN-based Methods: STGCN (STGCN,  ###reference_b34###), GWN (GraphWaveNet,  ###reference_b25###), StemGNN (StemGNN,  ###reference_b2###), MTGNN (MTGNN,  ###reference_b24###); (4) Dynamic Graph-based Model: DMSTGCN (DMSTGCN,  ###reference_b11###); (5) Attention-based Method: ASTGCN (ASTGCN,  ###reference_b10###); (6) Hybrid Learning Model: ST-Norm (STNorm,  ###reference_b5###), STID (STID,  ###reference_b18###); (7) Self-Supervised Learning Approach: ST-SSL (STSSL,  ###reference_b14###)."
+        },
+        {
+            "section_id": "5.1.4",
+            "parent_section_id": "5.1",
+            "section_name": "5.1.4. Implementation Details",
+            "text": "The batch size for handling spatio-temporal data is set to 32. For model training, we initialize the learning rate at 0.002 and apply a decay factor of 0.5 with decay steps occurring at epochs 1, 50, and 100. Regarding the model’s hyperparameters, , ,  are chosen from (0.0, 1.0) to appropriately balance the various loss components. We designate the hidden dimension  as 64, while the threshold  for the bounded loss is determined as 0.1. In terms of the input-output sequence lengths for spatio-temporal prediction, we utilize the following configurations: i) Traffic forecasting: 12 historical time steps (1 hour) and 12 prediction time steps (1 hour). ii) Crime prediction: 30 historical time steps (1 month) and 1 prediction time step (1 day). ii) Weather prediction: 12 historical time steps (12 hours) and 12 prediction time steps (12 hours)."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "5.2. Performance Comparison (RQ1)",
+            "text": "Table 1  ###reference_### presents the comparison results of our EasyST with state-of-the-art baselines on traffic, crime and weather information, evaluating its effectiveness. The best-performing model’s results are highlighted in bold for each dataset.\nBased on these results, we have the following observations:\n###figure_2### ###figure_3### Overall Superiority of our EasyST. Overall, our EasyST has consistently demonstrated superior performance compared to various baselines, validating the effectiveness of our approach in modeling spatio-temporal correlations. The design of our IB-based spatio-temporal knowledge distillation paradigm enables the student MLP to inherit rich spatio-temporal knowledge from the teacher STGNN while avoiding erroneous guidance and potential noise from the teacher.\nComparing to State-of-the-arts. Compared to GNN-based models like STGCN, GWN, StemGNN and MTGNN, our EasyST achieves significant improvements in predictive performance. The IB-constraint knowledge distillation architecture via teacher-bounded regression loss extracts valuable spatio-temporal correlations from the teacher STGNN, filtering out task-irrelevant information. The performance gap with dynamic graph-based model (e.g., DMSTGCN) highlights the effectiveness of leveraging the in-context spatio-temporal prompts to capture static spatial and temporal correlations as well as dynamic spatio-temporal transitional patterns simultaneously. Compared to attention-based models (e.g., ASTGCN) and advanced hybrid learning solutions (e.g., ST-Norm, STID), the performance improvements confirms that the distilled knowledge by our EasyST framework and learned spatio-temporal prompts could model more fine-grained and accurate spatio-temporal dependencies. Furthermore, the robust knowledge transferring with IB principle plays a crucial role in improving performance comparing our EasyST with the self-supervised approach like ST-SSL.\nVisualization of predictions. We compare the predictions of our EasyST with those of DMSTGCN and MTGNN, as well as the ground-truth values, using the PEMS traffic data. The results are visualized in Figure 2  ###reference_###, where each figure represents a time span of one day and consists of 288 time steps. It can be observed that our EasyST can better fit the ground-truth at points of dramatic changes in traffic flow, demonstrating that our EasyST captures more fine-grained spatio-temporal patterns."
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "5.3. Model Ablation Study (RQ2)",
+            "text": "To verify the effectiveness of the designed modules, we perform comprehensive ablation experiments on key components of our model. The experimental results on three datasets are presented in Table 2  ###reference_###. Accordingly, we have the following observations:\nSpatio-Temporal Prompt Learning. We conduct experiments to remove the spatial, temporal and transitional prompts and generate three variants: ”w/o-S-Pro”, ”w/o-T-Pro”, ”w/o-Tran-Pro”, respectively. The results of these experiments show that all three types of prompts improve the model performance by injecting informative spatio-temporal contexts from the downstream tasks.\nSpatio-Temporal IB. We exclude the spatio-temporal IB module to create a model variant: ”w/o-IB”. Upon comparing the results across the three datasets, we note that the presence of our IB module enables the student model to extract and filter significant information in assisting the downstream spatio-temporal predictions, thereby improving generalization during the encoding and knowledge distillation. This effect is particularly pronounced in the sparse crime data.\nTeacher-Bounded Regression Loss. We substitute the bounded loss with the regular KD loss, specifically using the MAE loss (), to create a model variant called ”w/o-TB”. Upon evaluation, we have observed a notable decrease in the performance of our EasyST. This outcome suggests that our teacher-bounded loss for alignment can effectively alleviate to transfer erroneous information from the teacher model to the student model.\nSpatio-Temporal Knowledge Distillation. To assess the effectiveness of our KD paradigm, we generate a model variant called ”w/o-KD” by removing the knowledge distillation component. Upon evaluation, we have observed a significant decrease in the model’s performance. This observation further solidifies the effectiveness of our proposed framework, highlighting the importance of the spatio-temporal knowledge transfer process in improving the model’s performance."
+        },
+        {
+            "section_id": "5.4",
+            "parent_section_id": "5",
+            "section_name": "5.4. Model Scalability Study (RQ3)",
+            "text": "###figure_4### In order to evaluate the effectiveness and efficiency of our EasyST in addressing large-scale spatio-temporal prediction, we conduct a comparative analysis with state-of-the-art baselines on the forecasting tasks of traffic flow and crimes. The performance and inference time on the test sets of these datasets are presented in Figure 3  ###reference_###. From our analysis, we highlight two observations: (i) Higher Efficiency: Our EasyST achieves significantly faster inference speeds compared to existing SOTA models. This efficiency is attributed to the absence of complex computational units with GNN-based message passing in the lightweight student MLP model, allowing for faster computations without compromising performance. (ii) Superior Prediction Accuracy: The student MLP selectively inherits task-relevant spatio-temporal knowledge from the teacher GNN framework through knowledge distillation with our spatio-temporal IB paradigm and the teacher-bounded loss. These observations underscore the effectiveness and efficiency of our EasyST for large-scale spatio-temporal prediction."
+        },
+        {
+            "section_id": "5.5",
+            "parent_section_id": "5",
+            "section_name": "5.5. Generalization and Robustness Study (RQ4)",
+            "text": "###figure_5### To further validate the robustness and generalization ability of our model, we compare it with baselines under the conditions of noisy and missing data over the PEMS traffic data. Performance w.r.t Data Noise: We artificially introduce noise to the input STG features  by modifying the features as , where  is the noise coefficient, and  is sampled from a Gaussian distribution. We gradually increase the noise coefficient from 0 (original input) to 0.3 (with an increment of 0.05) and compare our model with STGCN, DMSTGCN, and MLP. The results, shown in Figure 4  ###reference_### (top), demonstrate that as the noise coefficient increases, the performance gap between DMSTGCN, MLP, and our model widens. Within the 0-0.2 range, the performance gap between STGCN and our model also continues to increase. This reflects the strong noise resilience of our model, where our spatio-temporal IB paradigm filters out task-irrelevant information. Performance w.r.t Data Missing: We manually set a certain proportion of the input STG features  to zero, simulating the data missing problem in real-world scenarios. The missing ratio is denoted as , where  represents the total number of features in  that are set to zero. By gradually increasing the missing ratio from 0 (original input) to 0.3, Figure 4  ###reference_### (bottom) illustrates that the performance gap between the three comparison models and our model continues to widen. This further verifies the superior ability of our model to learn robust and generalizable representations of STGs using limited features. Additionally, since our model does not require inter-feature message passing like STGNN, the impact of missing features on our model is minimized."
+        },
+        {
+            "section_id": "5.6",
+            "parent_section_id": "5",
+            "section_name": "5.6. Model-agnostic Property Study (RQ5)",
+            "text": "Our EasyST framework is model-agnostic, allowing it to be applied to different teachers. To validate its adaptability, we apply it to 4 STGNN models: STGCN, MTGNN, DMSTGCN, and StemGNN. The results on the traffic dataset are presented in Table 3  ###reference_###. It can be observed that with our framework, the performance of all teacher models is improved, reaching the state-of-the-art level. This improvement can be attributed to our spatio-temporal IB and teacher-bounded loss, which effectively transfer task-relevant spatio-temporal knowledge to the student while filtering out noisy and misleading guidance. As a result, the positive effects of STGNN are maximized within our KD framework.\n###figure_6### ###figure_7### ###figure_8### ###figure_9###"
+        },
+        {
+            "section_id": "5.7",
+            "parent_section_id": "5",
+            "section_name": "5.7. Hyperparameter Investigation (RQ6)",
+            "text": "To analyze the impact of different hyperparameter configurations, we perform additional experiments where we modify a specific hyperparameter while keeping the others at their default values. We focus on four critical hyperparameters and present our experimental findings and observations based on the results obtained from the Weather dataset. The results are illustrated in Figure 6  ###reference_###.\nHere are our detailed experiments and observations:\ni) We conduct a search for the coefficient  in the proposed IB principle, as defined in Equation 13  ###reference_###. The search is performed within the range of . We find that the best performance is achieved when , which corresponds to the midpoint position of the coefficient range.\nii) We explore the impact of varying the threshold  in the bounded Knowledge Distillation (KD) loss, as defined in Equation 12  ###reference_###. The threshold is varied within the range  and the optimal performance is achieved when .\niii) We investigate the influence of the coefficient  in controlling the loss term defined in Equation 13  ###reference_###. The range of values for our experimental search is set to  and the optimal performance is achieved when the coefficient is set to its midpoint, .\niv) We conduct a search for the dimension  of hidden representations in the student MLP, with a range of . We find that the model performs best when the dimension  is set to 64."
+        },
+        {
+            "section_id": "5.8",
+            "parent_section_id": "5",
+            "section_name": "5.8. Model Interpretation Evaluation with Case Study (RQ7)",
+            "text": "To provide further insights into the learned intermediate embeddings of our EasyST and other comparative models, namely DMSTGCN and StemGNN, we visualize these embeddings in Figure 5  ###reference_###.\nThe visualization process involves compressing the learned embeddings into a 2-dimensional space using t-SNE dimension reduction. Subsequently, a scatter plot is generated and smoothed using Gaussian kernel density estimation (KDE) to estimate the distribution of the embeddings. Figure 5  ###reference_### (a) illustrates the results of our EasyST  which effectively allocates different spatial regions or nodes into larger and more distinct sub-spaces. On the other hand, the baseline methods heavily rely on iterative graph information propagation, which leads to over-smoothing of node embeddings and makes them more similar. Upon examining the visualizations of the baseline methods, we observe that the STGNNs tend to over-smooth the spatial region embeddings to a significant extent, resulting in the division of regions into multiple disconnected subspaces that lack cohesion."
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "6. Conclusion",
+            "text": "In our research, we focus on addressing two crucial challenges in large-scale spatio-temporal prediction: efficiency and generalization. To overcome these challenges, we introduce a novel and versatile framework called EasyST, which aims to encode robust and generalizable representations of spatio-temporal graphs. Our framework incorporates the IB principle to enhance the knowledge distillation process by filtering out task-irrelevant noise in the student’s encoding and alignment during knowledge transfer. Moreover, we introduce a spatio-temporal prompt learning component that injects dynamic context from the downstream prediction task. Through extensive experiments, we show that our EasyST surpasses state-of-the-art models in both performance and efficiency."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1. </span>Performance comparison in diverse spatio-temporal forecasting tasks.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T1.1\" style=\"width:390.3pt;height:167.1pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-120.2pt,51.5pt) scale(0.618865139006091,0.618865139006091) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T1.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" colspan=\"2\" id=\"S5.T1.1.1.1.1.1\">Dataset</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T1.1.1.1.1.2\">Traffic</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T1.1.1.1.1.3\">PEMS-04</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T1.1.1.1.1.4\">Crime</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" colspan=\"3\" id=\"S5.T1.1.1.1.1.5\">Weather</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.1\">Model</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.2\">Venue</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.3\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.4\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.5\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.6\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.7\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.8\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.9\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.10\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.2.2.11\">MAPE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.12\">MAE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.13\">RMSE</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T1.1.1.2.2.14\">MAPE</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.1\">HI</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.2\"> -</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.3\">34.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.4\">55.51</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.5\">26.38%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.6\">42.35</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.7\">61.66</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.8\">29.92%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.9\">1.0001</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.10\">1.2221</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.3.1.11\">82.84%</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.12\">6683.05</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.13\">9532.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T1.1.1.3.1.14\">114.35%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.4.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.4.2.1\">MLP</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.4.2.2\"> -</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.3\">19.16</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.4\">33.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.5\">13.69%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.6\">26.34</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.7\">40.53</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.8\">17.53%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.9\">0.8070</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.10\">1.0098</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.4.2.11\">64.92%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.12\">4628.18</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.13\">6854.31</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.4.2.14\">78.34%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.5.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.5.3.1\">FC-LSTM</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.5.3.2\">NeurIPS-14</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.3\">18.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.4\">32.75</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.5.3.5\">13.43%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.6\">23.81</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.7\">36.62</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.5.3.8\">18.12%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.9\">0.8588</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.10\">1.0541</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.5.3.11\">69.72%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.12\">4549.03</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.13\">6895.66</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.5.3.14\">77.99%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.6.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.6.4.1\">ASTGCN</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.6.4.2\">AAAI-19</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.3\">19.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.4\">34.47</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.5\">15.65%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.6\">22.93</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.7\">35.22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.8\">16.56%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.9\">0.6584</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.10\">0.9143</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.6.4.11\">50.84%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.12\">5891.46</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.13\">8037.68</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.6.4.14\">110.61%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.7.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.7.5.1\">STGCN</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.7.5.2\">IJCAI-18</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.3\">15.36</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.4\">28.77</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.7.5.5\">12.37%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.6\">19.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.7\">31.32</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.7.5.8\">13.32%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.9\">0.5749</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.10\">0.8601</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.7.5.11\">44.24%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.12\">3997.19</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.13\">6199.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.7.5.14\">65.25%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.8.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.8.6.1\">GWN</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.8.6.2\">IJCAI-19</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.3\">14.10</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.4\">27.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.5\">9.80%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.6\">19.22</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.7\">30.74</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.8\">12.52%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.9\">0.6860</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.10\">0.9165</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.8.6.11\">55.88%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.12\">3991.24</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.13\">6207.5</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.8.6.14\">65.63%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.9.7\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.9.7.1\">StemGNN</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.9.7.2\">NeurIPS-20</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.3\">13.97</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.4\">27.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.9.7.5\">9.73%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.6\">21.61</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.7\">33.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.9.7.8\">16.10%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.9\">0.7906</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.10\">1.0095</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.9.7.11\">63.69%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.12\">4094.09</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.13\">6370.02</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.9.7.14\">68.43%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.10.8\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.10.8.1\">MTGNN</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.10.8.2\">KDD-20</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.3\">13.53</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.4\">25.73</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.10.8.5\">9.90%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.6\">19.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.7\">32.00</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.10.8.8\">14.04%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.9\">0.6551</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.10\">0.9030</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.10.8.11\">51.85%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.12\">3991.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.13\">6199.61</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.10.8.14\">65.42%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.11.9\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.11.9.1\">ST-Norm</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.11.9.2\">KDD-21</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.3\">13.14</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.4\">25.80</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.11.9.5\">9.52%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.6\">18.96</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.7\">30.98</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.11.9.8\">12.69%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.9\">0.7727</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.10\">1.0264</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.11.9.11\">61.79%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.12\">3996.73</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.13\">6282.06</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.11.9.14\">66.43%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.12.10\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.12.10.1\">DMSTGCN</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.12.10.2\">KDD-21</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.3\">14.50</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.4\">27.86</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.12.10.5\">9.97%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.6\">22.87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.7\">36.05</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.12.10.8\">14.86%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.9\">0.7609</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.10\">0.9778</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.12.10.11\">60.92%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.12\">4257.63</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.13\">6554.1</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.12.10.14\">71.15%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.13.11\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.13.11.1\">STID</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.13.11.2\">CIKM-22</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.3\">12.87</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.4\">25.64</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.13.11.5\">9.86%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.6\">18.91</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.7\">30.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.13.11.8\">12.67%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.9\">0.2337</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.10\">0.6969</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.13.11.11\">11.79%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.12\">3997.92</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.13\">6199.77</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.13.11.14\">65.34%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.14.12\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.14.12.1\">ST-SSL</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T1.1.1.14.12.2\">AAAI-23</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.3\">14.49</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.4\">26.48</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.14.12.5\">12.38%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.6\">20.88</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.7\">32.69</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.14.12.8\">13.95%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.9\">0.3038</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.10\">0.7045</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T1.1.1.14.12.11\">18.59%</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.12\">3991.26</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.13\">6250.69</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T1.1.1.14.12.14\">67.90%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T1.1.1.15.13\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.15.13.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.1.1\">EasyST</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.15.13.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.2.1\">-</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.3.1\">12.70</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.4.1\">25.32</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.15.13.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.5.1\">9.46%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.6.1\">18.69</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.7.1\">30.46</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.15.13.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.8.1\">12.34%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.9.1\">0.2281</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.10.1\">0.6933</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T1.1.1.15.13.11\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.11.1\">10.78%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.12\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.12.1\">3990.07</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.13\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.13.1\">6195.83</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T1.1.1.15.13.14\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T1.1.1.15.13.14.1\">65.08%</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1. Performance comparison in diverse spatio-temporal forecasting tasks."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T2\">\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:80%;\"><span class=\"ltx_tag ltx_tag_table\">Table 2. </span>Ablation study on various spatio-temporal datasets. </figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T2.3\" style=\"width:221.1pt;height:95.6pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-76.8pt,33.2pt) scale(0.589995414501541,0.589995414501541) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T2.3.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.1.1.1\"><span class=\"ltx_text\" id=\"S5.T2.3.1.1.1.1.1\" style=\"font-size:80%;\">Datasets</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T2.3.1.1.1.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.1.1.2.1\" style=\"font-size:80%;\">Traffic</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T2.3.1.1.1.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.1.1.3.1\" style=\"font-size:80%;\">Crime</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" colspan=\"3\" id=\"S5.T2.3.1.1.1.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.1.1.4.1\" style=\"font-size:80%;\">Weather</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.2.2.1\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.1.1\" style=\"font-size:80%;\">Metrics</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.2.2.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.2.1\" style=\"font-size:80%;\">MAE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.2.2.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.3.1\" style=\"font-size:80%;\">RMSE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.2.2.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.4.1\" style=\"font-size:80%;\">MAPE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.2.2.5\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.5.1\" style=\"font-size:80%;\">MAE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.2.2.6\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.6.1\" style=\"font-size:80%;\">RMSE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.2.2.7\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.7.1\" style=\"font-size:80%;\">MAPE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.2.2.8\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.8.1\" style=\"font-size:80%;\">MAE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.2.2.9\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.9.1\" style=\"font-size:80%;\">RMSE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.2.2.10\"><span class=\"ltx_text\" id=\"S5.T2.3.1.2.2.10.1\" style=\"font-size:80%;\">MAPE</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.3.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.3.3.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.1.1\" style=\"font-size:80%;\">EasyST</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.3.3.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.2.1\" style=\"font-size:80%;\">12.70</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.3.3.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.3.1\" style=\"font-size:80%;\">25.32</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.3.3.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.4.1\" style=\"font-size:80%;\">9.46%</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.3.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.5.1\" style=\"font-size:80%;\">0.228</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.3.3.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.6.1\" style=\"font-size:80%;\">0.693</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.3.3.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.7.1\" style=\"font-size:80%;\">10.78%</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.3.3.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.8.1\" style=\"font-size:80%;\">3990.1</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.3.3.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.9.1\" style=\"font-size:80%;\">6195.8</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T2.3.1.3.3.10\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T2.3.1.3.3.10.1\" style=\"font-size:80%;\">65.08%</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.4.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T2.3.1.4.1.1\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T2.3.1.4.1.1.1\" style=\"font-size:80%;\">w/o</em><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.1.2\" style=\"font-size:80%;\">-Tran-Pro</span>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.3.1.4.1.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.2.1\" style=\"font-size:80%;\">12.85</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.3.1.4.1.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.3.1\" style=\"font-size:80%;\">25.41</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.3.1.4.1.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.4.1\" style=\"font-size:80%;\">9.95%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.3.1.4.1.5\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.5.1\" style=\"font-size:80%;\">0.235</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.3.1.4.1.6\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.6.1\" style=\"font-size:80%;\">0.698</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T2.3.1.4.1.7\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.7.1\" style=\"font-size:80%;\">10.80%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.3.1.4.1.8\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.8.1\" style=\"font-size:80%;\">4019.4</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.3.1.4.1.9\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.9.1\" style=\"font-size:80%;\">6196.1</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T2.3.1.4.1.10\"><span class=\"ltx_text\" id=\"S5.T2.3.1.4.1.10.1\" style=\"font-size:80%;\">65.18%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.5.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.3.1.5.2.1\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T2.3.1.5.2.1.1\" style=\"font-size:80%;\">w/o</em><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.1.2\" style=\"font-size:80%;\">-S-Pro</span>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.5.2.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.2.1\" style=\"font-size:80%;\">13.28</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.5.2.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.3.1\" style=\"font-size:80%;\">25.73</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.3.1.5.2.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.4.1\" style=\"font-size:80%;\">9.56%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.5.2.5\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.5.1\" style=\"font-size:80%;\">0.230</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.5.2.6\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.6.1\" style=\"font-size:80%;\">0.778</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.3.1.5.2.7\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.7.1\" style=\"font-size:80%;\">10.80%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.5.2.8\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.8.1\" style=\"font-size:80%;\">4134.5</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.5.2.9\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.9.1\" style=\"font-size:80%;\">6330.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.5.2.10\"><span class=\"ltx_text\" id=\"S5.T2.3.1.5.2.10.1\" style=\"font-size:80%;\">67.35%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.6.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T2.3.1.6.3.1\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T2.3.1.6.3.1.1\" style=\"font-size:80%;\">w/o</em><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.1.2\" style=\"font-size:80%;\">-T-Pro</span>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.6.3.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.2.1\" style=\"font-size:80%;\">13.81</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.6.3.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.3.1\" style=\"font-size:80%;\">26.08</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.3.1.6.3.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.4.1\" style=\"font-size:80%;\">10.52%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.6.3.5\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.5.1\" style=\"font-size:80%;\">0.234</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.6.3.6\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.6.1\" style=\"font-size:80%;\">0.695</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T2.3.1.6.3.7\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.7.1\" style=\"font-size:80%;\">11.40%</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.6.3.8\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.8.1\" style=\"font-size:80%;\">4056.4</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.6.3.9\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.9.1\" style=\"font-size:80%;\">6200.6</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T2.3.1.6.3.10\"><span class=\"ltx_text\" id=\"S5.T2.3.1.6.3.10.1\" style=\"font-size:80%;\">65.85%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.7.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.7.4.1\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T2.3.1.7.4.1.1\" style=\"font-size:80%;\">w/o</em><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.1.2\" style=\"font-size:80%;\">-IB</span>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.7.4.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.2.1\" style=\"font-size:80%;\">12.84</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.7.4.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.3.1\" style=\"font-size:80%;\">25.35</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.7.4.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.4.1\" style=\"font-size:80%;\">9.47%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.7.4.5\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.5.1\" style=\"font-size:80%;\">0.273</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.7.4.6\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.6.1\" style=\"font-size:80%;\">0.719</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.7.4.7\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.7.1\" style=\"font-size:80%;\">15.73%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.7.4.8\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.8.1\" style=\"font-size:80%;\">4006.0</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.7.4.9\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.9.1\" style=\"font-size:80%;\">6196.8</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.7.4.10\"><span class=\"ltx_text\" id=\"S5.T2.3.1.7.4.10.1\" style=\"font-size:80%;\">65.29%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.8.5\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.8.5.1\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T2.3.1.8.5.1.1\" style=\"font-size:80%;\">w/o</em><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.1.2\" style=\"font-size:80%;\">-TB</span>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.8.5.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.2.1\" style=\"font-size:80%;\">13.14</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.8.5.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.3.1\" style=\"font-size:80%;\">25.68</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.8.5.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.4.1\" style=\"font-size:80%;\">10.25%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.8.5.5\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.5.1\" style=\"font-size:80%;\">0.240</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.8.5.6\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.6.1\" style=\"font-size:80%;\">0.700</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.8.5.7\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.7.1\" style=\"font-size:80%;\">11.42%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.8.5.8\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.8.1\" style=\"font-size:80%;\">4085.3</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.8.5.9\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.9.1\" style=\"font-size:80%;\">6198.8</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T2.3.1.8.5.10\"><span class=\"ltx_text\" id=\"S5.T2.3.1.8.5.10.1\" style=\"font-size:80%;\">68.11%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T2.3.1.9.6\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.9.6.1\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.1.1\" style=\"font-size:80%;\">MLP</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T2.3.1.9.6.2\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.2.1\" style=\"font-size:80%;\">19.16</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T2.3.1.9.6.3\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.3.1\" style=\"font-size:80%;\">33.80</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.9.6.4\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.4.1\" style=\"font-size:80%;\">13.69%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T2.3.1.9.6.5\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.5.1\" style=\"font-size:80%;\">0.807</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T2.3.1.9.6.6\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.6.1\" style=\"font-size:80%;\">1.010</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T2.3.1.9.6.7\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.7.1\" style=\"font-size:80%;\">64.92%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T2.3.1.9.6.8\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.8.1\" style=\"font-size:80%;\">4628.2</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T2.3.1.9.6.9\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.9.1\" style=\"font-size:80%;\">6854.3</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_t\" id=\"S5.T2.3.1.9.6.10\"><span class=\"ltx_text\" id=\"S5.T2.3.1.9.6.10.1\" style=\"font-size:80%;\">78.34%</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2. Ablation study on various spatio-temporal datasets. "
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T3\">\n<figcaption class=\"ltx_caption ltx_centering\" style=\"font-size:90%;\"><span class=\"ltx_tag ltx_tag_table\">Table 3. </span>Performance with various teacher models. </figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T3.3\" style=\"width:216.8pt;height:69.5pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-60.0pt,19.2pt) scale(0.643829735829195,0.643829735829195) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S5.T3.3.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S5.T3.3.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.1.1.1\"><span class=\"ltx_text\" id=\"S5.T3.3.1.1.1.1.1\" style=\"font-size:90%;\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" colspan=\"3\" id=\"S5.T3.3.1.1.1.2\"><span class=\"ltx_text\" id=\"S5.T3.3.1.1.1.2.1\" style=\"font-size:90%;\">Traffic</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.1.1.3\"><span class=\"ltx_text\" id=\"S5.T3.3.1.1.1.3.1\" style=\"font-size:90%;\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" colspan=\"3\" id=\"S5.T3.3.1.1.1.4\"><span class=\"ltx_text\" id=\"S5.T3.3.1.1.1.4.1\" style=\"font-size:90%;\">Traffic</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.3.1.2.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.2.2.1\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.1.1\" style=\"font-size:90%;\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.3.1.2.2.2\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.2.1\" style=\"font-size:90%;\">MAE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.3.1.2.2.3\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.3.1\" style=\"font-size:90%;\">RMSE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.2.2.4\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.4.1\" style=\"font-size:90%;\">MAPE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.2.2.5\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.5.1\" style=\"font-size:90%;\">Model</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.3.1.2.2.6\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.6.1\" style=\"font-size:90%;\">MAE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.3.1.2.2.7\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.7.1\" style=\"font-size:90%;\">RMSE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S5.T3.3.1.2.2.8\"><span class=\"ltx_text\" id=\"S5.T3.3.1.2.2.8.1\" style=\"font-size:90%;\">MAPE</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T3.3.1.3.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.3.1.1\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.1.1\" style=\"font-size:90%;\">STGCN</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.3.1.3.1.2\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.2.1\" style=\"font-size:90%;\">15.36</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.3.1.3.1.3\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.3.1\" style=\"font-size:90%;\">28.77</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.3.1.4\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.4.1\" style=\"font-size:90%;\">12.37%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T3.3.1.3.1.5\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.5.1\" style=\"font-size:90%;\">MTGNN</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.3.1.3.1.6\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.6.1\" style=\"font-size:90%;\">13.53</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.3.1.3.1.7\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.7.1\" style=\"font-size:90%;\">25.73</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S5.T3.3.1.3.1.8\"><span class=\"ltx_text\" id=\"S5.T3.3.1.3.1.8.1\" style=\"font-size:90%;\">9.90%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.3.1.4.2\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r\" id=\"S5.T3.3.1.4.2.1\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T3.3.1.4.2.1.1\" style=\"font-size:90%;\">w/</em><span class=\"ltx_text\" id=\"S5.T3.3.1.4.2.1.2\" style=\"font-size:90%;\">-KD</span>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.3.1.4.2.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.4.2.2.1\" style=\"font-size:90%;\">12.70</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.3.1.4.2.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.4.2.3.1\" style=\"font-size:90%;\">25.32</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.3.1.4.2.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.4.2.4.1\" style=\"font-size:90%;\">9.46%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T3.3.1.4.2.5\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T3.3.1.4.2.5.1\" style=\"font-size:90%;\">w/</em><span class=\"ltx_text\" id=\"S5.T3.3.1.4.2.5.2\" style=\"font-size:90%;\">-KD</span>\n</td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.3.1.4.2.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.4.2.6.1\" style=\"font-size:90%;\">12.71</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.3.1.4.2.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.4.2.7.1\" style=\"font-size:90%;\">25.27</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S5.T3.3.1.4.2.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.4.2.8.1\" style=\"font-size:90%;\">9.81%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.3.1.5.3\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_tt\" id=\"S5.T3.3.1.5.3.1\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.1.1\" style=\"font-size:90%;\">DMSTGCN</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.3.1.5.3.2\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.2.1\" style=\"font-size:90%;\">14.50</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.3.1.5.3.3\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.3.1\" style=\"font-size:90%;\">27.86</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T3.3.1.5.3.4\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.4.1\" style=\"font-size:90%;\">9.97%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T3.3.1.5.3.5\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.5.1\" style=\"font-size:90%;\">StemGNN</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.3.1.5.3.6\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.6.1\" style=\"font-size:90%;\">13.97</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.3.1.5.3.7\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.7.1\" style=\"font-size:90%;\">27.26</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_tt\" id=\"S5.T3.3.1.5.3.8\"><span class=\"ltx_text\" id=\"S5.T3.3.1.5.3.8.1\" style=\"font-size:90%;\">9.73%</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T3.3.1.6.4\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"S5.T3.3.1.6.4.1\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T3.3.1.6.4.1.1\" style=\"font-size:90%;\">w/</em><span class=\"ltx_text\" id=\"S5.T3.3.1.6.4.1.2\" style=\"font-size:90%;\">-KD</span>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S5.T3.3.1.6.4.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.6.4.2.1\" style=\"font-size:90%;\">12.76</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S5.T3.3.1.6.4.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.6.4.3.1\" style=\"font-size:90%;\">25.23</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T3.3.1.6.4.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.6.4.4.1\" style=\"font-size:90%;\">9.57%</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r\" id=\"S5.T3.3.1.6.4.5\">\n<em class=\"ltx_emph ltx_font_italic\" id=\"S5.T3.3.1.6.4.5.1\" style=\"font-size:90%;\">w/</em><span class=\"ltx_text\" id=\"S5.T3.3.1.6.4.5.2\" style=\"font-size:90%;\">-KD</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S5.T3.3.1.6.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.6.4.6.1\" style=\"font-size:90%;\">12.86</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S5.T3.3.1.6.4.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.6.4.7.1\" style=\"font-size:90%;\">25.51</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S5.T3.3.1.6.4.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S5.T3.3.1.6.4.8.1\" style=\"font-size:90%;\">10.01%</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3. Performance with various teacher models. "
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2409.06748v1_figure_1.png",
+            "caption": "Figure 1. Overall framework of the proposed EasyST.",
+            "url": "http://arxiv.org/html/2409.06748v1/x1.png"
+        },
+        "2(a)": {
+            "figure_path": "2409.06748v1_figure_2(a).png",
+            "caption": "(a) Node 336, from the time step 648 to 936\nFigure 2. Predictive visualization of our EasyST with other baselines on PEMS traffic data.",
+            "url": "http://arxiv.org/html/2409.06748v1/x2.png"
+        },
+        "2(b)": {
+            "figure_path": "2409.06748v1_figure_2(b).png",
+            "caption": "(b) Node 336, from the time step 2448 to 2736\nFigure 2. Predictive visualization of our EasyST with other baselines on PEMS traffic data.",
+            "url": "http://arxiv.org/html/2409.06748v1/x3.png"
+        },
+        "3": {
+            "figure_path": "2409.06748v1_figure_3.png",
+            "caption": "Figure 3.  Model performance and inference\ntime of representative methods on the test set of traffic and crime datasets.",
+            "url": "http://arxiv.org/html/2409.06748v1/x4.png"
+        },
+        "4": {
+            "figure_path": "2409.06748v1_figure_4.png",
+            "caption": "Figure 4. Performance evaluation w.r.t noisy (top) and missing (bottom) data.",
+            "url": "http://arxiv.org/html/2409.06748v1/x5.png"
+        },
+        "5(a)": {
+            "figure_path": "2409.06748v1_figure_5(a).png",
+            "caption": "(a) Distribution of embeddings - our EasyST\nFigure 5. In model interpretation evaluation, KDE visualization for distribution of embeddings learned by DMSTGCN, StemGNN and the proposed EasyST.",
+            "url": "http://arxiv.org/html/2409.06748v1/x6.png"
+        },
+        "5(b)": {
+            "figure_path": "2409.06748v1_figure_5(b).png",
+            "caption": "(b) Distribution of embeddings - DMSTGCN\nFigure 5. In model interpretation evaluation, KDE visualization for distribution of embeddings learned by DMSTGCN, StemGNN and the proposed EasyST.",
+            "url": "http://arxiv.org/html/2409.06748v1/x7.png"
+        },
+        "5(c)": {
+            "figure_path": "2409.06748v1_figure_5(c).png",
+            "caption": "(c) Distribution of embeddings - StemGNN\nFigure 5. In model interpretation evaluation, KDE visualization for distribution of embeddings learned by DMSTGCN, StemGNN and the proposed EasyST.",
+            "url": "http://arxiv.org/html/2409.06748v1/x8.png"
+        },
+        "6": {
+            "figure_path": "2409.06748v1_figure_6.png",
+            "caption": "Figure 6. Hyperparameter study on the Weather dataset.",
+            "url": "http://arxiv.org/html/2409.06748v1/x9.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Deep variational information bottleneck.",
+                "author": "A. A. Alemi, I. Fischer, J. V. Dillon, and K. Murphy.",
+                "venue": "In International Conference on Learning Representations (ICLR) (Poster). OpenReview.net, 2017.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Spectral temporal graph neural network for multivariate time-series forecasting.",
+                "author": "D. Cao, Y. Wang, J. Duan, C. Zhang, X. Zhu, C. Huang, Y. Tong, B. Xu, J. Bai, J. Tong, and Q. Zhang.",
+                "venue": "In Advances in Neural Information Processing Systems (NeurIPS), 2021.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "On self-distilling graph neural network.",
+                "author": "Y. Chen, Y. Bian, X. Xiao, Y. Rong, T. Xu, and J. Huang.",
+                "venue": "In International Joint Conferences on Artificial Intelligence (IJCAI), pages 2278–2284. ijcai.org, 2021.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Historical inertia: A neglected but powerful baseline for long sequence time-series forecasting.",
+                "author": "Y. Cui, J. Xie, and K. Zheng.",
+                "venue": "In International Conference on Information and Knowledge Management (CIKM), pages 2965–2969. ACM, 2021.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "St-norm: Spatial and temporal normalization for multi-variate time series forecasting.",
+                "author": "J. Deng, X. Chen, R. Jiang, X. Song, and I. W. Tsang.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 269–278. ACM, 2021.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Graph-free knowledge distillation for graph neural networks.",
+                "author": "X. Deng and Z. Zhang.",
+                "venue": "In International Joint Conferences on Artificial Intelligence (IJCAI), pages 2321–2327. ijcai.org, 2021.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Spatial-temporal graph ODE networks for traffic flow forecasting.",
+                "author": "Z. Fang, Q. Long, G. Song, and K. Xie.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 364–373. ACM, 2021.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Freekd: Free-direction knowledge distillation for graph neural networks.",
+                "author": "K. Feng, C. Li, Y. Yuan, and G. Wang.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 357–366. ACM, 2022.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Spatiotemporal multi-graph convolution network for ride-hailing demand forecasting.",
+                "author": "X. Geng, Y. Li, L. Wang, L. Zhang, Q. Yang, J. Ye, and Y. Liu.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 3656–3663. International Conference on Artificial Intelligence (AAAI) Press, 2019.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Attention based spatial-temporal graph convolutional networks for traffic flow forecasting.",
+                "author": "S. Guo, Y. Lin, N. Feng, C. Song, and H. Wan.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 922–929. International Conference on Artificial Intelligence (AAAI) Press, 2019.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Dynamic and multi-faceted spatio-temporal deep learning for traffic speed forecasting.",
+                "author": "L. Han, B. Du, L. Sun, Y. Fu, Y. Lv, and H. Xiong.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 547–555. ACM, 2021.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Compressing deep graph neural networks via adversarial knowledge distillation.",
+                "author": "H. He, J. Wang, Z. Zhang, and F. Wu.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 534–544. ACM, 2022.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "T2-GNN: graph neural networks for graphs with incomplete features and structure via teacher-student distillation.",
+                "author": "C. Huo, D. Jin, Y. Li, D. He, Y. Yang, and L. Wu.",
+                "venue": "CoRR, abs/2212.12738, 2022.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Spatio-temporal self-supervised learning for traffic flow prediction.",
+                "author": "J. Ji, J. Wang, C. Huang, J. Wu, B. Xu, Z. Wu, J. Zhang, and Y. Zheng.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), 2023.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "On representation knowledge distillation for graph neural networks.",
+                "author": "C. K. Joshi, F. Liu, X. Xun, J. Lin, and C. Foo.",
+                "venue": "CoRR, abs/2111.04964, 2021.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Auto-encoding variational bayes.",
+                "author": "D. P. Kingma and M. Welling.",
+                "venue": "In International Conference on Learning Representations (ICLR), 2014.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Urban traffic prediction from spatio-temporal data using deep meta learning.",
+                "author": "Z. Pan, Y. Liang, W. Wang, Y. Yu, Y. Zheng, and J. Zhang.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 1720–1730. ACM, 2019.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Spatial-temporal identity: A simple yet effective baseline for multivariate time series forecasting.",
+                "author": "Z. Shao, Z. Zhang, F. Wang, W. Wei, and Y. Xu.",
+                "venue": "In International Conference on Information and Knowledge Management (CIKM), pages 4454–4458. ACM, 2022.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Convolutional LSTM network: A machine learning approach for precipitation nowcasting.",
+                "author": "X. Shi, Z. Chen, H. Wang, D. Yeung, W. Wong, and W. Woo.",
+                "venue": "In International Conference on Neural Information Processing Systems (NeurIPS), pages 802–810, 2015.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Sequence to sequence learning with neural networks.",
+                "author": "I. Sutskever, O. Vinyals, and Q. V. Le.",
+                "venue": "In Advances in Neural Information Processing Systems (NeurIPS), pages 3104–3112, 2014.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Learning mlps on graphs: A unified view of effectiveness, robustness, and efficiency.",
+                "author": "Y. Tian, C. Zhang, Z. Guo, X. Zhang, and N. Chawla.",
+                "venue": "In The Eleventh International Conference on Learning Representations.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Some mathematical notes on three-mode factor analysis.",
+                "author": "L. R. Tucker.",
+                "venue": "Psychometrika, 31(3):279–311, 1966.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Collaborative knowledge distillation for heterogeneous information network embedding.",
+                "author": "C. Wang, S. Zhou, K. Yu, D. Chen, B. Li, Y. Feng, and C. Chen.",
+                "venue": "In The Web Conference (WWW), pages 1631–1639. ACM, 2022.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Connecting the dots: Multivariate time series forecasting with graph neural networks.",
+                "author": "Z. Wu, S. Pan, G. Long, J. Jiang, X. Chang, and C. Zhang.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 753–763. ACM, 2020.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Graph wavenet for deep spatial-temporal graph modeling.",
+                "author": "Z. Wu, S. Pan, G. Long, J. Jiang, and C. Zhang.",
+                "venue": "In International Joint Conferences on Artificial Intelligence (IJCAI), pages 1907–1913, 2019.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Spatial-temporal sequential hypergraph network for crime prediction with dynamic multiplex relation learning.",
+                "author": "L. Xia, C. Huang, Y. Xu, P. Dai, L. Bo, X. Zhang, and T. Chen.",
+                "venue": "In International Joint Conferences on Artificial Intelligence (IJCAI), 2021.",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Tinygnn: Learning efficient graph neural networks.",
+                "author": "B. Yan, C. Wang, G. Guo, and Y. Lou.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 1848–1856. ACM, 2020.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Extract the knowledge of graph neural networks and go beyond it: An effective knowledge distillation framework.",
+                "author": "C. Yang, J. Liu, and C. Shi.",
+                "venue": "In The Web Conference (WWW), pages 1227–1237. ACM / IW3C2, 2021.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Geometric knowledge distillation: Topology compression for graph neural networks.",
+                "author": "C. Yang, Q. Wu, and J. Yan.",
+                "venue": "In Advances in Neural Information Processing Systems (NeurIPS), 2022.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Distilling knowledge from graph convolutional networks.",
+                "author": "Y. Yang, J. Qiu, M. Song, D. Tao, and X. Wang.",
+                "venue": "In CVPR, pages 7072–7081. Computer Vision Foundation / IEEE, 2020.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Revisiting spatial-temporal similarity: A deep learning framework for traffic prediction.",
+                "author": "H. Yao, X. Tang, H. Wei, G. Zheng, and Z. Li.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 5668–5675. International Conference on Artificial Intelligence (AAAI) Press, 2019.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Deep multi-view spatial-temporal network for taxi demand prediction.",
+                "author": "H. Yao, F. Wu, J. Ke, X. Tang, Y. Jia, S. Lu, P. Gong, J. Ye, and Z. Li.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 2588–2595. International Conference on Artificial Intelligence (AAAI) Press, 2018.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Deep distributed fusion network for air quality prediction.",
+                "author": "X. Yi, J. Zhang, Z. Wang, T. Li, and Y. Zheng.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), pages 965–973, 2018.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Spatio-temporal graph convolutional networks: A deep learning framework for traffic forecasting.",
+                "author": "B. Yu, H. Yin, and Z. Zhu.",
+                "venue": "In International Joint Conferences on Artificial Intelligence (IJCAI), pages 3634–3640, 2018.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "SAIL: self-augmented graph contrastive learning.",
+                "author": "L. Yu, S. Pei, L. Ding, J. Zhou, L. Li, C. Zhang, and X. Zhang.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 8927–8935. International Conference on Artificial Intelligence (AAAI) Press, 2022.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Deep spatio-temporal residual networks for citywide crowd flows prediction.",
+                "author": "J. Zhang, Y. Zheng, and D. Qi.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 1655–1661. International Conference on Artificial Intelligence (AAAI) Press, 2017.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Deep spatio-temporal residual networks for citywide crowd flows prediction.",
+                "author": "J. Zhang, Y. Zheng, and D. Qi.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 1655–1661. International Conference on Artificial Intelligence (AAAI) Press, 2017.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Automated spatio-temporal graph contrastive learning.",
+                "author": "Q. Zhang, C. Huang, L. Xia, Z. Wang, Z. Li, and S. Yiu.",
+                "venue": "In The Web Conference (WWW), pages 295–305, 2023.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Graph-less neural networks: Teaching old mlps new tricks via distillation.",
+                "author": "S. Zhang, Y. Liu, Y. Sun, and N. Shah.",
+                "venue": "In International Conference on Learning Representations (ICLR), 2021.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Dynamic graph neural networks under spatio-temporal distribution shift.",
+                "author": "Z. Zhang, X. Wang, Z. Zhang, H. Li, Z. Qin, and W. Zhu.",
+                "venue": "In Advances in Neural Information Processing Systems (NeurIPS), volume 35, pages 6074–6089, 2022.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Gman: A graph multi-attention network for traffic prediction.",
+                "author": "C. Zheng, X. Fan, C. Wang, and J. Qi.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), volume 34, pages 1234–1241, 2020.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "GMAN: A graph multi-attention network for traffic prediction.",
+                "author": "C. Zheng, X. Fan, C. Wang, and J. Qi.",
+                "venue": "In International Conference on Artificial Intelligence (AAAI), pages 1234–1241. International Conference on Artificial Intelligence (AAAI) Press, 2020.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Maintaining the status quo: Capturing invariant relations for ood spatiotemporal learning.",
+                "author": "Z. Zhou, Q. Huang, K. Yang, K. Wang, X. Wang, Y. Zhang, Y. Liang, and Y. Wang.",
+                "venue": "In International Conference on Knowledge Discovery and Data Mining (KDD), 2023.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Weather2k: A multivariate spatio-temporal benchmark dataset for meteorological forecasting based on real-time observation data from ground weather stations.",
+                "author": "X. Zhu, Y. Xiong, M. Wu, G. Nie, B. Zhang, and Z. Yang.",
+                "venue": "CoRR, abs/2302.10493, 2023.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.06748v1",
+    "Chart": [
+        "2(a)",
+        "2(b)",
+        "3",
+        "4",
+        "5(a)",
+        "5(c)",
+        "6"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "4": [
+                "In this section, we present our EasyST along with its technical details, as shown in Figure 1 .",
+                "Throughout this section, subscripts are used to represent matrix indices, while superscripts are employed to indicate specific distinguishing labels, unless stated otherwise."
+            ]
+        },
+        "2(a)": {
+            "5.2": [
+                "Table 1 presents the comparison results of our EasyST with state-of-the-art baselines on traffic, crime and weather information, evaluating its effectiveness.",
+                "The best-performing model’s results are highlighted in bold for each dataset.",
+                "Based on these results, we have the following observations: Overall Superiority of our EasyST.",
+                "Overall, our EasyST has consistently demonstrated superior performance compared to various baselines, validating the effectiveness of our approach in modeling spatio-temporal correlations.",
+                "The design of our IB-based spatio-temporal knowledge distillation paradigm enables the student MLP to inherit rich spatio-temporal knowledge from the teacher STGNN while avoiding erroneous guidance and potential noise from the teacher.",
+                "Comparing to State-of-the-arts.",
+                "Compared to GNN-based models like STGCN, GWN, StemGNN and MTGNN, our EasyST achieves significant improvements in predictive performance.",
+                "The IB-constraint knowledge distillation architecture via teacher-bounded regression loss extracts valuable spatio-temporal correlations from the teacher STGNN, filtering out task-irrelevant information.",
+                "The performance gap with dynamic graph-based model (e.g., DMSTGCN) highlights the effectiveness of leveraging the in-context spatio-temporal prompts to capture static spatial and temporal correlations as well as dynamic spatio-temporal transitional patterns simultaneously.",
+                "Compared to attention-based models (e.g., ASTGCN) and advanced hybrid learning solutions (e.g., ST-Norm, STID), the performance improvements confirms that the distilled knowledge by our EasyST framework and learned spatio-temporal prompts could model more fine-grained and accurate spatio-temporal dependencies.",
+                "Furthermore, the robust knowledge transferring with IB principle plays a crucial role in improving performance comparing our EasyST with the self-supervised approach like ST-SSL.",
+                "Visualization of predictions.",
+                "We compare the predictions of our EasyST with those of DMSTGCN and MTGNN, as well as the ground-truth values, using the PEMS traffic data.",
+                "The results are visualized in Figure 2 , where each figure represents a time span of one day and consists of 288 time steps.",
+                "It can be observed that our EasyST can better fit the ground-truth at points of dramatic changes in traffic flow, demonstrating that our EasyST captures more fine-grained spatio-temporal patterns."
+            ]
+        },
+        "2(b)": {
+            "5.2": [
+                "Table 1 presents the comparison results of our EasyST with state-of-the-art baselines on traffic, crime and weather information, evaluating its effectiveness.",
+                "The best-performing model’s results are highlighted in bold for each dataset.",
+                "Based on these results, we have the following observations: Overall Superiority of our EasyST.",
+                "Overall, our EasyST has consistently demonstrated superior performance compared to various baselines, validating the effectiveness of our approach in modeling spatio-temporal correlations.",
+                "The design of our IB-based spatio-temporal knowledge distillation paradigm enables the student MLP to inherit rich spatio-temporal knowledge from the teacher STGNN while avoiding erroneous guidance and potential noise from the teacher.",
+                "Comparing to State-of-the-arts.",
+                "Compared to GNN-based models like STGCN, GWN, StemGNN and MTGNN, our EasyST achieves significant improvements in predictive performance.",
+                "The IB-constraint knowledge distillation architecture via teacher-bounded regression loss extracts valuable spatio-temporal correlations from the teacher STGNN, filtering out task-irrelevant information.",
+                "The performance gap with dynamic graph-based model (e.g., DMSTGCN) highlights the effectiveness of leveraging the in-context spatio-temporal prompts to capture static spatial and temporal correlations as well as dynamic spatio-temporal transitional patterns simultaneously.",
+                "Compared to attention-based models (e.g., ASTGCN) and advanced hybrid learning solutions (e.g., ST-Norm, STID), the performance improvements confirms that the distilled knowledge by our EasyST framework and learned spatio-temporal prompts could model more fine-grained and accurate spatio-temporal dependencies.",
+                "Furthermore, the robust knowledge transferring with IB principle plays a crucial role in improving performance comparing our EasyST with the self-supervised approach like ST-SSL.",
+                "Visualization of predictions.",
+                "We compare the predictions of our EasyST with those of DMSTGCN and MTGNN, as well as the ground-truth values, using the PEMS traffic data.",
+                "The results are visualized in Figure 2 , where each figure represents a time span of one day and consists of 288 time steps.",
+                "It can be observed that our EasyST can better fit the ground-truth at points of dramatic changes in traffic flow, demonstrating that our EasyST captures more fine-grained spatio-temporal patterns."
+            ]
+        },
+        "3": {
+            "5.4": [
+                "In order to evaluate the effectiveness and efficiency of our EasyST in addressing large-scale spatio-temporal prediction, we conduct a comparative analysis with state-of-the-art baselines on the forecasting tasks of traffic flow and crimes.",
+                "The performance and inference time on the test sets of these datasets are presented in Figure 3 .",
+                "From our analysis, we highlight two observations: (i) Higher Efficiency: Our EasyST achieves significantly faster inference speeds compared to existing SOTA models.",
+                "This efficiency is attributed to the absence of complex computational units with GNN-based message passing in the lightweight student MLP model, allowing for faster computations without compromising performance.",
+                "(ii) Superior Prediction Accuracy: The student MLP selectively inherits task-relevant spatio-temporal knowledge from the teacher GNN framework through knowledge distillation with our spatio-temporal IB paradigm and the teacher-bounded loss.",
+                "These observations underscore the effectiveness and efficiency of our EasyST for large-scale spatio-temporal prediction."
+            ]
+        },
+        "4": {
+            "5.5": [
+                "To further validate the robustness and generalization ability of our model, we compare it with baselines under the conditions of noisy and missing data over the PEMS traffic data.",
+                "Performance w.r.t Data Noise: We artificially introduce noise to the input STG features by modifying the features as , where is the noise coefficient, and is sampled from a Gaussian distribution.",
+                "We gradually increase the noise coefficient from 0 (original input) to 0.3 (with an increment of 0.05) and compare our model with STGCN, DMSTGCN, and MLP.",
+                "The results, shown in Figure 4 (top), demonstrate that as the noise coefficient increases, the performance gap between DMSTGCN, MLP, and our model widens.",
+                "Within the 0-0.2 range, the performance gap between STGCN and our model also continues to increase.",
+                "This reflects the strong noise resilience of our model, where our spatio-temporal IB paradigm filters out task-irrelevant information.",
+                "Performance w.r.t Data Missing: We manually set a certain proportion of the input STG features to zero, simulating the data missing problem in real-world scenarios.",
+                "The missing ratio is denoted as , where represents the total number of features in that are set to zero.",
+                "By gradually increasing the missing ratio from 0 (original input) to 0.3, Figure 4 (bottom) illustrates that the performance gap between the three comparison models and our model continues to widen.",
+                "This further verifies the superior ability of our model to learn robust and generalizable representations of STGs using limited features.",
+                "Additionally, since our model does not require inter-feature message passing like STGNN, the impact of missing features on our model is minimized."
+            ]
+        },
+        "5(a)": {
+            "5.8": [
+                "To provide further insights into the learned intermediate embeddings of our EasyST and other comparative models, namely DMSTGCN and StemGNN, we visualize these embeddings in Figure 5 .",
+                "The visualization process involves compressing the learned embeddings into a 2-dimensional space using t-SNE dimension reduction.",
+                "Subsequently, a scatter plot is generated and smoothed using Gaussian kernel density estimation (KDE) to estimate the distribution of the embeddings.",
+                "Figure 5 (a) illustrates the results of our EasyST which effectively allocates different spatial regions or nodes into larger and more distinct sub-spaces.",
+                "On the other hand, the baseline methods heavily rely on iterative graph information propagation, which leads to over-smoothing of node embeddings and makes them more similar.",
+                "Upon examining the visualizations of the baseline methods, we observe that the STGNNs tend to over-smooth the spatial region embeddings to a significant extent, resulting in the division of regions into multiple disconnected subspaces that lack cohesion."
+            ]
+        },
+        "5(b)": {
+            "5.8": [
+                "To provide further insights into the learned intermediate embeddings of our EasyST and other comparative models, namely DMSTGCN and StemGNN, we visualize these embeddings in Figure 5 .",
+                "The visualization process involves compressing the learned embeddings into a 2-dimensional space using t-SNE dimension reduction.",
+                "Subsequently, a scatter plot is generated and smoothed using Gaussian kernel density estimation (KDE) to estimate the distribution of the embeddings.",
+                "Figure 5 (a) illustrates the results of our EasyST which effectively allocates different spatial regions or nodes into larger and more distinct sub-spaces.",
+                "On the other hand, the baseline methods heavily rely on iterative graph information propagation, which leads to over-smoothing of node embeddings and makes them more similar.",
+                "Upon examining the visualizations of the baseline methods, we observe that the STGNNs tend to over-smooth the spatial region embeddings to a significant extent, resulting in the division of regions into multiple disconnected subspaces that lack cohesion."
+            ]
+        },
+        "5(c)": {
+            "5.8": [
+                "To provide further insights into the learned intermediate embeddings of our EasyST and other comparative models, namely DMSTGCN and StemGNN, we visualize these embeddings in Figure 5 .",
+                "The visualization process involves compressing the learned embeddings into a 2-dimensional space using t-SNE dimension reduction.",
+                "Subsequently, a scatter plot is generated and smoothed using Gaussian kernel density estimation (KDE) to estimate the distribution of the embeddings.",
+                "Figure 5 (a) illustrates the results of our EasyST which effectively allocates different spatial regions or nodes into larger and more distinct sub-spaces.",
+                "On the other hand, the baseline methods heavily rely on iterative graph information propagation, which leads to over-smoothing of node embeddings and makes them more similar.",
+                "Upon examining the visualizations of the baseline methods, we observe that the STGNNs tend to over-smooth the spatial region embeddings to a significant extent, resulting in the division of regions into multiple disconnected subspaces that lack cohesion."
+            ]
+        },
+        "6": {
+            "5.7": [
+                "To analyze the impact of different hyperparameter configurations, we perform additional experiments where we modify a specific hyperparameter while keeping the others at their default values.",
+                "We focus on four critical hyperparameters and present our experimental findings and observations based on the results obtained from the Weather dataset.",
+                "The results are illustrated in Figure 6 .",
+                "Here are our detailed experiments and observations: i) We conduct a search for the coefficient in the proposed IB principle, as defined in Equation 13 .",
+                "The search is performed within the range of .",
+                "We find that the best performance is achieved when , which corresponds to the midpoint position of the coefficient range.",
+                "ii) We explore the impact of varying the threshold in the bounded Knowledge Distillation (KD) loss, as defined in Equation 12 .",
+                "The threshold is varied within the range and the optimal performance is achieved when .",
+                "iii) We investigate the influence of the coefficient in controlling the loss term defined in Equation 13 .",
+                "The range of values for our experimental search is set to and the optimal performance is achieved when the coefficient is set to its midpoint, .",
+                "iv) We conduct a search for the dimension of hidden representations in the student MLP, with a range of .",
+                "We find that the model performs best when the dimension is set to 64."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "5.2": [
+                "Table 1 presents the comparison results of our EasyST with state-of-the-art baselines on traffic, crime and weather information, evaluating its effectiveness.",
+                "The best-performing model’s results are highlighted in bold for each dataset.",
+                "Based on these results, we have the following observations: Overall Superiority of our EasyST.",
+                "Overall, our EasyST has consistently demonstrated superior performance compared to various baselines, validating the effectiveness of our approach in modeling spatio-temporal correlations.",
+                "The design of our IB-based spatio-temporal knowledge distillation paradigm enables the student MLP to inherit rich spatio-temporal knowledge from the teacher STGNN while avoiding erroneous guidance and potential noise from the teacher.",
+                "Comparing to State-of-the-arts.",
+                "Compared to GNN-based models like STGCN, GWN, StemGNN and MTGNN, our EasyST achieves significant improvements in predictive performance.",
+                "The IB-constraint knowledge distillation architecture via teacher-bounded regression loss extracts valuable spatio-temporal correlations from the teacher STGNN, filtering out task-irrelevant information.",
+                "The performance gap with dynamic graph-based model (e.g., DMSTGCN) highlights the effectiveness of leveraging the in-context spatio-temporal prompts to capture static spatial and temporal correlations as well as dynamic spatio-temporal transitional patterns simultaneously.",
+                "Compared to attention-based models (e.g., ASTGCN) and advanced hybrid learning solutions (e.g., ST-Norm, STID), the performance improvements confirms that the distilled knowledge by our EasyST framework and learned spatio-temporal prompts could model more fine-grained and accurate spatio-temporal dependencies.",
+                "Furthermore, the robust knowledge transferring with IB principle plays a crucial role in improving performance comparing our EasyST with the self-supervised approach like ST-SSL.",
+                "Visualization of predictions.",
+                "We compare the predictions of our EasyST with those of DMSTGCN and MTGNN, as well as the ground-truth values, using the PEMS traffic data.",
+                "The results are visualized in Figure 2 , where each figure represents a time span of one day and consists of 288 time steps.",
+                "It can be observed that our EasyST can better fit the ground-truth at points of dramatic changes in traffic flow, demonstrating that our EasyST captures more fine-grained spatio-temporal patterns."
+            ]
+        },
+        "2": {
+            "5.3": [
+                "To verify the effectiveness of the designed modules, we perform comprehensive ablation experiments on key components of our model.",
+                "The experimental results on three datasets are presented in Table 2 .",
+                "Accordingly, we have the following observations: Spatio-Temporal Prompt Learning.",
+                "We conduct experiments to remove the spatial, temporal and transitional prompts and generate three variants: ”w/o-S-Pro”, ”w/o-T-Pro”, ”w/o-Tran-Pro”, respectively.",
+                "The results of these experiments show that all three types of prompts improve the model performance by injecting informative spatio-temporal contexts from the downstream tasks.",
+                "Spatio-Temporal IB.",
+                "We exclude the spatio-temporal IB module to create a model variant: ”w/o-IB”.",
+                "Upon comparing the results across the three datasets, we note that the presence of our IB module enables the student model to extract and filter significant information in assisting the downstream spatio-temporal predictions, thereby improving generalization during the encoding and knowledge distillation.",
+                "This effect is particularly pronounced in the sparse crime data.",
+                "Teacher-Bounded Regression Loss.",
+                "We substitute the bounded loss with the regular KD loss, specifically using the MAE loss (), to create a model variant called ”w/o-TB”.",
+                "Upon evaluation, we have observed a notable decrease in the performance of our EasyST.",
+                "This outcome suggests that our teacher-bounded loss for alignment can effectively alleviate to transfer erroneous information from the teacher model to the student model.",
+                "Spatio-Temporal Knowledge Distillation.",
+                "To assess the effectiveness of our KD paradigm, we generate a model variant called ”w/o-KD” by removing the knowledge distillation component.",
+                "Upon evaluation, we have observed a significant decrease in the model’s performance.",
+                "This observation further solidifies the effectiveness of our proposed framework, highlighting the importance of the spatio-temporal knowledge transfer process in improving the model’s performance."
+            ]
+        },
+        "3": {
+            "5.6": [
+                "Our EasyST framework is model-agnostic, allowing it to be applied to different teachers.",
+                "To validate its adaptability, we apply it to 4 STGNN models: STGCN, MTGNN, DMSTGCN, and StemGNN.",
+                "The results on the traffic dataset are presented in Table 3 .",
+                "It can be observed that with our framework, the performance of all teacher models is improved, reaching the state-of-the-art level.",
+                "This improvement can be attributed to our spatio-temporal IB and teacher-bounded loss, which effectively transfer task-relevant spatio-temporal knowledge to the student while filtering out noisy and misleading guidance.",
+                "As a result, the positive effects of STGNN are maximized within our KD framework."
+            ]
+        }
+    },
+    "image_result": {
+        "2(a)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "2(b)": {
+            "5.2": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14
+                ]
+            }
+        },
+        "3": {
+            "5.4": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "4": {
+            "5.5": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "5(a)": {
+            "5.8": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        },
+        "5(c)": {
+            "5.8": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    5
+                ]
+            }
+        },
+        "6": {
+            "5.7": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "5.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "2": {
+            "5.3": {
+                "related_sentences_ids": [
+                    1,
+                    3,
+                    4,
+                    6,
+                    7,
+                    8,
+                    10,
+                    11,
+                    13,
+                    14,
+                    15
+                ]
+            }
+        },
+        "3": {
+            "5.6": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        }
+    }
+}

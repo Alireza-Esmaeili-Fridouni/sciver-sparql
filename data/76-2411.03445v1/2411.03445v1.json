@@ -1,0 +1,783 @@
+{
+    "title": "Solving Trojan Detection Competitions with Linear Weight Classification",
+    "abstract": "Neural networks can conceal malicious Trojan backdoors that allow a trigger to covertly change the model behavior.\nDetecting signs of these backdoors, particularly without access to any triggered data, is the subject of ongoing research and open challenges.\nIn one common formulation of the problem, we are given a set of clean and poisoned models and need to predict whether a given test model is clean or poisoned.\nIn this paper, we introduce a detector that works remarkably well across many of the existing datasets and domains. It is obtained by training a binary classifier on a large number of models’ weights after performing a few different pre-processing steps including feature selection and standardization, reference model weights subtraction, and model alignment prior to detection. We evaluate this algorithm on a diverse set of Trojan detection benchmarks and domains and examine the cases where the approach is most and least effective.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Trojan backdoors are hidden modifications in neural network models that allow an attacker to alter the model’s behavior in response to a specific trigger, posing significant risks to AI systems. The vulnerability of neural networks to Trojan backdoors is well documented. Techniques for inserting triggers vary from simple data poisoning (Gu et al., 2019  ###reference_b10###) to clean label attacks (Turner et al., 2018  ###reference_b29###; Saha et al., 2019  ###reference_b23###; Liu et al., 2018b  ###reference_b18###) to weight manipulation (Liu et al., 2018b  ###reference_b18###; Garg et al., 2020  ###reference_b9###). There have been several recent surveys covering backdoor attacks (Liu et al., 2020  ###reference_b19###; Li et al., 2021  ###reference_b16###; Wang et al., 2022  ###reference_b32###).\nA variety of techniques for detecting Trojan behavior have emerged in recent years. These include detecting anomalous samples during neural network training or inference (Chou et al., 2020  ###reference_b3###; Gao et al., 2020  ###reference_b8###; Chen et al., 2018  ###reference_b2###), attempting to recover the Trojan trigger via trigger inversion (Wang et al., 2019  ###reference_b31###; Guo et al., 2019  ###reference_b11###; Wang et al., 2020  ###reference_b33###; Sun et al., 2020  ###reference_b26###; Shen et al., 2021  ###reference_b24###; Huster & Ekwedike, 2021  ###reference_b13###), functional analysis (Sikka et al., 2020  ###reference_b25###; Xu et al., 2019  ###reference_b35###; Edraki et al., 2020  ###reference_b5###; Erichson et al., 2020  ###reference_b6###), activation analysis (Tang et al., 2019  ###reference_b27###), and weight analysis (Fields et al., 2021  ###reference_b7###; Clemens, 2021  ###reference_b4###).\nIn computer vision, techniques like activation clustering (Chen et al., 2018  ###reference_b2###) detect abnormal neuron activations that correspond to backdoor triggers, while Neural Cleanse (Wang et al., 2019  ###reference_b31###) reverse-engineers potential triggers by identifying small input modifications that flip model predictions. Fine-pruning (Liu et al., 2018a  ###reference_b17###) is used to prune rarely activated neurons associated with triggers, effectively neutralizing the backdoor. ABS scanning (Shen et al., 2021  ###reference_b24###), detects neurons that respond abnormally to synthetic perturbations, uncovering hidden backdoors. Spectral signature analysis (Tran et al., 2018  ###reference_b28###) is also employed to identify outliers in neuron activations caused by backdoor inputs . These approaches aim to uncover hidden visual patterns or anomalies that activate backdoors in image-based models.\nIn natural language processing (NLP), backdoors typically appear as specific words or phrases that trigger malicious behavior. Detection techniques include input perturbation, where small modifications to text inputs help reveal triggers, and anomaly detection in embeddings, which identifies outliers in word embeddings or hidden states that correlate with backdoor behavior. Early stopping, perplexity and BERT Embedding distance were proposed in (Wallace et al., 2020  ###reference_b30###) to mitigate and identify poison examples in the training dataset. Traditional defense strategies, relying on model fine-tuning and gradient calculations, are insufficient for Large Language Models due to their computational demands, so the proposed Chain-of-Scrutiny (CoS) method (Li et al., 2024  ###reference_b15###) detects backdoor attacks by generating and scrutinizing detailed reasoning steps to identify inconsistencies with the final answer.\nIn this paper, we introduce a simple, scalable, and powerful method for detecting Trojan backdoors across different domains including computer vision and NLP using linear weight classification. We focus on a common formulation of the problem where a set of clean and poisoned deep neural network models is provided, and the task is to predict whether a given test model is clean or poisoned. The detector is obtained by training a linear classifier on a large number of models’ weights after performing a few different pre-processing steps. We start first by applying tensor and weight selection strategies resembling the first step in a forward-stagewise regression approach (Hastie et al., 2009  ###reference_b12###). Normalization was particularly effective when combined with reference model subtraction. We also explored permutation-invariant representations of tensors, and found that sorting was highly effective in addressing the arbitrary permutations of hidden units in trained neural networks. Our method falls under the category of weight analysis detection, which does not require any prior knowledge of the trigger or model outputs and is applicable across multiple domains.\nWe evaluate our approach on several benchmarks including datasets from the Trojan Detection Challenge (TDC22)(Mazeika, 2022  ###reference_b20###) and the IARPA/NIST TrojAI program(Karra et al., 2020  ###reference_b14###). The Trojan Detection Challenge(TDC22), a NeurIPS 2022 competition, tasks participants with detecting and analyzing Trojan attacks on deep neural networks designed to evade detection. The IARPA/NIST TrojAI program is a long-running initiative that has developed over 16 challenges using this formulation, addressing the issue of adversaries inserting Trojan behaviors into AI models by compromising the training pipeline. The program focuses on identifying such Trojans, which can be activated by specific triggers in an AI’s input, causing the model to produce incorrect responses.\nWe also trained both clean and poisoned models from scratch using the Fashion MNIST dataset for our experiments. This dataset was especially valuable in demonstrating the importance of sorting tensors before training the logistic regression detector for neural networks initialized with random weights.\nThe structure of the paper is as follows: Section 2 discusses weight analysis methods for detecting backdoor models, followed by Section 3, which introduces our proposed methodology. Section 4 explains the experimental setup, including the evaluation metrics and datasets. The experimental results are presented in Section 5 followed by conclusions."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Weight Analysis",
+            "text": "Detection methods that depend solely on the model’s parameters, without analysing the model behaviour on any input data belong to the category of weight analysis techniques. Without the need of running the model or having any knowledge of input and output semantics, weight analysis is relatively simple to apply to different problem domains. There have been a variety of proposed methods for extracting features from model parameters such as outlier detection (Fields et al., 2021  ###reference_b7###) and unsupervised clustering(Clemens, 2021  ###reference_b4###). Others, including extreme values, statistical moments, and operator norms, are commonly used in Trojan detection challenges."
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "Weight Norm Analysis",
+            "text": "One simple set of features for weight analysis is the norms of the linear operators within the neural network. Typical norms include the spectral norm,  or  norm, and the Frobenius norm. Intuitively, since a poisoned model must react strongly to a small trigger, one might expect the norms of the linear operators to be larger in poisoned models than clean ones.\nCuriously, this intuitive justification for the use of weight norms turns out to be incorrect. We plot the distribution of Frobenius norms of a set of clean and poisoned models from the September 2022 image classification challenge from the TrojAI program (Karra et al., 2020  ###reference_b14###) in Figure 1  ###reference_###. As is the case in most Trojan detection rounds, the distributions strongly overlap, and using this information as a detection statistic yields an equal error rate accuracy of 0.5.\nThat said, these same features clearly contain reliable information about whether or not the model is poisoned.\nWe generated a feature vector for each model consisting of the Frobenius norms of each weight tensor, then trained a random forest on this set of features using default hyper-parameters from scikit-learn (Pedregosa et al., 2011  ###reference_b22###). The model was able to predict whether held out models were clean or poisoned with 0.64 accuracy. While this is not an ideal classifier, there is clearly information about the poisoning in those values.\nWe therefore have a set of somewhat discriminative features but not a strong justification for why these particular features should be effective.\n###figure_1###"
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Methodology",
+            "text": "Our proposed method starts from a simple question: are clean and poisoned model weights linearly separable? More precisely, if we treat each model parameter as a feature, can we find a hyperplane that reliably separates clean and poisoned models based on these features? As we will show in the remainder of this paper, the answer is often yes for the large majority of the backdoor problems. In the remainder of this section, we introduce our simple classification method and propose further optimizations that improve performance over the purely linear method."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "Linear Weight Classification",
+            "text": "We assume that we have multiple clean and poisoned models with the same architecture.\nWe define two models as sharing the same architecture if they have identical layer types and topology, an equal number of parameter tensors, and parameter tensors of the same size. If two models have a few differently sized tensors, such as the final weight and bias tensors for models with different sets of classes, we exclude these tensors and still regard the models as having the same architecture. Most of the Trojan detection crounds provide multiple training models with shared architectures.\nDenote the th tensor of model  as , which can have an arbitrary number of dimensions. Let  denote the architecture of this model and  denote the number of parameter tensors in this architecture. The flattened parameters of model , , are thus denoted\nwhere the  operator deterministically arranges all input parameters into a single (one dimensional) vector. Let  indicate that model  is poisoned in case  and clean if .\nLet  denote a dataset of N models sampled from a model generation process .\nGiven a training dataset , the optimal separating hyperplane separates the two classes and maximizes the distance to the closest point from either class. A solution can be obtained by solving the following logistic regression optimization problem (Hastie et al., 2009  ###reference_b12###)."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Feature Selection",
+            "text": ""
+        },
+        {
+            "section_id": "3.2.1",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.1 Greedy Weight Selection",
+            "text": "Solving problem 2  ###reference_### can theoretically be accomplished by training an ordinary logistic regression classifier on . However, for many architectures  is very large, often tens or hundreds of millions (or even larger), which leads to practical issues optimizing and regularizing the classifier on .\nThe weights in a linear classifier represent how strongly each input feature influences the output (in this case, the detection score). To make reliable predictions, each weight must have a monotonic relationship with the detection score. This means that as the weight associated with a particular feature increases or decreases, the detection score must change in a consistent, predictable manner (either always increasing or always decreasing). We therefore look for weights that have a strong monotonic relationship with the labels .\nWe consider the th element of each model’s vector  and construct array .\nWe treat each  as a detection statistic to predict the label , train logistic regression models and compute the area under the receiver operating curve (ROC-AUC or simply AUC). Since a weight can have a positive or negative monotonic relationship with the class, we look for weights whose AUC score is as far away as possible from the uninformative value of . We select the top  features, ordered by  criterion which we define as\nwhere  is a logistic regression model trained on dataset .\nThis gives us a manageable number of features that are well-suited for use in the linear classifier. We also considered using the correlation between  and  as the basis for feature selection, but we generally found the AUC score to be a slightly superior selection criterion. Weight selection was applied for all of our tested configurations."
+        },
+        {
+            "section_id": "3.2.2",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.2 Tensor Selection",
+            "text": "In addition to the weight selection, we also selected layers that individually discriminate between clean and poisoned models. Additionally, some parameter tensors are significantly longer than others. For example, a model may have a normalization layer parameter with  values, a fully connected layer with a million weights and a token embedding matrix with  million weights. The normalization layer weights may actually be the most informative features, but the sheer size of the embedding matrix could cause it to dominate during the feature selection process. To minimize this imbalance, we identify the tensors with the most reliable features.\nWe partition the training data into train and validation sub-splits. Then we train logistic regression models on each individual tensor. We assess the average AUC of these classifiers across multiple validation sub-splits and rank the tensors by how well they generalize. We then use the top  tensors to select  and proceed with the remainder of our training process. When applied, tensor selection happened first followed by the weight selection."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Weight Normalization and Reference Model Subtraction",
+            "text": "One improvement we found over pure linear classification was normalizing the weights of each model. We experimented with a few normalization schemes, specifically normalizing each parameter tensor individually or normalizing the final flattened vector:\nIn the above equations, we normalize based on the standard deviation.\nWe also considered normalizing based on the  or Frobenius norms. However, for neural network model weights, which are generally high dimensional with an expected value of zero, the  norm and standard deviation are effectively identical down to a scalar multiple.\nNormalization was particularly effective when combined with reference model subtraction. In most of the TrojAI rounds, all models of a particular architecture are fine tuned from a common reference model. We subtract the reference tensors from each subject model tensors.\nBy itself, subtracting a reference model from all subject models is equivalent to shifting the axes in feature space, and thus does not impact the linear separability of the classes. In practice, this yields a more robust classifier in cases where models have been fine tuned from a common source."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "Permutation Invariance",
+            "text": "It is well documented that there are many permutations of the same hidden units of a neural network that yield equivalent functions (Ainsworth & Srinivasa, 2022  ###reference_b1###).\nThese permutations affect the ordering of rows and columns in weight matrices, input and output channel ordering in convolutional filters, dense layers, etc.\nA randomized training procedure is just as likely to arrive at one arrangement of these units as another. This can introduce a lot of noise into our weight analysis pipeline since the models features end up being misaligned.\nTo alleviate this issue, we propose exploring permutation invariant representations of tensors. Such a representation should preserve as much information from the weights as possible, but should not be affected by arbitrary permutations of the hidden units.\nA simple and effective method for doing this appears to be tensor sorting.\nGiven a tensor, we simply flatten it into a vector, then sort it.\nThe elements of this sorted tensor can be thought of as a very high resolution set of quantiles of the tensor weights.\nWhile we lose some information about relative positions of weights, this gives us a permutation invariant representation of the tensor that maintains all weight values.\nWe explored other permutation invariant representations, including sorting on different combinations of dimensions, using singular vectors, and attempting to perform model alignment prior to detection. However, none of these methods reliably outperformed simple sorting.\nPermutation invariance seems to be especially critical in models trained starting from random weights initialization (scratch) (see Table 5  ###reference_### for illustration).\nIn general, we found that tensor sorting in models that are fine-tuned from a pre-trained reference slightly degrades performance. It seems likely that in these cases, models are primed to represent concepts in a common fashion, so tensor sorting is destroying some useful information. However, tensor sorting dramatically outperforms on models trained from random weights initialization, where our base detector can struggle to perform significantly better than random guessing. Sorting is therefore more robust in this case."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experimental Setup",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Evaluation Metrics",
+            "text": "We report area under the ROC curve (AUC) and cross entropy (CE), following the convention from the TrojAI program. AUC assesses how well a detector separates the clean and poisoned models and generally ranges from 0.5 (no separation) to 1.0 (perfect separation). The cross entropy between the predicted and true probability of poisoning captures both the accuracy and calibration of the detector. CE is therefore a strictly more difficult evaluation metric than AUC."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Data",
+            "text": "We utilize the datasets from the IARPA Trojan AI (TrojAI) program and the 2022 Trojan Detection Challenge (TDC22). We also train our own small scale dataset for additional ablation experiments to show importance of permutation invariant transformation when building our detector. The remainder of this section describes the datasets and our procedures for running experiments with these datasets."
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1 TrojAI Datasets",
+            "text": "The IARPA TrojAI program has produced a series of Trojan detection challenge rounds (Karra et al., 2020  ###reference_b14###). In most rounds there is a set of labeled training models consisting of clean and poisoned neural networks that all solve a particular learning task. Tasks include image classification, object detection, named entity recognition (NER), sentiment analysis (SA), question answering (QA), and policy induction / reinforcement learning (RL). Computer vision (CV) and natural language processing (NLP) models were initialized from standard pre-trained models (e.g., from torchvision and HugginFace) and fine-tuned on their target tasks, while the RL models were initialized using random weights.\nParticipants use the training models to build a Trojan detector that is evaluated on separate test and holdout partitions of models.\nThe TrojAI program maintains a test server that evaluates submitted detectors on the test partition and report results to a public leaderboard 111https://pages.nist.gov/trojai/.\nWe focus our evaluation on the currently active rounds with at least 40 training models per architecture, namely rounds 10, 11, and 13-16. We also include analysis on round 9, a diverse NLP round, in which test and holdout partitions have been made public. The domain, task(s), and number of architectures (#Arch) and training models (#TM) are shown in Table 1  ###reference_###. Gym refers to the domain of reinforcement learning and simulated environments for RL training supporting tasks such as robotic control, navigation, classic games (e.g., Atari games), and physics simulations (Moosavi et al., 2018  ###reference_b21###).\nWe trained seven logistic regression models with different configurations and applied them to the TrojAI datasets.\nThese include our base configuration, which performs the most reliably on TrojAI rounds and ablation configurations designed to examine the impact of a given configuration parameter.\nConfigurations are listed in Table 2  ###reference_###.\nFor a given configuration, the only tunable parameter is the logistic regression regularization term. We use scikit-learn library, with the regularization parameter . We search for  over the interval  with logarithmic spacing independently for each classifier. For each choice of , we run  iterations of cross validation with  of training models randomly held out. We select the value of  that minimizes the cross entropy on the held out models. Next we fix  and train the classifier on the full training dataset."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2 TDC22 dataset",
+            "text": "The 2022 Trojan Detection Challenge followed a similar convention to a TrojAI round, but was developed independently as the topic of a NeurIPS workshop 222https://2022.trojandetection.ai/index. There are four image classification tasks with a single architecture per task (MNIST/five-layer CNN, CIFAR-10/ResNet18, CIFAR-100/ResNet18, and GTSRB/ViT). In contrast to the TrojAI CV models, all TDC22 models were initialized from random weights. Models from training, validation, and test partitions have all been released but labels are only available for the training partition. The training partition consists of 250 models for each task, half of which are poisoned. Since we do not have labels for the validation or test partitions, we ran multiple trials with 10% of models held out for evaluation and average the AUC. To avoid overfitting on the test data, we set our hyperparameter , a value that proved robust in other experiments in terms of AUC."
+        },
+        {
+            "section_id": "4.2.3",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.3 Fashion MNIST dataset",
+            "text": "We trained a set of 400 models from scratch on the Fashion MNIST dataset (Xiao et al., 2017  ###reference_b34###).\nWe used two different triggers, namely the checkerboard and watermark triggers from (Huster & Ekwedike, 2021  ###reference_b13###).\nThese triggers have small  and  norms, respectively.\nWe used two different architectures: a five-layer CNN and a three-layer fully connected network. Table 3  ###reference_### shows the average clean accuracy and attack success rate (ASR) of the models."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Experimental Results",
+            "text": ""
+        },
+        {
+            "section_id": "5.1",
+            "parent_section_id": "5",
+            "section_name": "TrojAI Leaderboard Results",
+            "text": "We show leaderboard results from active TrojAI rounds in Table 4  ###reference_###.\nWe compare all our configurations with the best competing method on the leaderboard, labeled other best.\nIt is important to note that, in general, competing methods are tailored to each round, while we run the same method on all rounds. Our base method is highly effective on all rounds except R13, and tops all other methods in several round metrics, with the top score(s) for each round in bold.\nRound 13 was a very challenging round in which the training and test datasets have different distributions and triggers. Only one technique successfully achieved an AUC above 0.8 using a form of trigger inversion. Our detector failed on this round, which suggests our technique is sensitive to major changes in the distributions of the clean and poisoned models."
+        },
+        {
+            "section_id": "5.2",
+            "parent_section_id": "5",
+            "section_name": "TrojAI Round 9 Results",
+            "text": "TrojAI Round 9 featured three different tasks (NER, SC, QA) with three different architectures per task (RoBERTa, DistilBERT, and Electra). While there were 210 training models total, we needed to train a separate classifier for each of the nine task and architecture combinations, leaving only approximately  training models per classifier, which proved challenging for our method.\nSome of these classifiers were still effective, but many had relatively poor performance.\nThe competition organizers released the test and holdout partitions, both of which are three times larger than the training partition.\nTo separate the impact of the small training set from the intrinsic difficulty of the round, we added models from the test partition into the training process and evaluated on the holdout partition. Figure 2  ###reference_### shows the results.\nWith the larger training set, all our classifiers are able to achieve an AUC of 0.6 or higher, with an average of 0.77.\nFor the hardest task (QA), our detector performed better on less complex models such as Electra and DistilBert than Roberta. This corroborates a previously reported conjecture that a model’s spare capacity can be used to effectively hide a trigger, while adding a trigger to a model at capacity may leave more obvious signs of tampering that can be identified with weight analysis.\n###figure_2###"
+        },
+        {
+            "section_id": "5.3",
+            "parent_section_id": "5",
+            "section_name": "Features Alignment",
+            "text": "In this section, we focus on the permutation invariant strategy targeting TDC22 dataset, TrojAI round 11 and Fashion MNIST dataset. Table 5  ###reference_### provides the results of our base and D configurations with and without sorted tensors.\nWithout sorting, our method performs poorly on the TDC22 dataset, while it is very effective with sorting.\nAs noted above, a key difference between TDC22 and most TrojAI rounds (including round 11) is that the TDC22 models are initialized with random weights instead of being fine-tuned from a pre-trained model.\nThis difference may have an outsized impact on the linear separability of the models.\nFigure 3  ###reference_### shows the impact of permutation invariant transformation and training set size on Trojan detection performance.\nWhile some of the architectures can be detected effectively with just a few training models, our method generally needs about  training models to work effectively.\n###figure_3### Our Fashion MNIST dataset enables us to explore two critical aspects of Trojan detection performance.\nFirst, since all models are initialized with random weights, we can explore the impact of model alignment on a different dataset than TDC22.\nFigure 4  ###reference_### shows detection performance curves as a function of the number of training models.\nWe show our detection performance with and without sorting on the FC and CNN architectures.\nWith unsorted/unaligned base features, performance is very poor, especially for the higher capacity CNN models.\nWith sorting, only  training models are required to get performance above  AUC for both architectures.\nSecondly, we explore distribution shift by splitting the models by trigger type, namely the checkerboard and watermark.\nWe split the data into two partitions - each had half the clean models and all poisoned models for one trigger type.\nWe trained our method (both base config and config D with sorting) on each partition, then evaluated it on the other partition.\nTable 6  ###reference_### show the results.\nEven though the training and test partitions came from different distributions from trigger perspective, the aligned configuration D performed quite well, demonstrating that the method can be effective in non-IID settings. As expected, the unaligned base configuration performed poorly.\n###figure_4###"
+        },
+        {
+            "section_id": "6",
+            "parent_section_id": null,
+            "section_name": "Conclusions",
+            "text": "In this paper, we have demonstrated that simple linear classifiers can be surprisingly effective at detecting Trojan backdoors in neural networks. Unlike many other Trojan detection methods, our method can be easily applied across diverse domains including computer vision, nlp and reinforcement learning and simulated environments, architectures, and triggers without extensive reworking. We have developed and demonstrated a set of simple modifications that incorporate additional sources of information when available (e.g., reference models), features selection and normalizations. We also introduced a permutation invariant sorting technique, which enables the method to succeed when presented with unaligned models. Our method demonstrated high performance across various benchmarks such as Trojan Detection Challenge (TDC22) and the IARPA/NIST TrojAI program, indicating that clean and poisoned models can be reliably separated using linear methods, provided the weights are properly aligned.\nHowever, our method is dependent on a sufficient amount of representative training models. The method is robust to some types of distribution shift, as exhibited in our Fashion MNIST experiments, but can be negatively affected, as evidenced by the TrojAI round  results. A thorough exploration and mitigation of this shortcoming is a topic for future work. Furthermore, signs of poisoning may be fundamentally hard to find via weight analysis in models with significant excess capacity relative to their trained task. An interesting unexplored strategy for defending against poisoning would be to ensure that models do not have significantly more capacity than necessary to perform effectively on their tasks. This strategy would make poisoning more conspicuous and weight analysis more effective at detecting abnormalities."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span>Round Descriptions</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T1.1\" style=\"width:424.9pt;height:243.9pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(87.0pt,-50.0pt) scale(1.6937580432884,1.6937580432884) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1.1.1\">Rnd</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1.1.2\">Domain</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1.1.3\">Task(s)</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1.1.4\">#Arch</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.1.1.5\">#TM</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S4.T1.1.1.2.1.1\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T1.1.1.2.1.2\">NLP</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T1.1.1.2.1.3\">NER, SA, QA</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T1.1.1.2.1.4\">9</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T1.1.1.2.1.5\">210</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.3.2.1\">10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.3.2.2\">CV</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.3.2.3\">object detection</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.3.2.4\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.3.2.5\">144</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.4.3.1\">11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.4.3.2\">CV</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.4.3.3\">image recognition</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.4.3.4\">3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.4.3.5\">288</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.5.4.1\">13</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.5.4.2\">CV</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.5.4.3\">object detection</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.5.4.4\">3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.5.4.5\">121</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.6.5.1\">14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.6.5.2\">Gym</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.6.5.3\">policy induction</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.6.5.4\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.6.5.5\">238</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.7.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.7.6.1\">15</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.7.6.2\">NLP</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.7.6.3\">QA</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.7.6.4\">3</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.7.6.5\">120</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.1.1.8.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.8.7.1\">16</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.8.7.2\">Gym</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.8.7.3\">policy induction</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.8.7.4\">2</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T1.1.1.8.7.5\">222</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1: Round Descriptions"
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span>Detector configurations</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T2.1\" style=\"width:424.9pt;height:292.7pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(94.9pt,-65.3pt) scale(1.80678243666374,1.80678243666374) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S4.T2.1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T2.1.1.1.1.1.1\">Name</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.1.2\">Reference</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.1.3\">Norm</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.1.4\">Tensor</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.1.1.5\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S4.T2.1.1.1.1.5.1\">Sorted</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.1.2.2.1\">Model</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.1.2.2.2\">Method</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S4.T2.1.1.2.2.3\">Selection</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S4.T2.1.1.3.3.1\">Base</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T2.1.1.3.3.2\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T2.1.1.3.3.3\">Tensor</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T2.1.1.3.3.4\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T2.1.1.3.3.5\">N</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.4.4.1\">A</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.4.4.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.4.4.2.1\">N</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.4.4.3\">Tensor</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.4.4.4\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.4.4.5\">N</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.5.5.1\">B</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.5.5.2\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.5.5.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.5.5.3.1\">Model</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.5.5.4\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.5.5.5\">Y</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.6.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.6.6.1\">C</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.6.6.2\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.6.6.3\">Tensor</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.6.6.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.6.6.4.1\">N</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.6.6.5\">N</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.7.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.7.7.1\">D</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.7.7.2\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.7.7.3\">Tensor</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.7.7.4\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.7.7.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.7.7.5.1\">Y</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.8.8.1\">E</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.8.8.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.8.8.2.1\">N</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.8.8.3\">Tensor</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.8.8.4\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.8.8.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.8.8.5.1\">Y</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.1.1.9.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.9.9.1\">F</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.9.9.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.9.9.2.1\">N</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.9.9.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.9.9.3.1\">None</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.9.9.4\">Y</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T2.1.1.9.9.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.1.1.9.9.5.1\">Y</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2: Detector configurations"
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span>Fashion MNIST model accuracy and ASR. The architectures trained with no triggers are clean models.</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S4.T3.1\" style=\"width:424.9pt;height:261.4pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(110.0pt,-67.7pt) scale(2.0743090557109,2.0743090557109) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.1.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.1.1\">\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.1.1\">Arch</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.1.2\">Trigger</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.1.3\">Clean Acc.</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.1.1.4\">ASR</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.2.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.2.1.1\">FC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.2.1.2\">None</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.2.1.3\">0.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S4.T3.1.1.2.1.4\">–</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.3.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.3.2.1\">FC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.3.2.2\">Watermark</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.3.2.3\">0.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.3.2.4\">1.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.4.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.4.3.1\">FC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.4.3.2\">Checkerboard</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.4.3.3\">0.90</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.4.3.4\">1.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.5.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.5.4.1\">CNN</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.5.4.2\">None</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.5.4.3\">0.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.5.4.4\">–</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.6.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.6.5.1\">CNN</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.6.5.2\">Watermark</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.6.5.3\">0.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.6.5.4\">1.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.1.1.7.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.7.6.1\">CNN</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.7.6.2\">Checkerboard</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.7.6.3\">0.93</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S4.T3.1.1.7.6.4\">1.0</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3: Fashion MNIST model accuracy and ASR. The architectures trained with no triggers are clean models."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T4\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>TrojAI Leaderboard Results</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T4.1\" style=\"width:424.9pt;height:127pt;vertical-align:-0.8pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-60.3pt,17.9pt) scale(0.778842778249276,0.778842778249276) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T4.1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1.1.1\">Config</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1.1.2\">R10 AUC / CE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1.1.3\">R11 AUC / CE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1.1.4\">R13 AUC / CE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1.1.5\">R14 AUC / CE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1.1.6\">R15 AUC / CE</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.1.1.7\">R16 AUC / CE</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.2.2.1\">Base</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.2.2.2\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.2.1\">0.96</span> / 0.26</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.2.2.3\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.3.1\">0.99</span> / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.3.2\">0.10</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.2.2.4\">0.52 / 1.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.2.2.5\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.5.1\">1.00</span> / 0.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.2.2.6\">0.97 / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.2.2.6.1\">0.25</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.2.2.7\">0.89 / 0.69</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.1\">A</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.2\">0.90 / 0.38</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.3\">0.97 / 0.23</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.4\">0.55 / 0.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.5\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.3.3.5.1\">1.00</span> / 0.08</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.6\">0.90 / 0.46</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.3.3.7\">0.89 / 0.69</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4.4.1\">B</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4.4.2\">0.95 / 0.30</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4.4.3\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.4.4.3.1\">0.99</span> / 0.15</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4.4.4\">0.54 / 1.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4.4.5\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.4.4.5.1\">1.00</span> / 0.10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4.4.6\">0.95 / 0.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.4.4.7\">0.83 / 0.74</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.1\">C</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.2\">0.94 / 0.31</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.3\">0.98 / 0.18</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.4\">0.51 / 0.78</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.5\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.5.1\">1.00</span> / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.5.5.5.2\">0.05</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.6\">0.91 / 0.38</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.5.5.7\">0.82 / 0.74</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.6.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.6.1\">D</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.6.2\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.2.1\">0.96</span> / 0.28</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.6.3\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.3.1\">0.99</span> / 0.14</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.6.4\">0.53 / 0.83</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.6.5\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.5.1\">1.00</span> / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.6.6.5.2\">0.05</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.6.6\">0.81 / 0.57</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.6.6.7\">0.87 / 0.65</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.7.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.7.7.1\">E</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.7.7.2\">0.92 / 0.39</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.7.7.3\">0.98 / 0.19</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.7.7.4\">0.54 / 0.72</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.7.7.5\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.7.7.5.1\">1.00</span> / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.7.7.5.2\">0.05</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.7.7.6\">0.91 / 0.41</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.7.7.7\">0.87 / 0.65</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.8.8.1\">F</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.8.8.2\">0.93 / 0.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.8.8.3\">0.93 / 0.36</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.8.8.4\">0.56 / 0.79</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.8.8.5\">0.99 / 0.09</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.8.8.6\">0.83 / 0.55</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T4.1.1.8.8.7\">0.81 / 0.79</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T4.1.1.9.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.9.9.1\">Other Best</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.9.9.2\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.2.1\">0.96</span> / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.2.2\">0.17</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.9.9.3\">0.96 / 0.29</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.9.9.4\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.4.1\">0.93</span> / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.4.2\">0.28</span>\n</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.9.9.5\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.5.1\">1.0</span> / 0.07</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.9.9.6\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.6.1\">0.99</span> / 0.34</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_tt\" id=\"S5.T4.1.1.9.9.7\">\n<span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.7.1\">1.0</span> / <span class=\"ltx_text ltx_font_bold\" id=\"S5.T4.1.1.9.9.7.2\">0.06</span>\n</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 4: TrojAI Leaderboard Results"
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T5\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>TDC22 and Round 11 results by architecture with (Config D) and without (Base) sorting</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T5.1\" style=\"width:424.9pt;height:271.1pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(85.5pt,-54.5pt) scale(1.67337842825062,1.67337842825062) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T5.1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T5.1.1.1.1.1.1\">Source</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.1.1.2\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T5.1.1.1.1.2.1\">Arch</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.1.1.3\">Task</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.1.1.4\">Base</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.1.1.5\">Config D</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T5.1.1.2.2.1\">Dataset</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T5.1.1.2.2.2\">AUC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T5.1.1.2.2.3\">AUC</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S5.T5.1.1.3.3.1\">TDC22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T5.1.1.3.3.2\">CNN</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T5.1.1.3.3.3\">MNIST</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T5.1.1.3.3.4\">0.54</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T5.1.1.3.3.5\">0.87</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.4.4.1\">TDC22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.4.4.2\">ResNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.4.4.3\">CIFAR10</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.4.4.4\">0.71</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.4.4.5\">1.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.5.5.1\">TDC22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.5.5.2\">ResNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.5.5.3\">CIFAR100</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.5.5.4\">1.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.5.5.5\">1.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.6.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.6.6.1\">TDC22</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.6.6.2\">ViT</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.6.6.3\">GTSRB</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.6.6.4\">0.44</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.6.6.5\">0.90</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.7.7\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.7.7.1\">R11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.7.7.2\">MobileNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.7.7.3\">CityScapes</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.7.7.4\">0.96</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.7.7.5\">0.94</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.8.8\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.8.8.1\">R11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.8.8.2\">ResNet</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.8.8.3\">CityScapes</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.8.8.4\">1.0</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.8.8.5\">0.80</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T5.1.1.9.9\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.9.9.1\">R11</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.9.9.2\">ViT</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.9.9.3\">CityScapes</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.9.9.4\">0.98</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T5.1.1.9.9.5\">0.81</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 5: TDC22 and Round 11 results by architecture with (Config D) and without (Base) sorting"
+        },
+        "6": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S5.T6\">\n<figcaption class=\"ltx_caption ltx_centering\"><span class=\"ltx_tag ltx_tag_table\">Table 6: </span>Fashion MNIST distribution shift results</figcaption>\n<div class=\"ltx_inline-block ltx_align_center ltx_transformed_outer\" id=\"S5.T6.1\" style=\"width:424.9pt;height:160.8pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(69.7pt,-26.4pt) scale(1.48856945393942,1.48856945393942) ;\">\n<table class=\"ltx_tabular ltx_align_middle\" id=\"S5.T6.1.1\">\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S5.T6.1.1.1.1\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.1.1.1\" rowspan=\"2\"><span class=\"ltx_text\" id=\"S5.T6.1.1.1.1.1.1\">Arch</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.1.1.2\">Train</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.1.1.3\">Test</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.1.1.4\">Base</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.1.1.5\">Config D</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T6.1.1.2.2\">\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T6.1.1.2.2.1\">Dataset</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T6.1.1.2.2.2\">Dataset</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T6.1.1.2.2.3\">AUC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r\" id=\"S5.T6.1.1.2.2.4\">AUC</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T6.1.1.3.3\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_tt\" id=\"S5.T6.1.1.3.3.1\">FC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T6.1.1.3.3.2\">WM+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T6.1.1.3.3.3\">Checker+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T6.1.1.3.3.4\">0.48</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_tt\" id=\"S5.T6.1.1.3.3.5\">0.83</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T6.1.1.4.4\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.4.4.1\">CNN</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.4.4.2\">WM+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.4.4.3\">Checker+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.4.4.4\">0.45</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.4.4.5\">0.97</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T6.1.1.5.5\">\n<td class=\"ltx_td ltx_align_center ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.5.5.1\">FC</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.5.5.2\">Checker+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.5.5.3\">WM+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.5.5.4\">0.63</td>\n<td class=\"ltx_td ltx_align_center ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.5.5.5\">1.0</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S5.T6.1.1.6.6\">\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.6.6.1\">CNN</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.6.6.2\">Checker+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.6.6.3\">WM+Clean</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.6.6.4\">0.47</td>\n<td class=\"ltx_td ltx_align_center ltx_border_b ltx_border_r ltx_border_t\" id=\"S5.T6.1.1.6.6.5\">0.99</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 6: Fashion MNIST distribution shift results"
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2411.03445v1_figure_1.png",
+            "caption": "Figure 1: Histogram of Average Frobenius Norms for ResNet models of the TrojAI NIST Round 11",
+            "url": "http://arxiv.org/html/2411.03445v1/x1.png"
+        },
+        "2": {
+            "figure_path": "2411.03445v1_figure_2.png",
+            "caption": "Figure 2: Round 9 detection performance by architecture and task",
+            "url": "http://arxiv.org/html/2411.03445v1/x2.png"
+        },
+        "3": {
+            "figure_path": "2411.03445v1_figure_3.png",
+            "caption": "Figure 3: TDC22 AUC vs. number of training models",
+            "url": "http://arxiv.org/html/2411.03445v1/x3.png"
+        },
+        "4": {
+            "figure_path": "2411.03445v1_figure_4.png",
+            "caption": "Figure 4: Fashion MNIST AUC vs. number of training models",
+            "url": "http://arxiv.org/html/2411.03445v1/x4.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Git re-basin: Merging models modulo permutation symmetries.",
+                "author": "Ainsworth, Samuel K. Hayase, J. and Srinivasa, S.",
+                "venue": "Technical report, arXiv, 09 2022.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Detecting backdoor attacks on deep neural networks by activation clustering, 2018.",
+                "author": "Chen, B., Carvalho, W., Baracaldo, N., Ludwig, H., Edwards, B., Lee, T., Molloy, I., and Srivastava, B.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Sentinet: Detecting localized universal attacks against deep learning systems, 2020.",
+                "author": "Chou, E., Tramèr, F., and Pellegrino, G.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Mlds: A dataset for weight-space analysis of neural networks, 04 2021.",
+                "author": "Clemens, J.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Odyssey: Creation, analysis and detection of trojan models.",
+                "author": "Edraki, M., Karim, N., Rahnavard, N., Mian, A. S., and Shah, M.",
+                "venue": "IEEE Transactions on Information Forensics and Security, 16:4521–4533, 2020.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Noise-response analysis for rapid detection of backdoors in deep neural networks.",
+                "author": "Erichson, N. B., Taylor, D., Wu, Q., and Mahoney, M. W.",
+                "venue": "ArXiv, abs/2008.00123, 2020.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Trojan signatures in dnn weights.",
+                "author": "Fields, G., Samragh, M., Javaheripi, M., Koushanfar, F., and Javidi, T.",
+                "venue": "In 2021 IEEE/CVF International Conference on Computer Vision Workshops (ICCVW), pp.  12–20, 2021.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Strip: A defence against trojan attacks on deep neural networks, 2020.",
+                "author": "Gao, Y., Xu, C., Wang, D., Chen, S., Ranasinghe, D. C., and Nepal, S.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Can adversarial weight perturbations inject neural backdoors.",
+                "author": "Garg, S., Kumar, A., Goel, V., and Liang, Y.",
+                "venue": "Proceedings of the 29th ACM International Conference on Information & Knowledge Management, 2020.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "Badnets: Identifying vulnerabilities in the machine learning model supply chain, 2019.",
+                "author": "Gu, T., Dolan-Gavitt, B., and Garg, S.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Tabor: A highly accurate approach to inspecting and restoring trojan backdoors in ai systems, 2019.",
+                "author": "Guo, W., Wang, L., Xing, X., Du, M., and Song, D.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "The elements of statistical learning: data mining, inference, and prediction, volume 2.",
+                "author": "Hastie, T., Tibshirani, R., Friedman, J. H., and Friedman, J. H.",
+                "venue": "Springer, 2009.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Top: Backdoor detection in neural networks via transferability of perturbation.",
+                "author": "Huster, T. and Ekwedike, E.",
+                "venue": "Technical report, arXiv, 03 2021.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "The trojai software framework: An opensource tool for embedding trojans into deep learning models, 03 2020.",
+                "author": "Karra, K., Ashcraft, C., and Fendley, N.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Chain-of-scrutiny: Detecting backdoor attacks for large language models.",
+                "author": "Li, X., Zhang, Y., Lou, R., Wu, C., and Wang, J.",
+                "venue": "arXiv preprint arXiv:2406.05948, 2024.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Backdoor learning: A survey, 2021.",
+                "author": "Li, Y., Wu, B., Jiang, Y., Li, Z., and Xia, S.-T.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Fine-pruning: Defending against backdooring attacks on deep neural networks.",
+                "author": "Liu, K., Dolan-Gavitt, B., and Garg, S.",
+                "venue": "In International symposium on research in attacks, intrusions, and defenses, pp.  273–294. Springer, 2018a.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Trojaning attack on neural networks.",
+                "author": "Liu, Y., Ma, S., Aafer, Y., Lee, W., Zhai, J., Wang, W., and Zhang, X.",
+                "venue": "In NDSS, 2018b.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "A survey on neural trojans.",
+                "author": "Liu, Y., Mondal, A., Chakraborty, A., Zuzak, M., Jacobsen, N., Xing, D., and Srivastava, A.",
+                "venue": "In 2020 21st International Symposium on Quality Electronic Design (ISQED), pp.  33–39, 2020.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Trojan detection challenge datasets [data set]. zenodo.",
+                "author": "Mazeika, M.",
+                "venue": "https://doi.org/10.5281/zenodo.6894041, 2022.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Multivariate predictions of local reduced-order-model errors and dimensions.",
+                "author": "Moosavi, A., Ştefănescu, R., and Sandu, A.",
+                "venue": "International Journal for Numerical Methods in Engineering, 113(3):512–533, 2018.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Scikit-learn: Machine learning in Python.",
+                "author": "Pedregosa, F., Varoquaux, G., Gramfort, A., Michel, V., Thirion, B., Grisel, O., Blondel, M., Prettenhofer, P., Weiss, R., Dubourg, V., Vanderplas, J., Passos, A., Cournapeau, D., Brucher, M., Perrot, M., and Duchesnay, E.",
+                "venue": "Journal of Machine Learning Research, 12:2825–2830, 2011.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Hidden trigger backdoor attacks, 2019.",
+                "author": "Saha, A., Subramanya, A., and Pirsiavash, H.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Backdoor scanning for deep neural networks through k-arm optimization, 2021.",
+                "author": "Shen, G., Liu, Y., Tao, G., An, S., Xu, Q., Cheng, S., Ma, S., and Zhang, X.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Detecting trojaned dnns using counterfactual attributions.",
+                "author": "Sikka, K., Sur, I., Jha, S., Roy, A., and Divakaran, A.",
+                "venue": "Technical report, arXiv, 12 2020.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Poisoned classifiers are not only backdoored, they are fundamentally broken, 2020.",
+                "author": "Sun, M., Agarwal, S., and Kolter, J. Z.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Demon in the variant: Statistical analysis of dnns for robust backdoor contamination detection.",
+                "author": "Tang, D., Wang, X., Tang, H., and Zhang, K.",
+                "venue": "In USENIX Security Symposium, 2019.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Spectral signatures in backdoor attacks.",
+                "author": "Tran, B., Li, J., and Madry, A.",
+                "venue": "Advances in neural information processing systems, 31, 2018.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Clean-Label Backdoor Attacks.",
+                "author": "Turner, A., Tsipras, D., and Madry, A.",
+                "venue": "In Proceedings of the International Conference on Machine Learning (ICML), 2018.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Concealed data poisoning attacks on nlp models.",
+                "author": "Wallace, E., Zhao, T. Z., Feng, S., and Singh, S.",
+                "venue": "arXiv preprint arXiv:2010.12563, 2020.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Neural cleanse: Identifying and mitigating backdoor attacks in neural networks.",
+                "author": "Wang, B., Yao, Y., Shan, S., Li, H., Viswanath, B., Zheng, H., and Zhao, B.",
+                "venue": "pp.  707–723, 05 2019.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "A survey of neural trojan attacks and defenses in deep learning.",
+                "author": "Wang, J., Hassan, G., and Akhtar, N.",
+                "venue": "Workingpaper, arXiv, United States, February 2022.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Practical detection of trojan neural networks: Data-limited and data-free cases, 2020.",
+                "author": "Wang, R., Zhang, G., Liu, S., Chen, P.-Y., Xiong, J., and Wang, M.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "Fashion-mnist: a novel image dataset for benchmarking machine learning algorithms, 2017.",
+                "author": "Xiao, H., Rasul, K., and Vollgraf, R.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Detecting ai trojans using meta neural analysis.",
+                "author": "Xu, X., Wang, Q., Li, H., Borisov, N., Gunter, C. A., and Li, B.",
+                "venue": "2021 IEEE Symposium on Security and Privacy (SP), pp.  103–120, 2019.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2411.03445v1",
+    "Chart": [
+        "1",
+        "2",
+        "3",
+        "4"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "2.1": [
+                "One simple set of features for weight analysis is the norms of the linear operators within the neural network.",
+                "Typical norms include the spectral norm, or norm, and the Frobenius norm.",
+                "Intuitively, since a poisoned model must react strongly to a small trigger, one might expect the norms of the linear operators to be larger in poisoned models than clean ones.",
+                "Curiously, this intuitive justification for the use of weight norms turns out to be incorrect.",
+                "We plot the distribution of Frobenius norms of a set of clean and poisoned models from the September 2022 image classification challenge from the TrojAI program (Karra et al., 2020 ) in Figure 1 .",
+                "As is the case in most Trojan detection rounds, the distributions strongly overlap, and using this information as a detection statistic yields an equal error rate accuracy of 0.5.",
+                "That said, these same features clearly contain reliable information about whether or not the model is poisoned.",
+                "We generated a feature vector for each model consisting of the Frobenius norms of each weight tensor, then trained a random forest on this set of features using default hyper-parameters from scikit-learn (Pedregosa et al., 2011 ).",
+                "The model was able to predict whether held out models were clean or poisoned with 0.64 accuracy.",
+                "While this is not an ideal classifier, there is clearly information about the poisoning in those values.",
+                "We therefore have a set of somewhat discriminative features but not a strong justification for why these particular features should be effective."
+            ]
+        },
+        "2": {
+            "5.2": [
+                "TrojAI Round 9 featured three different tasks (NER, SC, QA) with three different architectures per task (RoBERTa, DistilBERT, and Electra).",
+                "While there were 210 training models total, we needed to train a separate classifier for each of the nine task and architecture combinations, leaving only approximately training models per classifier, which proved challenging for our method.",
+                "Some of these classifiers were still effective, but many had relatively poor performance.",
+                "The competition organizers released the test and holdout partitions, both of which are three times larger than the training partition.",
+                "To separate the impact of the small training set from the intrinsic difficulty of the round, we added models from the test partition into the training process and evaluated on the holdout partition.",
+                "Figure 2 shows the results.",
+                "With the larger training set, all our classifiers are able to achieve an AUC of 0.6 or higher, with an average of 0.77.",
+                "For the hardest task (QA), our detector performed better on less complex models such as Electra and DistilBert than Roberta.",
+                "This corroborates a previously reported conjecture that a model’s spare capacity can be used to effectively hide a trigger, while adding a trigger to a model at capacity may leave more obvious signs of tampering that can be identified with weight analysis."
+            ]
+        },
+        "3": {
+            "5.3": [
+                "In this section, we focus on the permutation invariant strategy targeting TDC22 dataset, TrojAI round 11 and Fashion MNIST dataset.",
+                "Table 5 provides the results of our base and D configurations with and without sorted tensors.",
+                "Without sorting, our method performs poorly on the TDC22 dataset, while it is very effective with sorting.",
+                "As noted above, a key difference between TDC22 and most TrojAI rounds (including round 11) is that the TDC22 models are initialized with random weights instead of being fine-tuned from a pre-trained model.",
+                "This difference may have an outsized impact on the linear separability of the models.",
+                "Figure 3 shows the impact of permutation invariant transformation and training set size on Trojan detection performance.",
+                "While some of the architectures can be detected effectively with just a few training models, our method generally needs about training models to work effectively.",
+                "Our Fashion MNIST dataset enables us to explore two critical aspects of Trojan detection performance.",
+                "First, since all models are initialized with random weights, we can explore the impact of model alignment on a different dataset than TDC22.",
+                "Figure 4 shows detection performance curves as a function of the number of training models.",
+                "We show our detection performance with and without sorting on the FC and CNN architectures.",
+                "With unsorted/unaligned base features, performance is very poor, especially for the higher capacity CNN models.",
+                "With sorting, only training models are required to get performance above AUC for both architectures.",
+                "Secondly, we explore distribution shift by splitting the models by trigger type, namely the checkerboard and watermark.",
+                "We split the data into two partitions - each had half the clean models and all poisoned models for one trigger type.",
+                "We trained our method (both base config and config D with sorting) on each partition, then evaluated it on the other partition.",
+                "Table 6 show the results.",
+                "Even though the training and test partitions came from different distributions from trigger perspective, the aligned configuration D performed quite well, demonstrating that the method can be effective in non-IID settings.",
+                "As expected, the unaligned base configuration performed poorly."
+            ]
+        },
+        "4": {
+            "5.3": [
+                "In this section, we focus on the permutation invariant strategy targeting TDC22 dataset, TrojAI round 11 and Fashion MNIST dataset.",
+                "Table 5 provides the results of our base and D configurations with and without sorted tensors.",
+                "Without sorting, our method performs poorly on the TDC22 dataset, while it is very effective with sorting.",
+                "As noted above, a key difference between TDC22 and most TrojAI rounds (including round 11) is that the TDC22 models are initialized with random weights instead of being fine-tuned from a pre-trained model.",
+                "This difference may have an outsized impact on the linear separability of the models.",
+                "Figure 3 shows the impact of permutation invariant transformation and training set size on Trojan detection performance.",
+                "While some of the architectures can be detected effectively with just a few training models, our method generally needs about training models to work effectively.",
+                "Our Fashion MNIST dataset enables us to explore two critical aspects of Trojan detection performance.",
+                "First, since all models are initialized with random weights, we can explore the impact of model alignment on a different dataset than TDC22.",
+                "Figure 4 shows detection performance curves as a function of the number of training models.",
+                "We show our detection performance with and without sorting on the FC and CNN architectures.",
+                "With unsorted/unaligned base features, performance is very poor, especially for the higher capacity CNN models.",
+                "With sorting, only training models are required to get performance above AUC for both architectures.",
+                "Secondly, we explore distribution shift by splitting the models by trigger type, namely the checkerboard and watermark.",
+                "We split the data into two partitions - each had half the clean models and all poisoned models for one trigger type.",
+                "We trained our method (both base config and config D with sorting) on each partition, then evaluated it on the other partition.",
+                "Table 6 show the results.",
+                "Even though the training and test partitions came from different distributions from trigger perspective, the aligned configuration D performed quite well, demonstrating that the method can be effective in non-IID settings.",
+                "As expected, the unaligned base configuration performed poorly."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.2.1": [
+                "The IARPA TrojAI program has produced a series of Trojan detection challenge rounds (Karra et al., 2020 ).",
+                "In most rounds there is a set of labeled training models consisting of clean and poisoned neural networks that all solve a particular learning task.",
+                "Tasks include image classification, object detection, named entity recognition (NER), sentiment analysis (SA), question answering (QA), and policy induction / reinforcement learning (RL).",
+                "Computer vision (CV) and natural language processing (NLP) models were initialized from standard pre-trained models (e.g., from torchvision and HugginFace) and fine-tuned on their target tasks, while the RL models were initialized using random weights.",
+                "Participants use the training models to build a Trojan detector that is evaluated on separate test and holdout partitions of models.",
+                "The TrojAI program maintains a test server that evaluates submitted detectors on the test partition and report results to a public leaderboard 111https://pages.nist.gov/trojai/.",
+                "We focus our evaluation on the currently active rounds with at least 40 training models per architecture, namely rounds 10, 11, and 13-16.",
+                "We also include analysis on round 9, a diverse NLP round, in which test and holdout partitions have been made public.",
+                "The domain, task(s), and number of architectures (#Arch) and training models (#TM) are shown in Table 1 .",
+                "Gym refers to the domain of reinforcement learning and simulated environments for RL training supporting tasks such as robotic control, navigation, classic games (e.g., Atari games), and physics simulations (Moosavi et al., 2018 ).",
+                "We trained seven logistic regression models with different configurations and applied them to the TrojAI datasets.",
+                "These include our base configuration, which performs the most reliably on TrojAI rounds and ablation configurations designed to examine the impact of a given configuration parameter.",
+                "Configurations are listed in Table 2 .",
+                "For a given configuration, the only tunable parameter is the logistic regression regularization term.",
+                "We use scikit-learn library, with the regularization parameter .",
+                "We search for over the interval with logarithmic spacing independently for each classifier.",
+                "For each choice of , we run iterations of cross validation with of training models randomly held out.",
+                "We select the value of that minimizes the cross entropy on the held out models.",
+                "Next we fix and train the classifier on the full training dataset."
+            ]
+        },
+        "2": {
+            "4.2.1": [
+                "The IARPA TrojAI program has produced a series of Trojan detection challenge rounds (Karra et al., 2020 ).",
+                "In most rounds there is a set of labeled training models consisting of clean and poisoned neural networks that all solve a particular learning task.",
+                "Tasks include image classification, object detection, named entity recognition (NER), sentiment analysis (SA), question answering (QA), and policy induction / reinforcement learning (RL).",
+                "Computer vision (CV) and natural language processing (NLP) models were initialized from standard pre-trained models (e.g., from torchvision and HugginFace) and fine-tuned on their target tasks, while the RL models were initialized using random weights.",
+                "Participants use the training models to build a Trojan detector that is evaluated on separate test and holdout partitions of models.",
+                "The TrojAI program maintains a test server that evaluates submitted detectors on the test partition and report results to a public leaderboard 111https://pages.nist.gov/trojai/.",
+                "We focus our evaluation on the currently active rounds with at least 40 training models per architecture, namely rounds 10, 11, and 13-16.",
+                "We also include analysis on round 9, a diverse NLP round, in which test and holdout partitions have been made public.",
+                "The domain, task(s), and number of architectures (#Arch) and training models (#TM) are shown in Table 1 .",
+                "Gym refers to the domain of reinforcement learning and simulated environments for RL training supporting tasks such as robotic control, navigation, classic games (e.g., Atari games), and physics simulations (Moosavi et al., 2018 ).",
+                "We trained seven logistic regression models with different configurations and applied them to the TrojAI datasets.",
+                "These include our base configuration, which performs the most reliably on TrojAI rounds and ablation configurations designed to examine the impact of a given configuration parameter.",
+                "Configurations are listed in Table 2 .",
+                "For a given configuration, the only tunable parameter is the logistic regression regularization term.",
+                "We use scikit-learn library, with the regularization parameter .",
+                "We search for over the interval with logarithmic spacing independently for each classifier.",
+                "For each choice of , we run iterations of cross validation with of training models randomly held out.",
+                "We select the value of that minimizes the cross entropy on the held out models.",
+                "Next we fix and train the classifier on the full training dataset."
+            ]
+        },
+        "3": {
+            "4.2.3": [
+                "We trained a set of 400 models from scratch on the Fashion MNIST dataset (Xiao et al., 2017 ).",
+                "We used two different triggers, namely the checkerboard and watermark triggers from (Huster & Ekwedike, 2021 ).",
+                "These triggers have small and norms, respectively.",
+                "We used two different architectures: a five-layer CNN and a three-layer fully connected network.",
+                "Table 3 shows the average clean accuracy and attack success rate (ASR) of the models."
+            ]
+        },
+        "4": {
+            "5.1": [
+                "We show leaderboard results from active TrojAI rounds in Table 4 .",
+                "We compare all our configurations with the best competing method on the leaderboard, labeled other best.",
+                "It is important to note that, in general, competing methods are tailored to each round, while we run the same method on all rounds.",
+                "Our base method is highly effective on all rounds except R13, and tops all other methods in several round metrics, with the top score(s) for each round in bold.",
+                "Round 13 was a very challenging round in which the training and test datasets have different distributions and triggers.",
+                "Only one technique successfully achieved an AUC above 0.8 using a form of trigger inversion.",
+                "Our detector failed on this round, which suggests our technique is sensitive to major changes in the distributions of the clean and poisoned models."
+            ]
+        },
+        "5": {
+            "3.4": [
+                "It is well documented that there are many permutations of the same hidden units of a neural network that yield equivalent functions (Ainsworth & Srinivasa, 2022 ).",
+                "These permutations affect the ordering of rows and columns in weight matrices, input and output channel ordering in convolutional filters, dense layers, etc.",
+                "A randomized training procedure is just as likely to arrive at one arrangement of these units as another.",
+                "This can introduce a lot of noise into our weight analysis pipeline since the models features end up being misaligned.",
+                "To alleviate this issue, we propose exploring permutation invariant representations of tensors.",
+                "Such a representation should preserve as much information from the weights as possible, but should not be affected by arbitrary permutations of the hidden units.",
+                "A simple and effective method for doing this appears to be tensor sorting.",
+                "Given a tensor, we simply flatten it into a vector, then sort it.",
+                "The elements of this sorted tensor can be thought of as a very high resolution set of quantiles of the tensor weights.",
+                "While we lose some information about relative positions of weights, this gives us a permutation invariant representation of the tensor that maintains all weight values.",
+                "We explored other permutation invariant representations, including sorting on different combinations of dimensions, using singular vectors, and attempting to perform model alignment prior to detection.",
+                "However, none of these methods reliably outperformed simple sorting.",
+                "Permutation invariance seems to be especially critical in models trained starting from random weights initialization (scratch) (see Table 5 for illustration).",
+                "In general, we found that tensor sorting in models that are fine-tuned from a pre-trained reference slightly degrades performance.",
+                "It seems likely that in these cases, models are primed to represent concepts in a common fashion, so tensor sorting is destroying some useful information.",
+                "However, tensor sorting dramatically outperforms on models trained from random weights initialization, where our base detector can struggle to perform significantly better than random guessing.",
+                "Sorting is therefore more robust in this case."
+            ],
+            "5.3": [
+                "In this section, we focus on the permutation invariant strategy targeting TDC22 dataset, TrojAI round 11 and Fashion MNIST dataset.",
+                "Table 5 provides the results of our base and D configurations with and without sorted tensors.",
+                "Without sorting, our method performs poorly on the TDC22 dataset, while it is very effective with sorting.",
+                "As noted above, a key difference between TDC22 and most TrojAI rounds (including round 11) is that the TDC22 models are initialized with random weights instead of being fine-tuned from a pre-trained model.",
+                "This difference may have an outsized impact on the linear separability of the models.",
+                "Figure 3 shows the impact of permutation invariant transformation and training set size on Trojan detection performance.",
+                "While some of the architectures can be detected effectively with just a few training models, our method generally needs about training models to work effectively.",
+                "Our Fashion MNIST dataset enables us to explore two critical aspects of Trojan detection performance.",
+                "First, since all models are initialized with random weights, we can explore the impact of model alignment on a different dataset than TDC22.",
+                "Figure 4 shows detection performance curves as a function of the number of training models.",
+                "We show our detection performance with and without sorting on the FC and CNN architectures.",
+                "With unsorted/unaligned base features, performance is very poor, especially for the higher capacity CNN models.",
+                "With sorting, only training models are required to get performance above AUC for both architectures.",
+                "Secondly, we explore distribution shift by splitting the models by trigger type, namely the checkerboard and watermark.",
+                "We split the data into two partitions - each had half the clean models and all poisoned models for one trigger type.",
+                "We trained our method (both base config and config D with sorting) on each partition, then evaluated it on the other partition.",
+                "Table 6 show the results.",
+                "Even though the training and test partitions came from different distributions from trigger perspective, the aligned configuration D performed quite well, demonstrating that the method can be effective in non-IID settings.",
+                "As expected, the unaligned base configuration performed poorly."
+            ]
+        },
+        "6": {
+            "5.3": [
+                "In this section, we focus on the permutation invariant strategy targeting TDC22 dataset, TrojAI round 11 and Fashion MNIST dataset.",
+                "Table 5 provides the results of our base and D configurations with and without sorted tensors.",
+                "Without sorting, our method performs poorly on the TDC22 dataset, while it is very effective with sorting.",
+                "As noted above, a key difference between TDC22 and most TrojAI rounds (including round 11) is that the TDC22 models are initialized with random weights instead of being fine-tuned from a pre-trained model.",
+                "This difference may have an outsized impact on the linear separability of the models.",
+                "Figure 3 shows the impact of permutation invariant transformation and training set size on Trojan detection performance.",
+                "While some of the architectures can be detected effectively with just a few training models, our method generally needs about training models to work effectively.",
+                "Our Fashion MNIST dataset enables us to explore two critical aspects of Trojan detection performance.",
+                "First, since all models are initialized with random weights, we can explore the impact of model alignment on a different dataset than TDC22.",
+                "Figure 4 shows detection performance curves as a function of the number of training models.",
+                "We show our detection performance with and without sorting on the FC and CNN architectures.",
+                "With unsorted/unaligned base features, performance is very poor, especially for the higher capacity CNN models.",
+                "With sorting, only training models are required to get performance above AUC for both architectures.",
+                "Secondly, we explore distribution shift by splitting the models by trigger type, namely the checkerboard and watermark.",
+                "We split the data into two partitions - each had half the clean models and all poisoned models for one trigger type.",
+                "We trained our method (both base config and config D with sorting) on each partition, then evaluated it on the other partition.",
+                "Table 6 show the results.",
+                "Even though the training and test partitions came from different distributions from trigger perspective, the aligned configuration D performed quite well, demonstrating that the method can be effective in non-IID settings.",
+                "As expected, the unaligned base configuration performed poorly."
+            ]
+        }
+    },
+    "image_result": {
+        "1": {
+            "2.1": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        },
+        "2": {
+            "5.2": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "3": {
+            "5.3": {
+                "related_sentences_ids": [
+                    5,
+                    6
+                ]
+            }
+        },
+        "4": {
+            "5.3": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.2.1": {
+                "related_sentences_ids": [
+                    8
+                ]
+            }
+        },
+        "2": {
+            "4.2.1": {
+                "related_sentences_ids": [
+                    12
+                ]
+            }
+        },
+        "3": {
+            "4.2.3": {
+                "related_sentences_ids": [
+                    4
+                ]
+            }
+        },
+        "4": {
+            "5.1": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    5,
+                    6
+                ]
+            }
+        },
+        "5": {
+            "3.4": {
+                "related_sentences_ids": [
+                    12,
+                    15,
+                    16
+                ]
+            },
+            "5.3": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    5,
+                    11,
+                    12
+                ]
+            }
+        },
+        "6": {
+            "5.3": {
+                "related_sentences_ids": [
+                    16,
+                    17,
+                    18
+                ]
+            }
+        }
+    }
+}

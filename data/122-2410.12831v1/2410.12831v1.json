@@ -1,0 +1,1124 @@
+{
+    "title": "Segment as You Wish: Free-Form Language-Based Segmentation for Medical Images",
+    "abstract": "Medical imaging is crucial for diagnosing a patient’s health condition, and accurate segmentation of these images is essential for isolating regions of interest to ensure precise diagnosis and treatment planning. Existing methods primarily rely on bounding boxes or point-based prompts, while few have explored text-related prompts, despite clinicians often describing their observations and instructions in natural language. To address this gap, we first propose a RAG-based free-form text prompt generator, that leverages the domain corpus to generate diverse and realistic descriptions. Then, we introduce FLanS, a novel medical image segmentation model that handles various free-form text prompts, including professional anatomy-informed queries, anatomy-agnostic position-driven queries, and anatomy-agnostic size-driven queries. Additionally, our model also incorporates a symmetry-aware canonicalization module to ensure consistent, accurate segmentations across varying scan orientations and reduce confusion between the anatomical position of an organ and its appearance in the scan. FLanS is trained on a large-scale dataset of over 100k medical images from 7 public datasets. Comprehensive experiments demonstrate the model’s superior language understanding and segmentation precision, along with a deep comprehension of the relationship between them, outperforming SOTA baselines on both in-domain and out-of-domain datasets.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "Introduction",
+            "text": "Medical imaging is crucial in healthcare, providing clinicians with the ability to visualize and assess anatomical structures for both diagnosis and treatment. Organ segmentation is vital for numerous clinical applications, including surgical planning and disease progression monitoring [55  ###reference_b55###, 14  ###reference_b14###, 48  ###reference_b48###]. However, accurately segmenting organs and tissues from these medical images, i.e., medical image segmentation (MIS), remains a significant challenge due to the variability in patient positioning, imaging techniques, and anatomical structures [42  ###reference_b42###, 63  ###reference_b63###]. Recent advancements in large foundation models, such as Segment Anything Model (SAM) [28  ###reference_b28###] and MedSAM [62  ###reference_b62###], have shown promise in achieving more accurate and faster MIS. These models often require the users to input a predefined category name, a box, or a point as a prompt. However, in real-world scenarios, clinicians often rely on natural language commands to interact with medical images, such as “Highlight the right kidney” or “Segment the largest organ”. An accurate segmentation model with flexible text comprehension capability is therefore essential for a wide range of clinical applications.\nThe first challenge lies in the development of a segmentation model that can handle text prompts, offering greater flexibility and adaptability in real-world clinical environments. Unlike traditional models that rely on bounding boxes (Bboxes) or point prompts, this method should allow clinicians to use free-form natural language commands and streamline the diagnostic process by enabling intuitive, verbal interactions. For free-form text, we provide two conceptual definitions as follows:\n(1) Anatomy-Informed Segmentation, where the user has explicit knowledge of the organ or relevant pathology to be segmented; (2) Anatomy-Agnostic Segmentation, where the user lacks medical knowledge about a specific organ or CT scan and hence queries based on positional information, organ sizes or other visible characteristics. This scenario is more common for individuals such as students or patients without formal medical training. An exemplar illustration is shown below 111All of the images in this paper are best view in color.:\n[backgroundcolor=gray!20, linecolor=gray!20, innertopmargin=5pt, innerbottommargin=5pt, innerleftmargin=10pt, innerrightmargin=10pt]\n###figure_1### Example (1) : Anatomy-Informed Segmentation: An abdominal CT scan is recommended to evaluate for the presence of gallstones or any fluid accumulation around the gallbladder. — This professional diagnosis snippet indicates the most cared segmentation area is: Gallbladder.\nExample (2): Anatomy-Agnostic Segmentation: I would love to have the leftmost organ segmented in this CT scan. — This description is agnostic to the medical name of the organ, but it indicates the segmentation target from positional semantics: Liver.\nTo learn a free-form text-supportive MIS model, text prompt generation towards the groundtruth mask is a primary step. Instead of using labor-intensive manual labeling to match with the masks, we propose a retrieval augmented generation (RAG) fashion [30  ###reference_b30###] method that automates text query generation using corpus embeddings collected from three resources (clinical expert records, non-expert queries, and synthetic queries). This approach guarantees that the generated query prompts capture various forms of language use across different demographic groups. Based on the text queries, we propose FLanS, a free-form language-based segmentation model that can accurately interpret and respond to free-form prompts either professional or straightforward, ensuring accurate segmentation across a variety of query scenarios.\nAnother challenge in text-based medical imaging segmentation arises from the variability in scan orientation. Factors such as patient positioning (e.g., supine vs. prone), different imaging planes (axial, coronal, sagittal), reconstruction algorithms and settings, and the use of portable imaging devices in emergency settings can cause organs to appear in unexpected locations or orientations. The scan orientations even differ between well-preprocessed datasets, such as AbdomenCT-1K [40  ###reference_b40###] and BTCV [19  ###reference_b19###], as shown in Fig. 1  ###reference_###. This variability can confuse segmentation models, making it difficult to distinguish between the anatomical position of an organ and its appearance in a scan. For instance, the right kidney may appear either on the left or the right side of a rotated scan, leading to inaccurate segmentations. To address this challenge, we integrate the symmetry-aware canonicalization module as a crucial step in our model architecture [25  ###reference_b25###, 41  ###reference_b41###], which ensures the model produces consistent segmentations regardless of the scan’s orientation, enhancing its accuracy across diverse medical images [11  ###reference_b11###, 60  ###reference_b60###].\nAdditionally, incorporating symmetry improves sample efficiency and generalizability, which is well-suited for medical imaging tasks where labeled datasets are limited [53  ###reference_b53###, 57  ###reference_b57###, 72  ###reference_b72###, 52  ###reference_b52###].\nOur key contributions in this paper are summarized as follows:\nWe employ RAG techniques for free-form text prompt generation for various anatomical structures containing diverse anatomy-informed and anatomy-agnostic queries. Stems from the vectorized embedding of clinical reports, produced query data employs the realistic tones and word usage.\nWe present a novel medical image segmentation model, FLanS, that exhibits a deep understanding of the relationship between text descriptions and medical images. It uniquely supports free-form text segmentation and employs a symmetry-aware canonicalization module to handle variability in scan orientation, as in Table. 1  ###reference_###.\nOur model training uses 100k medical images from 7 public datasets, covering 24 organs, along with diverse text prompts. This ensures the model generalizes across diverse anatomical structures and clinical scenarios and can be easily extended to new organs with upcoming datasets.\nWe demonstrate the FLanS’s effectiveness on both in-domain and out-of-domain datasets, and perform ablation studies to validate the contributions of each component in our model design.\n###figure_2###"
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "Methodology",
+            "text": "In this section, we introduce a paradigm to equip the segmentation model with free-form language understanding ability while maintaining high segmentation accuracy. It employs the\nRAG framework to generate text prompts based on real world clinical diagnosis records. The generated free-form queries, anchored on the corresponding organ labels, are used to train a text encoder capable of efficiently interpreting the segmentation intentions (e.g., different interested organs disclosed in anatomy-informed or anatomy-agnostic prompts) and guiding the segmentation network. We also incorporate a canonicalization module, which can transform input images with arbitrary orientations into a learned canonical frame, allowing the model to produce consistent predictions regardless of the input image orientation."
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "The Retrieval Augmented Query Generator",
+            "text": "To equip a MIS model  with language comprehension abilities, it is essential to prepare a suitable natural language query 222Throughout the paper, we use the terms “query” and “prompt” interchangeably. corpus  in correspondence with the target\n###figure_3### organ label set , where , , etc., as in Appendix Fig. 9  ###reference_###. Since manual annotation is time-consuming and can be biased towards individual linguistic habits, we designed a RAG-based free-form text prompts generator to automate this process. RAG allows pre-trained LLMs to retain their free-form language generation capabilities while incorporating domain-specific knowledge and style from the provided data source . We collect corpus from three types of data sources. Two of these, , , serve as the corpus set to simulate various styles of descriptions for segmentation purposes,. The third source, , is directly generated by GPT-4o to imitate descriptions for segmentation purposes.\nFor , we collected over 7,000 reports written by doctors and identified 4,990 clinical diagnosis records that are relevant to 24 labeled organs for this study. After de-identification, we embed such Electronic Medical Records (EMRs) into semantic vector space through Med-BERT [45  ###reference_b45###], which outperforms the general language embedding models such as Bert or GPTs in the bioinformatics context understandings.\nThen, we built a retrieval augmented generation fashion generator agent , as shown in Fig. 2  ###reference_###, provided with medical domain corpus and practitioner’s language usage preference. It retains the original LLM’s natural language ability such as sentences extension and rephrasing. Finally, we construct a query prompt template: “System: You are an agent able to query for segmenting label {Liver} in this {CT} scan. Please write the query sentence and output it.” Given a label  = Liver, where  regarding an arbitrary organ label with CT modality, the  produces a free-form query , this query is taken as prompt in the later text-aware segment model training. E.g., “(1) Examine this CT scan to determine the extent of hepatic damage present. (2) As the symptoms suggest cirrhosis, we should analyze the related part in this CT scan for any signs of the disease”. These retrieved augmented results show that the interested organ may not always be explicitly mentioned, but can be inferred based on terms like ‘cirrhosis’ and ‘hepatic’, which are all liver-specific illnesses in clinical practice.\nFor , we collected queries from people without medical training who lack knowledge of the anatomy structures to formulate the segmentation queries. For , the corpus is directly generated by LLMs. Both  and  are combined with  and processed by  to produce diverse and rich expression text queries for any given organ.\nAnatomy-agnostic queries are crucial for training models to handle more plain descriptions (i.e., positions, sizes) that lack explicit organ names or related anatomy information. To align the anatomy-agnostic queries, , with training images and their ground truth masks, we follow the process shown in Fig. 3  ###reference_###. Given a training sample , we first retrieve spatial information for each of its mask  using Bboxes, deriving spatial categories based on their positions and sizes, , where the set  represents six categories: largest, smallest, left-most, right-most, upmost, and bottom. The RAG generator  then extends this information into full language descriptions for the masks that belong to one of these six categories, generating anatomy-agnostic text queries to augment  for each .\nThis pipeline, as Fig. 3  ###reference_###, ensures sufficient anatomy-agnostic queries are provided to train the model to segment the accurate organ masks without needing to know the organ label names.\n###figure_4###"
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "Free-Form Language Segmentation for Medical Images",
+            "text": "After generating a large corpus of free-form text queries via our retrieval augmented query generator, the next step is to align these queries with medical imaging segmentaion tasks.\nFor free-form anatomy-informed text prompts, the text encoder must learn embeddings that group similar organ segmentation intents together while clearly separating unrelated intents in distinct semantic clusters.\nWe adopt the CLIP [44  ###reference_b44###] as the foundation of text encoder for its capability of understanding semantics. Given a text prompt  associated with the image ,\nthe CLIP text encoder converts it into an embedding vector  in a shared embedding space: ,\nwhere  is the dimensionality of the text embedding space.\nTo further strengthen the model’s ability to differentiate between organ segmentation, we introduce an intention head on top of the text embeddings by CLIP. This head is a linear layer , where  is the number of organ class. The intention logits  are derived for each encoded vector : .\nGiven a corresponding medical image embedding , we train the model by following loss function:\nwhere  and  are predicted and ground truth masks.  is the ground truth organ class for the prompt.\n,  and  represent the image encoder, decoder and CLIP text encoder weights, respectively. We use both Dice loss  and cross-entropy loss  for predicted masks. The classification loss  encourages the model to correctly classify organs based on text prompts, ensuring the text embedding aligns with the intended organ class.\nFor anatomy-agnostic descriptions, which do not explicitly mention specific organs but instead focus on spatial attributes (e.g., “leftmost”, “largest”), the model must learn from spatial features  to pair with the corresponding mask  for every . Anatomy-agnostic queries share the same embedding space as anatomy-informed queries, but  is not necessarily associated with a specific organ. In this case, we use the same loss function as shown in Eq. 1  ###reference_### but without the last classification term."
+        },
+        {
+            "section_id": "3.3",
+            "parent_section_id": "3",
+            "section_name": "Semantics-aware Canonicalization Learning",
+            "text": "###figure_5### We incorporate roto-reflection symmetry [11  ###reference_b11###] into our architecture for two key reasons: 1) Organs and anatomical structures can appear in various orientations and positions due to differences in patient positioning, imaging techniques, or inherent anatomical variations. Equivariance ensures that the model’s segmentation adapts predictably to transformations of the input image. 2) We aim to ensure our model reliably interprets and segments organs that have positional terms in their names, such as “left” or “right kidney” from text prompts regardless of the scan’s orientation, thereby enhancing the model’s robustness and accuracy.\nFollowing [25  ###reference_b25###, 41  ###reference_b41###], we train a separate canonicalization network , where  represents the medical image sample space,  represents the desired group, and  is equivariant to . This network generates group elements that transform input images into canonical frames, standardizing the image orientation before applying the prediction function. The Eq. 2  ###reference_### shows how this canonicalization process maps the transformed input back to a common space where the segmentation prediction network  operates,\nWhere  is the segmentation prediction network (composed of the Image Encoder and Mask Decoder in Figure 11  ###reference_###), t is the text prompt embedding produced by our text encoder, and  and  are input and output representations. The segmented images or masks produced by  can be transformed back with  as needed. Without this transformation,  is invariant; otherwise, it is equivariant. Thus, the FLanS architecture visualized in Figure 11  ###reference_### is invariant. We use ESCNN [5  ###reference_b5###] to build the canonicalization network. This approach has the advantage of removing the constraint from the main prediction network and placing it on the network that learns the canonicalization function. Appendix A  ###reference_### provides a detailed introduction of symmetry and equivariant networks.\nAs the entire architecture achieves invariance or equivariance through canonicalization, the model produces the same segmentation or consistently transforms the segmentation according to the transformed input. In other words, the model always segment the same areas of interest regardless of the image’s orientation with the same text prompt. For example, as long as the ground truth “right kidney” mask of a CT image has been shown to the model once, no matter how the orientation of the CT image and the location of the right kidney changes, the model will always segment the same area.\nHowever, without proper training,  might map different images to inconsistent canonical frames, causing a distribution shift in the inputs to the prediction network and affecting performance. Thus, training the canonicalization network togther with the segmentation prediction network is essential to ensure consistent mapping to the desired frame. It is worth noting that users can choose to disable the canonicalizer when working with anatomy-agnostic prompts, as the segmented organ may differ if the original image is not in the canonical frame. The decision depends on whether the user wants to segment the original or the canonicalized image, as the model will segment whatever image is fed into the image encoder based on the provided text prompts."
+        },
+        {
+            "section_id": "3.4",
+            "parent_section_id": "3",
+            "section_name": "Training Strategy",
+            "text": "We employ a three-stage training strategy for FLanS: 1) Learning canonicalization: we train the canonicalization network independently using FLARE22 training samples applied with random transformations from the O(2) group. The network is optimized using MSE loss between the canonicalized samples and their original counterparts. This encourages the canonicalization network to map transformed samples back to their canonical orientations as seen in the FLARE22 dataset, preventing it from selecting arbitrary orientations that could degrade the performance of the prediction network. 2) Learning text-prompted segmentation: we train FLanS with the queries from Generator  as introduced in Section 3.1  ###reference_###, without the canonicalization network on the original scans, using both anatomy-informed and anatomy-agnostic prompts. This ensures that the segmentation network learns to respond accurately to different types of prompts without interference from canonicalization and data augmentation. 3) Learning augmentation and alignment: In the final stage, we perform joint training on all scans, applied with random O(2) transformations. Since the canonicalization network may not always generate the exact canonical orientation the segmentation network is accustomed to in the beginning, this serves as a form of free augmentation for the segmentation networks. Over time, the canonicalization and segmentation networks align."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "Experiment",
+            "text": ""
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "Datasets and Experiments Setup",
+            "text": "To develop an effective organ segmentation model, we collected 1,437 CT scans from 7 public datasets, covering 24 partially labeled organs. Of these, 1,089 scans from MSD [1  ###reference_b1###], BTCV [19  ###reference_b19###], WORD [37  ###reference_b37###], AbdomenCT-1K [40  ###reference_b40###], FLARE22 [39  ###reference_b39###], and CHAOS [26  ###reference_b26###] are used for training. The rest 65 scans, consisting of 10% of the FLARE22 dataset (in-domain), the official validation set of WORD (in-domain), and the official test set of RAOS [36  ###reference_b36###] (out-of-domain), were used to evaluate model performance. To standardize the quality and reduce domain gaps across datasets, we applied pre-processing techniques such as slice filtering and intensity scaling to all CT scans. The finalized dataset comprised 91,344 images for training and validation, and 9,873 for testing. Detailed information on the dataset statistics and pre-processing steps are in Appendix B  ###reference_###.\nOur text dataset was constructed using two types of queries: anatomy-agnostic and anatomy-informed. First, for each image, we identified organs corresponding to 6 representative positions: leftmost, rightmost, topmost, bottom, smallest, and largest. For each of these 6 position indicators, 100 anatomy-agnostic queries were generated, resulting in a set of 600 queries to serve as anatomy-agnostic segmentation prompts.333To ensure accurate position-to-organ mapping, position-driven organ-agnostic queries were applied only to images containing more than nine labeled organs during training. Second, for each organ, we generated 480 anatomy-informed queries in an expertise-driven style using the RAG query generator. By combining both anatomy-agnostic and anatomy-informed queries, we formed a text dataset comprising 12,120 unique queries for model training. During testing, a comprehensive text set was used, containing both in-domain and out-of-domain queries. Specifically, we generated 30 RAG-generated expertise-style queries (25%, in-domain), 30 human-generated non-expertise-style queries (25%, out-of-domain), and 60 RAG-generated non-expertise-style queries (50%, out-of-domain) for each organ, forming a test set of 120 queries per organ and 2,880 queries across all organs. Detailed information on the generation of the text queries is in Appendix B  ###reference_###.\nAll experiments were conducted on an AWS ml.p3dn.24xlarge instance equipped with 8 V100 GPUs, each with 32 GB of memory. We used a batch size of 16 and applied the CosineAnnealingLR learning rate scheduler, initializing the learning rate for all modules at 0.0001. The AdamW optimizer was employed for training. A small  equivariant canonicalization network was used, consisting of 3 layers, a hidden dimension of 8, and a kernel size of 9. To maintain consistency across the input and output formats, all scans from different datasets were resized to 10241024 and both predicted and ground truth masks were resized to 256256 for fair comparison. For images with a single channel, the channel was duplicated to 3. All models’ performance on the test sets is reported using both the Dice coefficient [51  ###reference_b51###] and normalized surface distance [22  ###reference_b22###] .\n###figure_6###"
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "Anatomy-informed Segmentation",
+            "text": "We first compare our model, FLanS, with the SOTA baselines on a held-out subset of the FLARE22 training set (FLARE), the public WORD validation set (WORD), and RAOs cancer CT images (RAOS). Both FLARE22 and WORD serve as in-domain test sets, while RAOS is an out-of-domain test set, as neither our model nor the baselines were trained on this dataset. Although the original test sets already contain scans with varying orientations, we further evaluated the models’ robustness by applying random O(2) transformations to the three test sets, creating additional sets: TransFLARE, TransWORD, and TransRAOS. More importantly, we tested the models using Anatomy-Informed text prompts, which included two types: purely organ names and free-form text descriptions.\nAs for the baselines, the Universal Model [33  ###reference_b33###] is the only published medical imaging foundation model that considers free-form text descriptions. This model integrates text description embeddings during training, while segmentation at the testing and inference stages is performed using organ IDs. Consequently, we evaluate this model with prompts consisting solely of organ names. Another widely used approach for text-prompt segmentation involves combining CLIP-based models [44  ###reference_b44###] with segmentation models [32  ###reference_b32###, 54  ###reference_b54###]. In these methods, segmentation models first generate potential masks based on a set of random bounding box or point prompts that span the entire image. CLIP-based models then embed both the text prompt and the cropped images from these masks. The final mask is selected based on the highest similarity between the cropped image embedding and the text embedding. To cover this approach, we include two additional baselines: 1) CLIP + MedSAM, where MedSAM [62  ###reference_b62###] is SAM [28  ###reference_b28###] fine-tuned on medical imaging datasets; and 2) MedCLIP + MedSAM, where MedCLIP [59  ###reference_b59###], a contrastive learning framework trained on diverse medical image-text datasets, is paired with MedSAM for segmentation.\nAs we can see from Table 2  ###reference_###, FLanS achieves superior performance in segmenting based on organ name. More importantly, FLanS significantly outperforms the baselines on free-form text prompts segmentation, where the baselines struggle with more complex language input. This suggests that training with diverse free-form text prompts enhances the model’s ability to understand language and the relationship between text descriptions and medical images. Furthermore, FLanS maintains high Dice and NSD scores on the transformed test sets thanks to the help of the canonicalization network. The left panel of Fig. 5  ###reference_### visualizes the segmentations generated by the best baseline and FLanS, alongside their corresponding text prompts, illustrating our model’s superior language understanding and segmentation accuracy."
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "Anatomy-Agnostic Segmentation",
+            "text": "To evaluate our model’s ability to understand anatomy-agnostic text prompts, we tested its segmentation performance using prompts that contain only positional or size-related information. To the best of our knowledge, no existing model is designed to handle anatomy-agnostic text prompts. Therefore, we chose state-of-the-art MedSAM [62  ###reference_b62###] (SAM fine-tuned on medical imaging datasets) and the latest SAM2 [46  ###reference_b46###] as baselines. However, instead of text prompts, these models were provided with ground-truth organ Bboxes or point prompts. Our goal in this experiment is for FLanS to achieve comparable results to the baselines because FLanS is only given text prompts with positional or size information while the baselines are given the bounding box or point prompts of ground truth organ.\nAs shown in Table 3  ###reference_###, FLanS the best or second-best performance across both in-domain and out-of-domain test sets. MedSAM performs well on the FLARE and WORD test sets but struggles on the RAOS test set due to the lack of training on that dataset. SAM2, when provided with bounding box prompts, consistently performs well across all test sets and demonstrates strong generalizability. However, its performance significantly degrades with point prompts, likely because medical scans lack the distinct edges present in the datasets SAM2 was originally trained on. The right panel of Fig. 5  ###reference_### visualizes the segmentations produced by the best baseline and FLanS, along with their corresponding anatomy-agnostic text prompts. It demonstrates that FLanS can reliably segment the correct organs based on the provided positional or size information, such as largest and lower right."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "Ablation Study on the Model Architecture",
+            "text": "###figure_7### We conducted an ablation study of FLanS on the FLARE22 dataset [39  ###reference_b39###] to understand the contribution of each component, as presented in Table 4  ###reference_###. Using an 80%-10%-10% train-validation-test split on the public FLARE22 training set, we evaluate the models’ performance on both the held-out test set and a transformed test set, which contained samples applied with random transformations from . Table 4  ###reference_### shows the prediction performance of FLanS and its variants, with components progressively removed. The results highlight that each component plays a crucial role in the model’s overall performance. Notably, while data augmentation improved the model’s robustness to random transformations, it slightly reduced performance on the canonical test set, as the model had to handle various transformations. However, by canonicalization network, the segmentation backbone focuses specifically on canonicalized medical images, thus achieving the best performance on both test sets."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "Effective Understanding of Free-Form Text Prompts",
+            "text": "Fig. 7  ###reference_### left visualizes the t-SNE embeddings of free-form text prompts corresponding to all 13 FLARE22 data classes, including liver, right kidney, spleen, and others. The text prompt encoder effectively clusters these prompts, revealing anatomically structured semantics. This demonstrates FLanS has a strong capability in understanding and distinguishing free-form text prompts.\n###figure_8### ###figure_9###"
+        },
+        {
+            "section_id": "4.6",
+            "parent_section_id": "4",
+            "section_name": "Effectiveness of the Canonicalization",
+            "text": "The right side of Fig. 7  ###reference_### shows the canonicalized CT scans from  and  canonicalization networks for a batch of original scans from the FLARE22 dataset applied with random transformations from  group. As the group order of the canonicalization network increases, the scans become more consistently aligned to a particular canonical orientation. The canonicalization networks use a shallow architecture with three layers, a hidden dimension of 8, and a kernel size of 9, demonstrating that even a simple network with a larger kernel can effectively achieve canonicalization.\nMore importantly, applying canonicalization before feeding the scans into the main segmentation network and making the entire architecture equivariant or invarianthelps prevent confusion caused by positional terms in the organ name. A text-prompt segmentation model understands positional cues such as “left” vs “right” but it may get confused between the anatomical position and the organ’s appearance in the scan. For example, Fig. 6  ###reference_### shows segmentation predictions from models with and without canonicalization, given the anatomy-informed text prompt, “Highlight the right renal organ.” Since the CT scan is not in the standard orientation, the right kidney appears on the left side of the image. Without canonicalization, the non-equivariant model incorrectly segments the left kidney, which appears on the right side. Our model can make consistent predictions of the right kidney regardless of the scan’s orientation, allowing it to focus on learning the critical features of the organs."
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "Conclusion",
+            "text": "In this work, we presented FLanS, a novel medical image segmentation model capable of handling diverse free-form text prompts, including both anatomy-informed and anatomy-agnostic descriptions. By integrating equivariance, our model ensures accurate and consistent segmentation across varying scan orientations, addressing a critical challenge in medical imaging. We also developed a RAG query generator for both realistic and synthetic prompt generation, and trained FLanS on over 100k medical images from 7 public datasets, covering 24 organ categories. FLanS outperforms baselines in both in-domain and out-of-domain tests, demonstrating superior language understanding and segmentation accuracy. Future works including extend FLanS to multi-organ segmentation tasks and further enhance RAG generator with multimodal data."
+        }
+    ],
+    "appendix": [
+        {
+            "section_id": "Appendix 1",
+            "parent_section_id": null,
+            "section_name": "Appendix A Equivariance and Symmetry",
+            "text": "Equivariant neural networks are designed to explicitly incorporate symmetries that are present in the underlying data. Symmetries, often derived from first principles or domain knowledge, such as rotational or translational invariance, allow the network to process inputs in a way that is consistent with these transformations. This is particularly important when the ground truth functions respect such symmetries, as the incorporation of these properties can significantly enhance model performance and generalization."
+        },
+        {
+            "section_id": "Appendix 2",
+            "parent_section_id": null,
+            "section_name": "Appendix B Detailed Dataset Description",
+            "text": ""
+        }
+    ],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel\" id=\"S1.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\">Table 1: </span><span class=\"ltx_text ltx_font_typewriter\" id=\"S1.T1.2.1\">FLanS</span> uniquely supports all prompt types, including free-form text, and is symmetry-aware.</figcaption>\n</figure>",
+            "capture": "Table 1: FLanS uniquely supports all prompt types, including free-form text, and is symmetry-aware."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption\" style=\"font-size:70%;\"><span class=\"ltx_tag ltx_tag_table\">Table 2: </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.6.1\">Anatomy-Informed</span> Segmentation Results: <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T2.7.2\">FLanS</span> consistently outperforms baselines on both organ name and free-form text prompts segmentation tasks, demonstrating superior language understanding and segmentation accuracy across in-domain and out-of-domain datasets, even when applied with random transformations.</figcaption><div class=\"ltx_flex_figure\">\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<table class=\"ltx_tabular ltx_figure_panel ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.8\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.8.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T2.8.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.1.1.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.1.1.1.1.1.1\" style=\"font-size:70%;\">Organ Name</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.8.1.1.2\"><span class=\"ltx_text\" id=\"S4.T2.8.1.1.2.1\" style=\"font-size:70%;\">FLARE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.8.1.1.3\"><span class=\"ltx_text\" id=\"S4.T2.8.1.1.3.1\" style=\"font-size:70%;\">WORD</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.8.1.1.4\"><span class=\"ltx_text\" id=\"S4.T2.8.1.1.4.1\" style=\"font-size:70%;\">RAOS</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.8.1.1.5\"><span class=\"ltx_text\" id=\"S4.T2.8.1.1.5.1\" style=\"font-size:70%;\">TransFLARE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.8.1.1.6\"><span class=\"ltx_text\" id=\"S4.T2.8.1.1.6.1\" style=\"font-size:70%;\">TransWORD</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T2.8.1.1.7\"><span class=\"ltx_text\" id=\"S4.T2.8.1.1.7.1\" style=\"font-size:70%;\">TransRAOS</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.8.2.2\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_th_row ltx_border_r\" id=\"S4.T2.8.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.1.1.1\" style=\"width:62.6pt;\"></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.8.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.2.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.8.2.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.3.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.8.2.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.4.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.8.2.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.5.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.8.2.2.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.6.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.8.2.2.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.7.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.8.2.2.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.8.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.8.2.2.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.9.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.8.2.2.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.10.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.8.2.2.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.11.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.8.2.2.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.12.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.8.2.2.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.2.2.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.2.2.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.2.2.13.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.8.3.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.8.3.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.1.1.1.1\" style=\"font-size:70%;\">CLIP+MedSAM</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.8.3.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.2.1.1.1\" style=\"font-size:70%;\">0.473</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.8.3.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.3.1.1.1\" style=\"font-size:70%;\">0.518</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.8.3.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.4.1.1.1\" style=\"font-size:70%;\">0.411</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.8.3.1.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.5.1.1.1\" style=\"font-size:70%;\">0.446</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.8.3.1.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.6.1.1.1\" style=\"font-size:70%;\">0.475</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.8.3.1.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.7.1.1.1\" style=\"font-size:70%;\">0.440</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.8.3.1.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.8.1.1.1\" style=\"font-size:70%;\">0.388</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.8.3.1.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.9.1.1.1\" style=\"font-size:70%;\">0.417</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.8.3.1.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.10.1.1.1\" style=\"font-size:70%;\">0.357</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.8.3.1.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.11.1.1.1\" style=\"font-size:70%;\">0.437</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.8.3.1.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.12.1.1.1\" style=\"font-size:70%;\">0.352</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.8.3.1.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.3.1.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.3.1.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.3.1.13.1.1.1\" style=\"font-size:70%;\">0.399</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.8.4.2\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.8.4.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.1.1.1.1\" style=\"font-size:70%;\">MedCLIP+MedSAM</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.4.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.2.1.1.1\" style=\"font-size:70%;\">0.557</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.4.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.3.1.1.1\" style=\"font-size:70%;\">0.516</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.4.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.4.1.1.1\" style=\"font-size:70%;\">0.466</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.4.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.5.1.1.1\" style=\"font-size:70%;\">0.510</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.4.2.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.6.1.1.1\" style=\"font-size:70%;\">0.419</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.4.2.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.7.1.1.1\" style=\"font-size:70%;\">0.320</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.4.2.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.8.1.1.1\" style=\"font-size:70%;\">0.485</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.4.2.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.9.1.1.1\" style=\"font-size:70%;\">0.415</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.4.2.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.10.1.1.1\" style=\"font-size:70%;\">0.342</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.4.2.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.11.1.1.1\" style=\"font-size:70%;\">0.378</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.4.2.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.12.1.1.1\" style=\"font-size:70%;\">0.336</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.4.2.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.4.2.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.4.2.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.4.2.13.1.1.1\" style=\"font-size:70%;\">0.336</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.8.5.3\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.8.5.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.1.1.1.1\" style=\"font-size:70%;\">Universal Model</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.5.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.2.1.1.1\" style=\"font-size:70%;\">0.649</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.5.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.3.1.1.1\" style=\"font-size:70%;\">0.697</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.5.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.4.1.1.1\" style=\"font-size:70%;\">0.512</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.5.3.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.5.1.1.1\" style=\"font-size:70%;\">0.408</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.5.3.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.6.1.1.1\" style=\"font-size:70%;\">0.442</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.5.3.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.7.1.1.1\" style=\"font-size:70%;\">0.301</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.5.3.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.8.1.1.1\" style=\"font-size:70%;\">0.380</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.5.3.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.9.1.1.1\" style=\"font-size:70%;\">0.290</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.5.3.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.10.1.1.1\" style=\"font-size:70%;\">0.299</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.8.5.3.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.11.1.1.1\" style=\"font-size:70%;\">0.278</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.5.3.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.12.1.1.1\" style=\"font-size:70%;\">0.200</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.8.5.3.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.5.3.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.5.3.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.8.5.3.13.1.1.1\" style=\"font-size:70%;\">0.201</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.8.6.4\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T2.8.6.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T2.8.6.4.1.1.1.1\" style=\"font-size:70%;\">FLanS</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.8.6.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.2.1.1.1\" style=\"font-size:70%;\">0.908</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.8.6.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.3.1.1.1\" style=\"font-size:70%;\">0.956</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.8.6.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.4.1.1.1\" style=\"font-size:70%;\">0.837</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.8.6.4.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.5.1.1.1\" style=\"font-size:70%;\">0.884</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.8.6.4.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.6.1.1.1\" style=\"font-size:70%;\">0.852</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.8.6.4.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.7.1.1.1\" style=\"font-size:70%;\">0.883</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.8.6.4.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.8.1.1.1\" style=\"font-size:70%;\">0.898</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.8.6.4.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.9.1.1.1\" style=\"font-size:70%;\">0.949</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.8.6.4.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.10.1.1.1\" style=\"font-size:70%;\">0.835</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.8.6.4.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.11.1.1.1\" style=\"font-size:70%;\">0.875</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.8.6.4.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.12.1.1.1\" style=\"font-size:70%;\">0.847</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.8.6.4.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.8.6.4.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.8.6.4.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.8.6.4.13.1.1.1\" style=\"font-size:70%;\">0.879</span></span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n</div>\n<div class=\"ltx_flex_break\"></div>\n<div class=\"ltx_flex_cell ltx_flex_size_1\">\n<table class=\"ltx_tabular ltx_figure_panel ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.9\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.9.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T2.9.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.1.1.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.1.1.1.1.1.1\" style=\"font-size:70%;\">Free Form</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.9.1.1.2\"><span class=\"ltx_text\" id=\"S4.T2.9.1.1.2.1\" style=\"font-size:70%;\">FLARE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.9.1.1.3\"><span class=\"ltx_text\" id=\"S4.T2.9.1.1.3.1\" style=\"font-size:70%;\">WORD</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.9.1.1.4\"><span class=\"ltx_text\" id=\"S4.T2.9.1.1.4.1\" style=\"font-size:70%;\">RAOS</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.9.1.1.5\"><span class=\"ltx_text\" id=\"S4.T2.9.1.1.5.1\" style=\"font-size:70%;\">TransFLARE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T2.9.1.1.6\"><span class=\"ltx_text\" id=\"S4.T2.9.1.1.6.1\" style=\"font-size:70%;\">TransWORD</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T2.9.1.1.7\"><span class=\"ltx_text\" id=\"S4.T2.9.1.1.7.1\" style=\"font-size:70%;\">TransRAOS</span></th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.2.2\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_th_row ltx_border_r\" id=\"S4.T2.9.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.1.1.1\" style=\"width:62.6pt;\"></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.9.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.2.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.9.2.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.3.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.9.2.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.4.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.9.2.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.5.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.9.2.2.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.6.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.9.2.2.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.7.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.9.2.2.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.8.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.9.2.2.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.9.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.9.2.2.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.10.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T2.9.2.2.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.11.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.9.2.2.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.12.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T2.9.2.2.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.2.2.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.2.2.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.2.2.13.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.9.3.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T2.9.3.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.1.1.1.1\" style=\"font-size:70%;\">CLIP+MedSAM</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.9.3.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.2.1.1.1\" style=\"font-size:70%;\">0.425</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.9.3.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.3.1.1.1\" style=\"font-size:70%;\">0.468</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.9.3.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.4.1.1.1\" style=\"font-size:70%;\">0.381</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.9.3.1.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.5.1.1.1\" style=\"font-size:70%;\">0.347</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.9.3.1.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.6.1.1.1\" style=\"font-size:70%;\">0.402</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.9.3.1.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.7.1.1.1\" style=\"font-size:70%;\">0.400</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.9.3.1.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.8.1.1.1\" style=\"font-size:70%;\">0.342</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.9.3.1.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.9.1.1.1\" style=\"font-size:70%;\">0.434</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.9.3.1.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.10.1.1.1\" style=\"font-size:70%;\">0.356</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T2.9.3.1.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.11.1.1.1\" style=\"font-size:70%;\">0.456</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.9.3.1.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.12.1.1.1\" style=\"font-size:70%;\">0.339</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T2.9.3.1.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.3.1.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.3.1.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.3.1.13.1.1.1\" style=\"font-size:70%;\">0.357</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.4.2\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.9.4.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.1.1.1.1\" style=\"font-size:70%;\">MedCLIP+MedSAM</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.4.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.2.1.1.1\" style=\"font-size:70%;\">0.696</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.4.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.3.1.1.1\" style=\"font-size:70%;\">0.557</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.4.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.4.1.1.1\" style=\"font-size:70%;\">0.473</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.4.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.5.1.1.1\" style=\"font-size:70%;\">0.518</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.4.2.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.6.1.1.1\" style=\"font-size:70%;\">0.365</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.4.2.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.7.1.1.1\" style=\"font-size:70%;\">0.424</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.4.2.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.8.1.1.1\" style=\"font-size:70%;\">0.483</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.4.2.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.9.1.1.1\" style=\"font-size:70%;\">0.501</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.4.2.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.10.1.1.1\" style=\"font-size:70%;\">0.239</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.4.2.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.11.1.1.1\" style=\"font-size:70%;\">0.241</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.4.2.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.12.1.1.1\" style=\"font-size:70%;\">0.307</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.4.2.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.4.2.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.4.2.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.4.2.13.1.1.1\" style=\"font-size:70%;\">0.331</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.5.3\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"S4.T2.9.5.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.1.1.1.1\" style=\"font-size:70%;\">Universal Model</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.5.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.2.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.5.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.3.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.5.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.4.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.5.3.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.5.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.5.3.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.6.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.5.3.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.7.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.5.3.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.8.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.5.3.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.9.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.5.3.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.10.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T2.9.5.3.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.11.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.5.3.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.12.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T2.9.5.3.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.5.3.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.5.3.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T2.9.5.3.13.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.9.6.4\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T2.9.6.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.1.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.1.1.1\" style=\"width:62.6pt;\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T2.9.6.4.1.1.1.1\" style=\"font-size:70%;\">FLanS</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.9.6.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.2.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.2.1.1.1\" style=\"font-size:70%;\">0.912</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.9.6.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.3.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.3.1.1.1\" style=\"font-size:70%;\">0.958</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.9.6.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.4.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.4.1.1.1\" style=\"font-size:70%;\">0.830</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.9.6.4.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.5.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.5.1.1.1\" style=\"font-size:70%;\">0.889</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.9.6.4.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.6.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.6.1.1.1\" style=\"font-size:70%;\">0.854</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.9.6.4.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.7.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.7.1.1.1\" style=\"font-size:70%;\">0.885</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.9.6.4.8\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.8.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.8.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.8.1.1.1\" style=\"font-size:70%;\">0.896</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.9.6.4.9\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.9.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.9.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.9.1.1.1\" style=\"font-size:70%;\">0.942</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.9.6.4.10\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.10.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.10.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.10.1.1.1\" style=\"font-size:70%;\">0.833</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T2.9.6.4.11\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.11.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.11.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.11.1.1.1\" style=\"font-size:70%;\">0.888</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.9.6.4.12\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.12.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.12.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.12.1.1.1\" style=\"font-size:70%;\">0.865</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T2.9.6.4.13\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T2.9.6.4.13.1\">\n<span class=\"ltx_p\" id=\"S4.T2.9.6.4.13.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.9.6.4.13.1.1.1\" style=\"font-size:70%;\">0.899</span></span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n</div>\n</div>\n</figure>",
+            "capture": "Table 2: Anatomy-Informed Segmentation Results: FLanS consistently outperforms baselines on both organ name and free-form text prompts segmentation tasks, demonstrating superior language understanding and segmentation accuracy across in-domain and out-of-domain datasets, even when applied with random transformations."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption\" style=\"font-size:70%;\"><span class=\"ltx_tag ltx_tag_table\">Table 3: </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.12.1\">Anatomy-Agnostic</span> Segmentation Results: Comparison of <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T3.13.2\">FLanS</span> using positional and size information text prompts vs. <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T3.14.3\">MedSAM</span> and <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T3.15.4\">SAM2</span> using Bboxes or points. <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T3.16.5\">FLanS</span> achieves competitive or superior performance across both in-domain and out-of-domain test sets.</figcaption>\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.17\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.17.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_tt\" id=\"S4.T3.17.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.1.1.1.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.1.1.1.1.1\" style=\"width:76.8pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.1.1.1.1.1.1\" style=\"font-size:70%;\">Methods</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T3.17.1.1.2\"><span class=\"ltx_text\" id=\"S4.T3.17.1.1.2.1\" style=\"font-size:70%;\">FLARE</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" colspan=\"2\" id=\"S4.T3.17.1.1.3\"><span class=\"ltx_text\" id=\"S4.T3.17.1.1.3.1\" style=\"font-size:70%;\">WORD</span></th>\n<th class=\"ltx_td ltx_align_center ltx_align_top ltx_th ltx_th_column ltx_border_tt\" colspan=\"2\" id=\"S4.T3.17.1.1.4\">\n<span class=\"ltx_text\" id=\"S4.T3.17.1.1.4.1\" style=\"font-size:70%;\">RAOS (</span><span class=\"ltx_text ltx_font_italic\" id=\"S4.T3.17.1.1.4.2\" style=\"font-size:70%;\">OOD</span><span class=\"ltx_text\" id=\"S4.T3.17.1.1.4.3\" style=\"font-size:70%;\">)</span>\n</th>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.17.2.2\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_th_row ltx_border_r\" id=\"S4.T3.17.2.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.2.2.1.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.2.2.1.1.1\" style=\"width:76.8pt;\"></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.17.2.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.2.2.2.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.2.2.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.2.2.2.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.17.2.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.2.2.3.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.2.2.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.2.2.3.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.17.2.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.2.2.4.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.2.2.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.2.2.4.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T3.17.2.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.2.2.5.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.2.2.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.2.2.5.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.17.2.2.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.2.2.6.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.2.2.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.2.2.6.1.1.1\" style=\"font-size:70%;\">Dice</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.17.2.2.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.2.2.7.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.2.2.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.2.2.7.1.1.1\" style=\"font-size:70%;\">NSD</span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.17.3.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.17.3.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.3.1.1.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.3.1.1.1.1\" style=\"width:76.8pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.3.1.1.1.1.1\" style=\"font-size:70%;\">SAM2-large (</span><span class=\"ltx_text ltx_font_italic ltx_align_center\" id=\"S4.T3.17.3.1.1.1.1.2\" style=\"font-size:70%;\">Point-prompt</span><span class=\"ltx_text\" id=\"S4.T3.17.3.1.1.1.1.3\" style=\"font-size:70%;\">)</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T3.17.3.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.3.1.2.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.3.1.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.3.1.2.1.1.1\" style=\"font-size:70%;\">0.585</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T3.17.3.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.3.1.3.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.3.1.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.3.1.3.1.1.1\" style=\"font-size:70%;\">0.652</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T3.17.3.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.3.1.4.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.3.1.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.3.1.4.1.1.1\" style=\"font-size:70%;\">0.534</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"S4.T3.17.3.1.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.3.1.5.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.3.1.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.3.1.5.1.1.1\" style=\"font-size:70%;\">0.551</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T3.17.3.1.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.3.1.6.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.3.1.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.3.1.6.1.1.1\" style=\"font-size:70%;\">0.488</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"S4.T3.17.3.1.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.3.1.7.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.3.1.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.3.1.7.1.1.1\" style=\"font-size:70%;\">0.497</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.17.4.2\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.17.4.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.4.2.1.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.4.2.1.1.1\" style=\"width:76.8pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.4.2.1.1.1.1\" style=\"font-size:70%;\">SAM2-large (</span><span class=\"ltx_text ltx_font_italic ltx_align_center\" id=\"S4.T3.17.4.2.1.1.1.2\" style=\"font-size:70%;\">Bbox-prompt</span><span class=\"ltx_text\" id=\"S4.T3.17.4.2.1.1.1.3\" style=\"font-size:70%;\">)</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.4.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.4.2.2.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.4.2.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.4.2.2.1.1.1\" style=\"font-size:70%;\">0.873</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T3.17.4.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.4.2.3.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.4.2.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.4.2.3.1.1.1\" style=\"font-size:70%;\">0.906</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.4.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.4.2.4.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.4.2.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.4.2.4.1.1.1\" style=\"font-size:70%;\">0.848</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T3.17.4.2.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.4.2.5.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.4.2.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.4.2.5.1.1.1\" style=\"font-size:70%;\">0.802</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.4.2.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.4.2.6.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.4.2.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.4.2.6.1.1.1\" style=\"font-size:70%;\">0.818</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.4.2.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.4.2.7.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.4.2.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.4.2.7.1.1.1\" style=\"font-size:70%;\">0.749</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.17.5.3\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_r\" id=\"S4.T3.17.5.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.5.3.1.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.5.3.1.1.1\" style=\"width:76.8pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.5.3.1.1.1.1\" style=\"font-size:70%;\">MedSAM (</span><span class=\"ltx_text ltx_font_italic ltx_align_center\" id=\"S4.T3.17.5.3.1.1.1.2\" style=\"font-size:70%;\">Bbox-prompt</span><span class=\"ltx_text\" id=\"S4.T3.17.5.3.1.1.1.3\" style=\"font-size:70%;\">)</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.5.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.5.3.2.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.5.3.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.5.3.2.1.1.1\" style=\"font-size:70%;\">0.887</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T3.17.5.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.5.3.3.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.5.3.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.5.3.3.1.1.1\" style=\"font-size:70%;\">0.872</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.5.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.5.3.4.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.5.3.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.5.3.4.1.1.1\" style=\"font-size:70%;\">0.783</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"S4.T3.17.5.3.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.5.3.5.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.5.3.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.5.3.5.1.1.1\" style=\"font-size:70%;\">0.781</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.5.3.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.5.3.6.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.5.3.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.5.3.6.1.1.1\" style=\"font-size:70%;\">0.697</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"S4.T3.17.5.3.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.5.3.7.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.5.3.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.5.3.7.1.1.1\" style=\"font-size:70%;\">0.681</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.17.6.4\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_row ltx_border_bb ltx_border_r\" id=\"S4.T3.17.6.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.6.4.1.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.6.4.1.1.1\" style=\"width:76.8pt;\"><span class=\"ltx_text ltx_font_typewriter ltx_font_bold\" id=\"S4.T3.17.6.4.1.1.1.1\" style=\"font-size:70%;\">FLanS</span><span class=\"ltx_text\" id=\"S4.T3.17.6.4.1.1.1.2\" style=\"font-size:70%;\"> </span><span class=\"ltx_text ltx_font_italic ltx_align_center\" id=\"S4.T3.17.6.4.1.1.1.3\" style=\"font-size:70%;\">(Free-form text)</span></span>\n</span>\n</th>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T3.17.6.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.6.4.2.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.6.4.2.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.6.4.2.1.1.1\" style=\"font-size:70%;\">0.844</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T3.17.6.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.6.4.3.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.6.4.3.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text\" id=\"S4.T3.17.6.4.3.1.1.1\" style=\"font-size:70%;\">0.841</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T3.17.6.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.6.4.4.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.6.4.4.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.6.4.4.1.1.1\" style=\"font-size:70%;\">0.855</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"S4.T3.17.6.4.5\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.6.4.5.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.6.4.5.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.6.4.5.1.1.1\" style=\"font-size:70%;\">0.853</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T3.17.6.4.6\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.6.4.6.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.6.4.6.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.6.4.6.1.1.1\" style=\"font-size:70%;\">0.851</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"S4.T3.17.6.4.7\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"S4.T3.17.6.4.7.1\">\n<span class=\"ltx_p\" id=\"S4.T3.17.6.4.7.1.1\" style=\"width:14.2pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.17.6.4.7.1.1.1\" style=\"font-size:70%;\">0.850</span></span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 3: Anatomy-Agnostic Segmentation Results: Comparison of FLanS using positional and size information text prompts vs. MedSAM and SAM2 using Bboxes or points. FLanS achieves competitive or superior performance across both in-domain and out-of-domain test sets."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table ltx_figure_panel\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption\" style=\"font-size:70%;\"><span class=\"ltx_tag ltx_tag_table\">Table 4: </span>Ablation study: prediction performance of <span class=\"ltx_text ltx_font_typewriter\" id=\"S4.T4.5.1\">FLanS</span> and its variants with progressively removed components on the FLARE22 original and transformed test sets. Each row represents a version of the model with one additional component removed.</figcaption>\n</figure>",
+            "capture": "Table 4: Ablation study: prediction performance of FLanS and its variants with progressively removed components on the FLARE22 original and transformed test sets. Each row represents a version of the model with one additional component removed."
+        },
+        "5": {
+            "table_html": "<figure class=\"ltx_table\" id=\"A2.T5\">\n<figcaption class=\"ltx_caption\" style=\"font-size:70%;\"><span class=\"ltx_tag ltx_tag_table\">Table 5: </span>Overview of the datasets used in this study. </figcaption>\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"A2.T5.3\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"A2.T5.3.1.1\">\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"A2.T5.3.1.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.1.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.1.1.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text ltx_font_bold\" id=\"A2.T5.3.1.1.1.1.1.1\" style=\"font-size:70%;\">Dataset</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"A2.T5.3.1.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.1.1.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.1.1.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.1.1.2.1.1.1\" style=\"font-size:70%;\"># Training scans</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_r ltx_border_tt\" id=\"A2.T5.3.1.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.1.1.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.1.1.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.1.1.3.1.1.1\" style=\"font-size:70%;\"># Testing scans</span></span>\n</span>\n</th>\n<th class=\"ltx_td ltx_align_justify ltx_align_top ltx_th ltx_th_column ltx_border_tt\" id=\"A2.T5.3.1.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.1.1.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.1.1.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.1.1.4.1.1.1\" style=\"font-size:70%;\">Annotated organs</span><span class=\"ltx_note ltx_role_footnote\" id=\"footnotex2\"><sup class=\"ltx_note_mark\">1</sup><span class=\"ltx_note_outer\"><span class=\"ltx_note_content\"><sup class=\"ltx_note_mark\">1</sup><span class=\"ltx_tag ltx_tag_note\">1</span><span class=\"ltx_text\" id=\"footnotex2.1\" style=\"font-size:70%;\">For simplicity, the following abbreviations are used: Liv (liver), Kid (kidney), Spl (spleen), Pan (pancreas), Col (colon), Int (intestine), Sto (stomach), LKid (left kidney), RKid (right kidney), Aor (aorta), Eso (esophagus), IVC (inferior vena cava), Duo (duodenum), RAG (right adrenal gland), LHF (left head of femur), Bla (bladder), Rec (rectum), Gal (gallbladder), LAG (left adrenal gland), RHF (right head of femur), PVSV (portal vein and splenic vein), Pro (prostate), and SV (seminal vesicles).</span></span></span></span></span>\n</span>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"A2.T5.3.2.1\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A2.T5.3.2.1.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.2.1.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.2.1.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.2.1.1.1.1.1\" style=\"font-size:70%;\">AbdomenCT-1K</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A2.T5.3.2.1.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.2.1.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.2.1.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.2.1.2.1.1.1\" style=\"font-size:70%;\">722</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r ltx_border_t\" id=\"A2.T5.3.2.1.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.2.1.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.2.1.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.2.1.3.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_t\" id=\"A2.T5.3.2.1.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.2.1.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.2.1.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.2.1.4.1.1.1\" style=\"font-size:70%;\">Liv, Kid, Spl, Pan</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.3.2\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.3.2.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.3.2.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.3.2.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.3.2.1.1.1.1\" style=\"font-size:70%;\">MSD</span><span class=\"ltx_note ltx_centering ltx_role_footnote\" id=\"footnotex3\"><sup class=\"ltx_note_mark\">2</sup><span class=\"ltx_note_outer\"><span class=\"ltx_note_content\"><sup class=\"ltx_note_mark\">2</sup><span class=\"ltx_tag ltx_tag_note\">2</span><span class=\"ltx_text\" id=\"footnotex3.1\" style=\"font-size:70%;\">Only the lung and spleen subsets from MSD were used.</span></span></span></span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.3.2.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.3.2.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.3.2.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.3.2.2.1.1.1\" style=\"font-size:70%;\">157</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.3.2.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.3.2.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.3.2.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.3.2.3.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.3.3.2.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.3.2.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.3.2.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.3.2.4.1.1.1\" style=\"font-size:70%;\">Lun, Spl</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.4.3\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.4.3.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.4.3.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.4.3.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.4.3.1.1.1.1\" style=\"font-size:70%;\">WORD</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.4.3.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.4.3.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.4.3.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.4.3.2.1.1.1\" style=\"font-size:70%;\">100</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.4.3.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.4.3.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.4.3.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.4.3.3.1.1.1\" style=\"font-size:70%;\">20</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.3.4.3.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.4.3.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.4.3.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.4.3.4.1.1.1\" style=\"font-size:70%;\">Liv, Spl, LKid, RKid, Sto, Gal, Eso, Pan, Duo, Col, Int, LAG, RAG, Rec, Bla, LFH, RFH</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.5.4\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.5.4.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.5.4.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.5.4.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.5.4.1.1.1.1\" style=\"font-size:70%;\">FLARE22</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.5.4.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.5.4.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.5.4.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.5.4.2.1.1.1\" style=\"font-size:70%;\">40</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.5.4.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.5.4.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.5.4.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.5.4.3.1.1.1\" style=\"font-size:70%;\">5</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.3.5.4.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.5.4.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.5.4.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.5.4.4.1.1.1\" style=\"font-size:70%;\">Liv, RKid, Spl, Pan, Aor, IVC, RAG, LAG, Gal, Eso, Sto, Duo, LKid</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.6.5\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.6.5.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.6.5.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.6.5.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.6.5.1.1.1.1\" style=\"font-size:70%;\">CHAOS</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.6.5.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.6.5.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.6.5.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.6.5.2.1.1.1\" style=\"font-size:70%;\">40</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.6.5.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.6.5.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.6.5.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.6.5.3.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.3.6.5.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.6.5.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.6.5.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.6.5.4.1.1.1\" style=\"font-size:70%;\">Liv</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.7.6\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.7.6.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.7.6.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.7.6.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.7.6.1.1.1.1\" style=\"font-size:70%;\">BTCV</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.7.6.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.7.6.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.7.6.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.7.6.2.1.1.1\" style=\"font-size:70%;\">30</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_r\" id=\"A2.T5.3.7.6.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.7.6.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.7.6.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.7.6.3.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top\" id=\"A2.T5.3.7.6.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.7.6.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.7.6.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.7.6.4.1.1.1\" style=\"font-size:70%;\">Spl, RKid, LKid, Gal, Eso, Liv, Sto, Aor, IVC, PVSV, Pan, RAG, LAG</span></span>\n</span>\n</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"A2.T5.3.8.7\">\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"A2.T5.3.8.7.1\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.8.7.1.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.8.7.1.1.1\" style=\"width:48.4pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.8.7.1.1.1.1\" style=\"font-size:70%;\">RAOS</span><span class=\"ltx_note ltx_centering ltx_role_footnote\" id=\"footnotex4\"><sup class=\"ltx_note_mark\">3</sup><span class=\"ltx_note_outer\"><span class=\"ltx_note_content\"><sup class=\"ltx_note_mark\">3</sup><span class=\"ltx_tag ltx_tag_note\">3</span><span class=\"ltx_text\" id=\"footnotex4.1\" style=\"font-size:70%;\">We used CancerImages (Set1) from RAOS as our out-of-domain test set. To avoid overlap, any scans in RAOS that were extended from WORD were excluded from testing.</span></span></span></span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"A2.T5.3.8.7.2\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.8.7.2.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.8.7.2.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.8.7.2.1.1.1\" style=\"font-size:70%;\">—</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb ltx_border_r\" id=\"A2.T5.3.8.7.3\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.8.7.3.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.8.7.3.1.1\" style=\"width:28.5pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.8.7.3.1.1.1\" style=\"font-size:70%;\">40</span></span>\n</span>\n</td>\n<td class=\"ltx_td ltx_align_justify ltx_align_top ltx_border_bb\" id=\"A2.T5.3.8.7.4\">\n<span class=\"ltx_inline-block ltx_align_top\" id=\"A2.T5.3.8.7.4.1\">\n<span class=\"ltx_p\" id=\"A2.T5.3.8.7.4.1.1\" style=\"width:239.0pt;\"><span class=\"ltx_text\" id=\"A2.T5.3.8.7.4.1.1.1\" style=\"font-size:70%;\">Liv, Spl, LKid, RKid, Sto, Gal, Eso, Pan, Duo, Col, Int, LAG, RAG, Rec, Bla, LFH, RFH, Pro, SV</span></span>\n</span>\n</td>\n</tr>\n</tbody>\n</table>\n</figure>",
+            "capture": "Table 5: Overview of the datasets used in this study. "
+        }
+    },
+    "image_paths": {
+        "1": {
+            "figure_path": "2410.12831v1_figure_1.png",
+            "caption": "Figure 1: Example CT images from different datasets show significant variations in orientation, which highlight the need for a symmetry-aware (equivariant) model to ensure consistent segmentation performance across diverse scan orientations.\n",
+            "url": "http://arxiv.org/html/2410.12831v1/x2.png"
+        },
+        "2": {
+            "figure_path": "2410.12831v1_figure_2.png",
+            "caption": "Figure 2: The RAG Free-form Query Generator. The domain corpus, from the EMRs embedding, completes the retrieval augmentation and enhances the LLMs with the clinical way of query.",
+            "url": "http://arxiv.org/html/2410.12831v1/x3.png"
+        },
+        "3": {
+            "figure_path": "2410.12831v1_figure_3.png",
+            "caption": "Figure 3: Spatial features extracted from the Bboxes of ground truth masks are processed by the RAG query generator 𝐆𝐆\\mathbf{G}bold_G to produce anatomy-agnostic queries.",
+            "url": "http://arxiv.org/html/2410.12831v1/x4.png"
+        },
+        "4": {
+            "figure_path": "2410.12831v1_figure_4.png",
+            "caption": "Figure 4: The architecture of our proposed model FLanS. First, given a set of free-form text prompts p1⁢…,pnsubscript𝑝1…subscript𝑝𝑛p_{1}...,p_{n}italic_p start_POSTSUBSCRIPT 1 end_POSTSUBSCRIPT … , italic_p start_POSTSUBSCRIPT italic_n end_POSTSUBSCRIPT, the text encoder gets the text embedding, and then passes through the learned Intention Head Layer that maps the embedding to a space with explicit intention probabilities, which is useful for the FLanS model weight updating as in Eq. 1. Second, we have trained a Canonicalized Network that transforms any medical image with arbitrary orientation into a canonicalization space, making sure the encoded image aligns with the standard clinical practice to avoid ambiguity. Third, the encoded prompts (either spatial info such as Point, Bbox, or Free-form text data), together with the encoded image, will be processed with mask decoder and output the expected masks.",
+            "url": "http://arxiv.org/html/2410.12831v1/x5.png"
+        },
+        "5": {
+            "figure_path": "2410.12831v1_figure_5.png",
+            "caption": "Figure 5: Left: Segmentation with anatomy-informed prompts. We could observe that FLanS can precisely segment the organ described in free-form text prompts, while other baselines make mistakes in identifying the organs. Right: Segmentation with anatomy-agnostic prompts. We could observe that the FLanS is texture-aware, descriptions of the sizes and positions can be understood, and is competitively accurate to the direct Bbox segment.",
+            "url": "http://arxiv.org/html/2410.12831v1/extracted/5896495/fig/FLanS_Informed_Agnostic3.png"
+        },
+        "6": {
+            "figure_path": "2410.12831v1_figure_6.png",
+            "caption": "Figure 6: The model without canonicalization incorrectly highlights the left kidney due to confusion between anatomical position (“right kidney”) and the organ’s appearance on the right side of the image.\n",
+            "url": "http://arxiv.org/html/2410.12831v1/extracted/5896495/fig/can_vs_baseline.png"
+        },
+        "7(a)": {
+            "figure_path": "2410.12831v1_figure_7(a).png",
+            "caption": "Figure 7: Left: t-SNE visualization of the free-form text prompt embedding space. Our method can effectively distiguish between different organ related queries. Right: Canonicalized CT scans from D4subscript𝐷4D_{4}italic_D start_POSTSUBSCRIPT 4 end_POSTSUBSCRIPT and D8subscript𝐷8D_{8}italic_D start_POSTSUBSCRIPT 8 end_POSTSUBSCRIPT canonicalization networks for a batch of randomly transformed scans from the FLARE22 dataset. Medical images can be successfully transformed back to an aligned canonicalization space.",
+            "url": "http://arxiv.org/html/2410.12831v1/extracted/5896495/fig/tsne_visualization_5.png"
+        },
+        "7(b)": {
+            "figure_path": "2410.12831v1_figure_7(b).png",
+            "caption": "Figure 7: Left: t-SNE visualization of the free-form text prompt embedding space. Our method can effectively distiguish between different organ related queries. Right: Canonicalized CT scans from D4subscript𝐷4D_{4}italic_D start_POSTSUBSCRIPT 4 end_POSTSUBSCRIPT and D8subscript𝐷8D_{8}italic_D start_POSTSUBSCRIPT 8 end_POSTSUBSCRIPT canonicalization networks for a batch of randomly transformed scans from the FLARE22 dataset. Medical images can be successfully transformed back to an aligned canonicalization space.",
+            "url": "http://arxiv.org/html/2410.12831v1/extracted/5896495/fig/cannonicalization_final.png"
+        },
+        "8": {
+            "figure_path": "2410.12831v1_figure_8.png",
+            "caption": "Figure 8: An equivariant model (left) ensures that its output transforms in a specific, predictable way under a group of transformations applied to the input, preserving the structure of the transformation (e.g., rotating the input results in a correspondingly rotated output). In contrast, an invariant model (right) produces an output that remains unchanged regardless of any transformations applied to the input from the same group.",
+            "url": "http://arxiv.org/html/2410.12831v1/extracted/5896495/fig/symmetry_definition.png"
+        },
+        "9": {
+            "figure_path": "2410.12831v1_figure_9.png",
+            "caption": "Figure 9: Distribution of labeled organs across the collected datasets. The image count for each organ and its corresponding ratio is marked in the plot.",
+            "url": "http://arxiv.org/html/2410.12831v1/extracted/5896495/fig/data_statistics.png"
+        },
+        "10": {
+            "figure_path": "2410.12831v1_figure_10.png",
+            "caption": "Figure 10: The Language Test Set for Verifying the Query Understanding Ability. It contains three aspects of components, real data - expert group, real data - non-expert group, and synthetic data.",
+            "url": "http://arxiv.org/html/2410.12831v1/x6.png"
+        },
+        "11": {
+            "figure_path": "2410.12831v1_figure_11.png",
+            "caption": "Figure 11: Positional prompt dataset provider split, we take the slices with more than α𝛼\\alphaitalic_α labels, where we set α=8𝛼8\\alpha=8italic_α = 8 in this illustration (while 13 is the total label amount) as a split threshold, ensure that the slice used for training the label-agnostic provides sufficient semantics in the image content, such as left, upmost or largest, etc. Similarly, we process the other datasets such as BTCV and WORD.",
+            "url": "http://arxiv.org/html/2410.12831v1/extracted/5896495/fig/split_position_dist.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "The medical segmentation decathlon.",
+                "author": "Michela Antonelli, Annika Reinke, Spyridon Bakas, Keyvan Farahani, Annette Kopp-Schneider, Bennett A Landman, Geert Litjens, Bjoern Menze, Olaf Ronneberger, Ronald M Summers, et al.",
+                "venue": "Nature communications, 13(1):4128, 2022.",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Medical image segmentation review: The success of u-net.",
+                "author": "Reza Azad, Ehsan Khodapanah Aghdam, Amelie Rauland, Yiwei Jia, Atlas Haddadi Avval, Afshin Bozorgpour, Sanaz Karimijafarbigloo, Joseph Paul Cohen, Ehsan Adeli, and Dorit Merhof.",
+                "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence, 2024.",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Se (3)-equivariant and noise-invariant 3d rigid motion tracking in brain mri.",
+                "author": "Benjamin Billot, Neel Dey, Daniel Moyer, Malte Hoffmann, Esra Abaci Turk, Borjan Gagoski, P Ellen Grant, and Polina Golland.",
+                "venue": "IEEE Transactions on Medical Imaging, 2024.",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Geometric deep learning: Grids, groups, graphs, geodesics, and gauges.",
+                "author": "Michael M Bronstein, Joan Bruna, Taco Cohen, and Petar Veličković.",
+                "venue": "arXiv preprint arXiv:2104.13478, 2021.",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "A program to build E(N)-equivariant steerable CNNs.",
+                "author": "Gabriele Cesa, Leon Lang, and Maurice Weiler.",
+                "venue": "In International Conference on Learning Representations, 2022.",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "Equivariant imaging: Learning beyond the range space.",
+                "author": "Dongdong Chen, Julián Tachella, and Mike E Davies.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 4379–4388, 2021.",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Drinet for medical image segmentation.",
+                "author": "Liang Chen, Paul Bentley, Kensaku Mori, Kazunari Misawa, Michitaka Fujiwara, and Daniel Rueckert.",
+                "venue": "IEEE transactions on medical imaging, 37(11):2453–2462, 2018.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Encoder-decoder with atrous separable convolution for semantic image segmentation.",
+                "author": "Liang-Chieh Chen, Yukun Zhu, George Papandreou, Florian Schroff, and Hartwig Adam.",
+                "venue": "In Vittorio Ferrari, Martial Hebert, Cristian Sminchisescu, and Yair Weiss, editors, Computer Vision – ECCV 2018, pages 833–851, Cham, 2018. Springer International Publishing.",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "A general theory of equivariant cnns on homogeneous spaces.",
+                "author": "Taco Cohen, Mario Geiger, and Maurice Weiler.",
+                "venue": "arXiv preprint arXiv:1811.02017, 2018.",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "A general theory of equivariant cnns on homogeneous spaces.",
+                "author": "Taco S Cohen, Mario Geiger, and Maurice Weiler.",
+                "venue": "In Advances in Neural Information Processing Systems, pages 9142–9153, 2019.",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Group equivariant convolutional networks.",
+                "author": "T.S. Cohen and M. Welling.",
+                "venue": "In Proceedings of the International Conference on Machine Learning (ICML), 2016.",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Sam-u: Multi-box prompts triggered uncertainty estimation for reliable sam in medical image.",
+                "author": "Guoyao Deng, Ke Zou, Kai Ren, Meng Wang, Xuedong Yuan, Sancong Ying, and Huazhu Fu.",
+                "venue": "In International Conference on Medical Image Computing and Computer-Assisted Intervention, pages 368–377. Springer, 2023.",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Vision-language transformer and query generation for referring segmentation.",
+                "author": "Henghui Ding, Chang Liu, Suchen Wang, and Xudong Jiang.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 16321–16330, 2021.",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Medical image segmentation based on u-net: A review.",
+                "author": "Getao Du, Xu Cao, Jimin Liang, Xueli Chen, and Yonghua Zhan.",
+                "venue": "Journal of Imaging Science & Technology, 64(2), 2020.",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "E (3) x so (3)-equivariant networks for spherical deconvolution in diffusion mri.",
+                "author": "Axel Elaldi, Guido Gerig, and Neel Dey.",
+                "venue": "In Medical Imaging with Deep Learning, pages 301–319. PMLR, 2024.",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Encoder fusion network with co-attention embedding for referring image segmentation.",
+                "author": "Guang Feng, Zhiwei Hu, Lihe Zhang, and Huchuan Lu.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 15506–15515, 2021.",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "A practical method for constructing equivariant multilayer perceptrons for arbitrary matrix groups.",
+                "author": "Marc Finzi, Max Welling, and Andrew Gordon Wilson.",
+                "venue": "In International conference on machine learning, pages 3318–3328. PMLR, 2021.",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "e3nn: Euclidean neural networks.",
+                "author": "Mario Geiger and Tess Smidt.",
+                "venue": "arXiv preprint arXiv:2207.09453, 2022.",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "Multi-organ Abdominal CT Reference Standard Segmentations, February 2018.",
+                "author": "Eli Gibson, Francesco Giganti, Yipeng Hu, Ester Bonmati, Steve Bandula, Kurinchi Gurusamy, Brian Davidson, Stephen P. Pereira, Matthew J. Clarkson, and Dean C. Barratt.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "Ca-net: Comprehensive attention convolutional neural networks for explainable medical image segmentation.",
+                "author": "Ran Gu, Guotai Wang, Tao Song, Rui Huang, Michael Aertsen, Jan Deprest, Sébastien Ourselin, Tom Vercauteren, and Shaoting Zhang.",
+                "venue": "IEEE transactions on medical imaging, 40(2):699–711, 2020.",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Group shift pointwise convolution for volumetric medical image segmentation.",
+                "author": "Junjun He, Jin Ye, Cheng Li, Diping Song, Wanli Chen, Shanshan Wang, Lixu Gu, and Yu Qiao.",
+                "venue": "In Medical Image Computing and Computer Assisted Intervention–MICCAI 2021: 24th International Conference, Strasbourg, France, September 27–October 1, 2021, Proceedings, Part III 24, pages 48–58. Springer, 2021.",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Statistical shape models for 3d medical image segmentation: a review.",
+                "author": "Tobias Heimann and Hans-Peter Meinzer.",
+                "venue": "Medical image analysis, 13(4):543–563, 2009.",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "Segmentation from natural language expressions.",
+                "author": "Ronghang Hu, Marcus Rohrbach, and Trevor Darrell.",
+                "venue": "In Computer Vision–ECCV 2016: 14th European Conference, Amsterdam, The Netherlands, October 11–14, 2016, Proceedings, Part I 14, pages 108–124. Springer, 2016.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "How to efficiently adapt large segmentation model (sam) to medical images.",
+                "author": "Xinrong Hu, Xiaowei Xu, and Yiyu Shi.",
+                "venue": "arXiv preprint arXiv:2306.13731, 2023.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "Equivariance with learned canonicalization functions.",
+                "author": "Sékou-Oumar Kaba, Arnab Kumar Mondal, Yan Zhang, Yoshua Bengio, and Siamak Ravanbakhsh.",
+                "venue": "In NeurIPS 2022 Workshop on Symmetry and Geometry in Neural Representations, 2022.",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "CHAOS - Combined (CT-MR) Healthy Abdominal Organ Segmentation Challenge Data, April 2019.",
+                "author": "Ali Emre Kavur, M. Alper Selver, Oğuz Dicle, Mustafa Barış, and N. Sinem Gezer.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Restr: Convolution-free referring image segmentation using transformers.",
+                "author": "Namyup Kim, Dongwon Kim, Cuiling Lan, Wenjun Zeng, and Suha Kwak.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 18145–18154, 2022.",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Segment anything.",
+                "author": "Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao, Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer Whitehead, Alexander C Berg, Wan-Yen Lo, et al.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 4015–4026, 2023.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "Regular se (3) group convolutions for volumetric medical image analysis.",
+                "author": "Thijs P Kuipers and Erik J Bekkers.",
+                "venue": "In International Conference on Medical Image Computing and Computer-Assisted Intervention, pages 252–261. Springer, 2023.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "Retrieval-augmented generation for knowledge-intensive nlp tasks.",
+                "author": "Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, et al.",
+                "venue": "Advances in Neural Information Processing Systems, 33:9459–9474, 2020.",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Referring image segmentation via recurrent refinement networks.",
+                "author": "Ruiyu Li, Kaican Li, Yi-Chun Kuo, Michelle Shu, Xiaojuan Qi, Xiaoyong Shen, and Jiaya Jia.",
+                "venue": "In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition, pages 5745–5753, 2018.",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "Clipsam: Clip and sam collaboration for zero-shot anomaly segmentation.",
+                "author": "Shengze Li, Jianjian Cao, Peng Ye, Yuhan Ding, Chongjun Tu, and Tao Chen.",
+                "venue": "arXiv preprint arXiv:2401.12665, 2024.",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Clip-driven universal model for organ segmentation and tumor detection.",
+                "author": "Jie Liu, Yixiao Zhang, Jie-Neng Chen, Junfei Xiao, Yongyi Lu, Bennett A Landman, Yixuan Yuan, Alan Yuille, Yucheng Tang, and Zongwei Zhou.",
+                "venue": "In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 21152–21164, 2023.",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "A review of deep-learning-based medical image segmentation methods.",
+                "author": "Xiangbin Liu, Liping Song, Shuai Liu, and Yudong Zhang.",
+                "venue": "Sustainability, 13(3):1224, 2021.",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Image segmentation using text and image prompts.",
+                "author": "Timo Lüddecke and Alexander Ecker.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 7086–7096, 2022.",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Rethinking abdominal organ segmentation (raos) in the clinical scenario: A robustness evaluation benchmark with challenging cases.",
+                "author": "Xiangde Luo, Zihan Li, Shaoting Zhang, Wenjun Liao, and Guotai Wang.",
+                "venue": "2024.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Word: A large scale dataset, benchmark and clinical applicable study for abdominal organ segmentation from ct image.",
+                "author": "Xiangde Luo, Wenjun Liao, Jianghong Xiao, Jieneng Chen, Tao Song, Xiaofan Zhang, Kang Li, Dimitris N Metaxas, Guotai Wang, and Shaoting Zhang.",
+                "venue": "arXiv preprint arXiv:2111.02403, 2021.",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Segment anything in medical images.",
+                "author": "Jun Ma, Yuting He, Feifei Li, Lin Han, Chenyu You, and Bo Wang.",
+                "venue": "Nature Communications, 15(1):654, 2024.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Unleashing the strengths of unlabeled data in pan-cancer abdominal organ quantification: the flare22 challenge.",
+                "author": "Jun Ma, Yao Zhang, Song Gu, Cheng Ge, Shihao Ma, Adamo Young, Cheng Zhu, Kangkang Meng, Xin Yang, Ziyan Huang, Fan Zhang, Wentao Liu, YuanKe Pan, Shoujin Huang, Jiacheng Wang, Mingze Sun, Weixin Xu, Dengqiang Jia, Jae Won Choi, Natália Alves, Bram de Wilde, Gregor Koehler, Yajun Wu, Manuel Wiesenfarth, Qiongjie Zhu, Guoqiang Dong, Jian He, the FLARE Challenge Consortium, and Bo Wang.",
+                "venue": "arXiv preprint arXiv:2308.05862, 2023.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Abdomenct-1k: Is abdominal organ segmentation a solved problem?",
+                "author": "Jun Ma, Yao Zhang, Song Gu, Cheng Zhu, Cheng Ge, Yichi Zhang, Xingle An, Congcong Wang, Qiyuan Wang, Xin Liu, Shucheng Cao, Qi Zhang, Shangqing Liu, Yunpeng Wang, Yuhui Li, Jian He, and Xiaoping Yang.",
+                "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence, 44(10):6695–6714, 2022.",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Equivariant adaptation of large pretrained models.",
+                "author": "Arnab Kumar Mondal, Siba Smarak Panigrahi, Oumar Kaba, Sai Rajeswar Mudumba, and Siamak Ravanbakhsh.",
+                "venue": "Advances in Neural Information Processing Systems, 36:50293–50309, 2023.",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Current methods in medical image segmentation.",
+                "author": "Dzung L Pham, Chenyang Xu, and Jerry L Prince.",
+                "venue": "Annual review of biomedical engineering, 2(1):315–337, 2000.",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "Frame averaging for invariant and equivariant network design.",
+                "author": "Omri Puny, Matan Atzmon, Heli Ben-Hamu, Ishan Misra, Aditya Grover, Edward J Smith, and Yaron Lipman.",
+                "venue": "arXiv preprint arXiv:2110.03336, 2021.",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Learning transferable visual models from natural language supervision.",
+                "author": "Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, et al.",
+                "venue": "In International conference on machine learning, pages 8748–8763. PMLR, 2021.",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Med-bert: pretrained contextualized embeddings on large-scale structured electronic health records for disease prediction.",
+                "author": "Laila Rasmy, Yang Xiang, Ziqian Xie, Cui Tao, and Degui Zhi.",
+                "venue": "NPJ digital medicine, 4(1):86, 2021.",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Sam 2: Segment anything in images and videos.",
+                "author": "Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman Rädle, Chloe Rolland, Laura Gustafson, Eric Mintun, Junting Pan, Kalyan Vasudev Alwala, Nicolas Carion, Chao-Yuan Wu, Ross Girshick, Piotr Dollár, and Christoph Feichtenhofer.",
+                "venue": "arXiv preprint arXiv:2408.00714, 2024.",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "E (n) equivariant graph neural networks.",
+                "author": "Victor Garcia Satorras, Emiel Hoogeboom, and Max Welling.",
+                "venue": "In International Conference on Machine Learning, pages 9323–9332. PMLR, 2021.",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Transformers in medical imaging: A survey.",
+                "author": "Fahad Shamshad, Salman Khan, Syed Waqas Zamir, Muhammad Haris Khan, Munawar Hayat, Fahad Shahbaz Khan, and Huazhu Fu.",
+                "venue": "Medical Image Analysis, 88:102802, 2023.",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Marginal loss and exclusion loss for partially supervised multi-organ segmentation.",
+                "author": "Gonglei Shi, Li Xiao, Yang Chen, and S Kevin Zhou.",
+                "venue": "Medical Image Analysis, 70:101979, 2021.",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Key-word-aware network for referring expression image segmentation.",
+                "author": "Hengcan Shi, Hongliang Li, Fanman Meng, and Qingbo Wu.",
+                "venue": "In Proceedings of the European Conference on Computer Vision (ECCV), pages 38–54, 2018.",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Metrics for evaluating 3d medical image segmentation: analysis, selection, and tool.",
+                "author": "Abdel Aziz Taha and Allan Hanbury.",
+                "venue": "BMC medical imaging, 15:1–28, 2015.",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Tensor field networks: Rotation-and translation-equivariant neural networks for 3d point clouds.",
+                "author": "Nathaniel Thomas, Tess Smidt, Steven Kearnes, Lusann Yang, Li Li, Kai Kohlhoff, and Patrick Riley.",
+                "venue": "arXiv preprint arXiv:1802.08219, 2018.",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "The surprising effectiveness of equivariant models in domains with latent symmetry.",
+                "author": "Dian Wang, Jung Yeon Park, Neel Sortur, Lawson LS Wong, Robin Walters, and Robert Platt.",
+                "venue": "arXiv preprint arXiv:2211.09231, 2022.",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "SAM-CLIP: Merging vision foundation models towards semantic and spatial understanding, 2024.",
+                "author": "Haoxiang Wang, Pavan Kumar Anasosalu Vasu, Fartash Faghri, Raviteja Vemulapalli, Mehrdad Farajtabar, Sachin Mehta, Mohammad Rastegari, Oncel Tuzel, and Hadi Pouransari.",
+                "venue": null,
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Medical image segmentation using deep learning: A survey.",
+                "author": "Risheng Wang, Tao Lei, Ruixia Cui, Bingtao Zhang, Hongying Meng, and Asoke K Nandi.",
+                "venue": "IET image processing, 16(5):1243–1267, 2022.",
+                "url": null
+            }
+        },
+        {
+            "56": {
+                "title": "Discovering symmetry breaking in physical systems with relaxed group convolution.",
+                "author": "Rui Wang, Elyssa Hofgard, Han Gao, Robin Walters, and Tess Smidt.",
+                "venue": "In Forty-first International Conference on Machine Learning.",
+                "url": null
+            }
+        },
+        {
+            "57": {
+                "title": "Incorporating symmetry into deep dynamics models for improved generalization.",
+                "author": "Rui Wang, Robin Walters, and Rose Yu.",
+                "venue": "In International Conference on Learning Representations, 2021.",
+                "url": null
+            }
+        },
+        {
+            "58": {
+                "title": "Cris: Clip-driven referring image segmentation.",
+                "author": "Zhaoqing Wang, Yu Lu, Qiang Li, Xunqiang Tao, Yandong Guo, Mingming Gong, and Tongliang Liu.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 11686–11695, 2022.",
+                "url": null
+            }
+        },
+        {
+            "59": {
+                "title": "Medclip: Contrastive learning from unpaired medical images and text.",
+                "author": "Zifeng Wang, Zhenbang Wu, Dinesh Agarwal, and Jimeng Sun.",
+                "venue": "arXiv preprint arXiv:2210.10163, 2022.",
+                "url": null
+            }
+        },
+        {
+            "60": {
+                "title": "General E(2)-equivariant steerable CNNs.",
+                "author": "Maurice Weiler and Gabriele Cesa.",
+                "venue": "In Advances in Neural Information Processing Systems (NeurIPS), pages 14334–14345, 2019.",
+                "url": null
+            }
+        },
+        {
+            "61": {
+                "title": "3d g-cnns for pulmonary nodule detection.",
+                "author": "Marysia Winkels and Taco S Cohen.",
+                "venue": "arXiv preprint arXiv:1804.04656, 2018.",
+                "url": null
+            }
+        },
+        {
+            "62": {
+                "title": "Medical sam adapter: Adapting segment anything model for medical image segmentation.",
+                "author": "Junde Wu, Wei Ji, Yuanpei Liu, Huazhu Fu, Min Xu, Yanwu Xu, and Yueming Jin.",
+                "venue": "arXiv preprint arXiv:2304.12620, 2023.",
+                "url": null
+            }
+        },
+        {
+            "63": {
+                "title": "Introduction to deep learning for healthcare.",
+                "author": "Cao Xiao and Jimeng Sun.",
+                "venue": "Springer Nature, 2021.",
+                "url": null
+            }
+        },
+        {
+            "64": {
+                "title": "Shape-aware organ segmentation by predicting signed distance maps.",
+                "author": "Yuan Xue, Hui Tang, Zhi Qiao, Guanzhong Gong, Yong Yin, Zhen Qian, Chao Huang, Wei Fan, and Xiaolei Huang.",
+                "venue": "In Proceedings of the AAAI Conference on Artificial Intelligence, volume 34, pages 12565–12572, 2020.",
+                "url": null
+            }
+        },
+        {
+            "65": {
+                "title": "Lavt: Language-aware vision transformer for referring image segmentation.",
+                "author": "Zhao Yang, Jiaqi Wang, Yansong Tang, Kai Chen, Hengshuang Zhao, and Philip HS Torr.",
+                "venue": "In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 18155–18165, 2022.",
+                "url": null
+            }
+        },
+        {
+            "66": {
+                "title": "Cross-modal self-attention network for referring image segmentation.",
+                "author": "Linwei Ye, Mrigank Rochan, Zhi Liu, and Yang Wang.",
+                "venue": "In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 10502–10511, 2019.",
+                "url": null
+            }
+        },
+        {
+            "67": {
+                "title": "Simcvd: Simple contrastive voxel-wise representation distillation for semi-supervised medical image segmentation.",
+                "author": "Chenyu You, Yuan Zhou, Ruihan Zhao, Lawrence Staib, and James S Duncan.",
+                "venue": "IEEE Transactions on Medical Imaging, 41(9):2228–2237, 2022.",
+                "url": null
+            }
+        },
+        {
+            "68": {
+                "title": "Customized segment anything model for medical image segmentation.",
+                "author": "Kaidong Zhang and Dong Liu.",
+                "venue": "arXiv preprint arXiv:2304.13785, 2023.",
+                "url": null
+            }
+        },
+        {
+            "69": {
+                "title": "Pyramid scene parsing network.",
+                "author": "Hengshuang Zhao, Jianping Shi, Xiaojuan Qi, Xiaogang Wang, and Jiaya Jia.",
+                "venue": "In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 2881–2890, 2017.",
+                "url": null
+            }
+        },
+        {
+            "70": {
+                "title": "Text promptable surgical instrument segmentation with vision-language models.",
+                "author": "Zijian Zhou, Oluwatosin Alabi, Meng Wei, Tom Vercauteren, and Miaojing Shi.",
+                "venue": "Advances in Neural Information Processing Systems, 36:28611–28623, 2023.",
+                "url": null
+            }
+        },
+        {
+            "71": {
+                "title": "Medical sam 2: Segment medical images as video via segment anything model 2.",
+                "author": "Jiayuan Zhu, Yunli Qi, and Junde Wu.",
+                "venue": "arXiv preprint arXiv:2408.00874, 2024.",
+                "url": null
+            }
+        },
+        {
+            "72": {
+                "title": "Sample efficient grasp learning using equivariant models.",
+                "author": "Xupeng Zhu, Dian Wang, Ondrej Biza, Guanang Su, Robin Walters, and Robert Platt.",
+                "venue": "Proceedings of Robotics: Science and Systems (RSS), 2022.",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2410.12831v1",
+    "Chart": [
+        "7(a)",
+        "9",
+        "11"
+    ],
+    "extract_figure_info": {
+        "1": {
+            "1": [
+                "Medical imaging is crucial in healthcare, providing clinicians with the ability to visualize and assess anatomical structures for both diagnosis and treatment.",
+                "Organ segmentation is vital for numerous clinical applications, including surgical planning and disease progression monitoring [55 , 14 , 48 ].",
+                "However, accurately segmenting organs and tissues from these medical images, i.e., medical image segmentation (MIS), remains a significant challenge due to the variability in patient positioning, imaging techniques, and anatomical structures [42 , 63 ].",
+                "Recent advancements in large foundation models, such as Segment Anything Model (SAM) [28 ] and MedSAM [62 ], have shown promise in achieving more accurate and faster MIS.",
+                "These models often require the users to input a predefined category name, a box, or a point as a prompt.",
+                "However, in real-world scenarios, clinicians often rely on natural language commands to interact with medical images, such as “Highlight the right kidney” or “Segment the largest organ”.",
+                "An accurate segmentation model with flexible text comprehension capability is therefore essential for a wide range of clinical applications.",
+                "The first challenge lies in the development of a segmentation model that can handle text prompts, offering greater flexibility and adaptability in real-world clinical environments.",
+                "Unlike traditional models that rely on bounding boxes (Bboxes) or point prompts, this method should allow clinicians to use free-form natural language commands and streamline the diagnostic process by enabling intuitive, verbal interactions.",
+                "For free-form text, we provide two conceptual definitions as follows: (1) Anatomy-Informed Segmentation, where the user has explicit knowledge of the organ or relevant pathology to be segmented; (2) Anatomy-Agnostic Segmentation, where the user lacks medical knowledge about a specific organ or CT scan and hence queries based on positional information, organ sizes or other visible characteristics.",
+                "This scenario is more common for individuals such as students or patients without formal medical training.",
+                "An exemplar illustration is shown below 111All of the images in this paper are best view in color.",
+                ": [backgroundcolor=gray!20, linecolor=gray!20, innertopmargin=5pt, innerbottommargin=5pt, innerleftmargin=10pt, innerrightmargin=10pt] Example (1) : Anatomy-Informed Segmentation: An abdominal CT scan is recommended to evaluate for the presence of gallstones or any fluid accumulation around the gallbladder.",
+                "— This professional diagnosis snippet indicates the most cared segmentation area is: Gallbladder.",
+                "Example (2): Anatomy-Agnostic Segmentation: I would love to have the leftmost organ segmented in this CT scan.",
+                "— This description is agnostic to the medical name of the organ, but it indicates the segmentation target from positional semantics: Liver.",
+                "To learn a free-form text-supportive MIS model, text prompt generation towards the groundtruth mask is a primary step.",
+                "Instead of using labor-intensive manual labeling to match with the masks, we propose a retrieval augmented generation (RAG) fashion [30 ] method that automates text query generation using corpus embeddings collected from three resources (clinical expert records, non-expert queries, and synthetic queries).",
+                "This approach guarantees that the generated query prompts capture various forms of language use across different demographic groups.",
+                "Based on the text queries, we propose FLanS, a free-form language-based segmentation model that can accurately interpret and respond to free-form prompts either professional or straightforward, ensuring accurate segmentation across a variety of query scenarios.",
+                "Another challenge in text-based medical imaging segmentation arises from the variability in scan orientation.",
+                "Factors such as patient positioning (e.g., supine vs. prone), different imaging planes (axial, coronal, sagittal), reconstruction algorithms and settings, and the use of portable imaging devices in emergency settings can cause organs to appear in unexpected locations or orientations.",
+                "The scan orientations even differ between well-preprocessed datasets, such as AbdomenCT-1K [40 ] and BTCV [19 ], as shown in Figure 1 .",
+                "This variability can confuse segmentation models, making it difficult to distinguish between the anatomical position of an organ and its appearance in a scan.",
+                "For instance, the right kidney may appear either on the left or the right side of a rotated scan, leading to inaccurate segmentations.",
+                "To address this challenge, we integrate the symmetry-aware canonicalization module as a crucial step in our model architecture [25 , 41 ], which ensures the model produces consistent segmentations regardless of the scan’s orientation, enhancing its accuracy across diverse medical images [11 , 60 ].",
+                "Additionally, incorporating symmetry improves sample efficiency and generalizability, which is well-suited for medical imaging tasks where labeled datasets are limited [53 , 57 , 72 , 52 ].",
+                "Our key contributions in this paper are summarized as follows: We employ RAG techniques for free-form text prompt generation for various anatomical structures containing diverse anatomy-informed and anatomy-agnostic queries.",
+                "Stems from the vectorized embedding of clinical reports, produced query data employs the realistic tones and word usage.",
+                "We present a novel medical image segmentation model, FLanS, that exhibits a deep understanding of the relationship between text descriptions and medical images.",
+                "It uniquely supports free-form text segmentation and employs a symmetry-aware canonicalization module to handle variability in scan orientation, as in Table.",
+                "Our model training uses 100k medical images from 7 public datasets, covering 24 organs, along with diverse text prompts.",
+                "This ensures the model generalizes across diverse anatomical structures and clinical scenarios and can be easily extended to new organs with upcoming datasets.",
+                "We demonstrate the FLanS’s effectiveness on both in-domain and out-of-domain datasets, and perform ablation studies to validate the contributions of each component in our model design."
+            ]
+        },
+        "2": {
+            "3.1": [
+                "To equip a MIS model with language comprehension abilities, it is essential to prepare a suitable natural language query 222Throughout the paper, we use the terms “query” and “prompt” interchangeably.",
+                "corpus in correspondence with the target organ label set , where , , etc., as in Appendix Figure 9 .",
+                "Since manual annotation is time-consuming and can be biased towards individual linguistic habits, we designed a RAG-based free-form text prompts generator to automate this process.",
+                "RAG allows pre-trained LLMs to retain their free-form language generation capabilities while incorporating domain-specific knowledge and style from the provided data source .",
+                "We collect corpus from three types of data sources.",
+                "Two of these, , , serve as the corpus set to simulate various styles of descriptions for segmentation purposes,.",
+                "The third source, , is directly generated by GPT-4o to imitate descriptions for segmentation purposes.",
+                "For , we collected over 7,000 reports written by doctors and identified 4,990 clinical diagnosis records that are relevant to 24 labeled organs for this study.",
+                "After de-identification, we embed such Electronic Medical Records (EMRs) into semantic vector space through Med-BERT [45 ], which outperforms the general language embedding models such as Bert or GPTs in the bioinformatics context understandings.",
+                "Then, we built a retrieval augmented generation fashion generator agent , as shown in Figure 2 , provided with medical domain corpus and practitioner’s language usage preference.",
+                "It retains the original LLM’s natural language ability such as sentences extension and rephrasing.",
+                "Finally, we construct a query prompt template: “System: You are an agent able to query for segmenting label {Liver} in this {CT} scan.",
+                "Please write the query sentence and output it.” Given a label = Liver, where regarding an arbitrary organ label with CT modality, the produces a free-form query , this query is taken as prompt in the later text-aware segment model training.",
+                "E.g., “(1) Examine this CT scan to determine the extent of hepatic damage present.",
+                "(2) As the symptoms suggest cirrhosis, we should analyze the related part in this CT scan for any signs of the disease”.",
+                "These retrieved augmented results show that the interested organ may not always be explicitly mentioned, but can be inferred based on terms like ‘cirrhosis’ and ‘hepatic’, which are all liver-specific illnesses in clinical practice.",
+                "For , we collected queries from people without medical training who lack knowledge of the anatomy structures to formulate the segmentation queries.",
+                "For , the corpus is directly generated by LLMs.",
+                "Both and are combined with and processed by to produce diverse and rich expression text queries for any given organ.",
+                "Anatomy-agnostic queries are crucial for training models to handle more plain descriptions (i.e., positions, sizes) that lack explicit organ names or related anatomy information.",
+                "To align the anatomy-agnostic queries, , with training images and their ground truth masks, we follow the process shown in Figure 3 .",
+                "Given a training sample , we first retrieve spatial information for each of its mask using Bboxes, deriving spatial categories based on their positions and sizes, , where the set represents six categories: largest, smallest, left-most, right-most, upmost, and bottom.",
+                "The RAG generator then extends this information into full language descriptions for the masks that belong to one of these six categories, generating anatomy-agnostic text queries to augment for each .",
+                "This pipeline, as Figure 3 , ensures sufficient anatomy-agnostic queries are provided to train the model to segment the accurate organ masks without needing to know the organ label names."
+            ]
+        },
+        "3": {
+            "3.1": [
+                "To equip a MIS model with language comprehension abilities, it is essential to prepare a suitable natural language query 222Throughout the paper, we use the terms “query” and “prompt” interchangeably.",
+                "corpus in correspondence with the target organ label set , where , , etc., as in Appendix Figure 9 .",
+                "Since manual annotation is time-consuming and can be biased towards individual linguistic habits, we designed a RAG-based free-form text prompts generator to automate this process.",
+                "RAG allows pre-trained LLMs to retain their free-form language generation capabilities while incorporating domain-specific knowledge and style from the provided data source .",
+                "We collect corpus from three types of data sources.",
+                "Two of these, , , serve as the corpus set to simulate various styles of descriptions for segmentation purposes,.",
+                "The third source, , is directly generated by GPT-4o to imitate descriptions for segmentation purposes.",
+                "For , we collected over 7,000 reports written by doctors and identified 4,990 clinical diagnosis records that are relevant to 24 labeled organs for this study.",
+                "After de-identification, we embed such Electronic Medical Records (EMRs) into semantic vector space through Med-BERT [45 ], which outperforms the general language embedding models such as Bert or GPTs in the bioinformatics context understandings.",
+                "Then, we built a retrieval augmented generation fashion generator agent , as shown in Figure 2 , provided with medical domain corpus and practitioner’s language usage preference.",
+                "It retains the original LLM’s natural language ability such as sentences extension and rephrasing.",
+                "Finally, we construct a query prompt template: “System: You are an agent able to query for segmenting label {Liver} in this {CT} scan.",
+                "Please write the query sentence and output it.” Given a label = Liver, where regarding an arbitrary organ label with CT modality, the produces a free-form query , this query is taken as prompt in the later text-aware segment model training.",
+                "E.g., “(1) Examine this CT scan to determine the extent of hepatic damage present.",
+                "(2) As the symptoms suggest cirrhosis, we should analyze the related part in this CT scan for any signs of the disease”.",
+                "These retrieved augmented results show that the interested organ may not always be explicitly mentioned, but can be inferred based on terms like ‘cirrhosis’ and ‘hepatic’, which are all liver-specific illnesses in clinical practice.",
+                "For , we collected queries from people without medical training who lack knowledge of the anatomy structures to formulate the segmentation queries.",
+                "For , the corpus is directly generated by LLMs.",
+                "Both and are combined with and processed by to produce diverse and rich expression text queries for any given organ.",
+                "Anatomy-agnostic queries are crucial for training models to handle more plain descriptions (i.e., positions, sizes) that lack explicit organ names or related anatomy information.",
+                "To align the anatomy-agnostic queries, , with training images and their ground truth masks, we follow the process shown in Figure 3 .",
+                "Given a training sample , we first retrieve spatial information for each of its mask using Bboxes, deriving spatial categories based on their positions and sizes, , where the set represents six categories: largest, smallest, left-most, right-most, upmost, and bottom.",
+                "The RAG generator then extends this information into full language descriptions for the masks that belong to one of these six categories, generating anatomy-agnostic text queries to augment for each .",
+                "This pipeline, as Figure 3 , ensures sufficient anatomy-agnostic queries are provided to train the model to segment the accurate organ masks without needing to know the organ label names."
+            ]
+        },
+        "4": {},
+        "5": {
+            "4.2": [
+                "We first compare our model, FLanS, with the SOTA baselines on a held-out subset of the FLARE22 training set (FLARE), the public WORD validation set (WORD), and RAOs cancer CT images (RAOS).",
+                "Both FLARE22 and WORD serve as in-domain test sets, while RAOS is an out-of-domain test set, as neither our model nor the baselines were trained on this dataset.",
+                "Although the original test sets already contain scans with varying orientations, we further evaluated the models’ robustness by applying random O(2) transformations to the three test sets, creating additional sets: TransFLARE, TransWORD, and TransRAOS.",
+                "More importantly, we tested the models using Anatomy-Informed text prompts, which included two types: purely organ names and free-form text descriptions.",
+                "As for the baselines, the Universal Model [33 ] is the only published medical imaging foundation model that considers free-form text descriptions.",
+                "This model integrates text description embeddings during training, while segmentation at the testing and inference stages is performed using organ IDs.",
+                "Consequently, we evaluate this model with prompts consisting solely of organ names.",
+                "Another widely used approach for text-prompt segmentation involves combining CLIP-based models [44 ] with segmentation models [32 , 54 ].",
+                "In these methods, segmentation models first generate potential masks based on a set of random bounding box or point prompts that span the entire image.",
+                "CLIP-based models then embed both the text prompt and the cropped images from these masks.",
+                "The final mask is selected based on the highest similarity between the cropped image embedding and the text embedding.",
+                "To cover this approach, we include two additional baselines: 1) CLIP + MedSAM, where MedSAM [62 ] is SAM [28 ] fine-tuned on medical imaging datasets; and 2) MedCLIP + MedSAM, where MedCLIP [59 ], a contrastive learning framework trained on diverse medical image-text datasets, is paired with MedSAM for segmentation.",
+                "As we can see from Table 2 , FLanS achieves superior performance in segmenting based on organ name.",
+                "More importantly, FLanS significantly outperforms the baselines on free-form text prompts segmentation, where the baselines struggle with more complex language input.",
+                "This suggests that training with diverse free-form text prompts enhances the model’s ability to understand language and the relationship between text descriptions and medical images.",
+                "Furthermore, FLanS maintains high Dice and NSD scores on the transformed test sets thanks to the help of the canonicalization network.",
+                "The left panel of Figure 5 visualizes the segmentations generated by the best baseline and FLanS, alongside their corresponding text prompts, illustrating our model’s superior language understanding and segmentation accuracy."
+            ],
+            "4.3": [
+                "To evaluate our model’s ability to understand anatomy-agnostic text prompts, we tested its segmentation performance using prompts that contain only positional or size-related information.",
+                "To the best of our knowledge, no existing model is designed to handle anatomy-agnostic text prompts.",
+                "Therefore, we chose state-of-the-art MedSAM [62 ] (SAM fine-tuned on medical imaging datasets) and the latest SAM2 [46 ] as baselines.",
+                "However, instead of text prompts, these models were provided with ground-truth organ Bboxes or point prompts.",
+                "Our goal in this experiment is for FLanS to achieve comparable results to the baselines because FLanS is only given text prompts with positional or size information while the baselines are given the bounding box or point prompts of ground truth organ.",
+                "As shown in Table 3 , FLanS the best or second-best performance across both in-domain and out-of-domain test sets.",
+                "MedSAM performs well on the FLARE and WORD test sets but struggles on the RAOS test set due to the lack of training on that dataset.",
+                "SAM2, when provided with bounding box prompts, consistently performs well across all test sets and demonstrates strong generalizability.",
+                "However, its performance significantly degrades with point prompts, likely because medical scans lack the distinct edges present in the datasets SAM2 was originally trained on.",
+                "The right panel of Figure 5 visualizes the segmentations produced by the best baseline and FLanS, along with their corresponding anatomy-agnostic text prompts.",
+                "It demonstrates that FLanS can reliably segment the correct organs based on the provided positional or size information, such as largest and lower right."
+            ]
+        },
+        "6": {
+            "4.6": [
+                "The right side of Figure 7 shows the canonicalized CT scans from and canonicalization networks for a batch of original scans from the FLARE22 dataset applied with random transformations from group.",
+                "As the group order of the canonicalization network increases, the scans become more consistently aligned to a particular canonical orientation.",
+                "The canonicalization networks use a shallow architecture with three layers, a hidden dimension of 8, and a kernel size of 9, demonstrating that even a simple network with a larger kernel can effectively achieve canonicalization.",
+                "More importantly, applying canonicalization before feeding the scans into the main segmentation network and making the entire architecture equivariant or invarianthelps prevent confusion caused by positional terms in the organ name.",
+                "A text-prompt segmentation model understands positional cues such as “left” vs “right” but it may get confused between the anatomical position and the organ’s appearance in the scan.",
+                "For example, Figure 6 shows segmentation predictions from models with and without canonicalization, given the anatomy-informed text prompt, “Highlight the right renal organ.” Since the CT scan is not in the standard orientation, the right kidney appears on the left side of the image.",
+                "Without canonicalization, the non-equivariant model incorrectly segments the left kidney, which appears on the right side.",
+                "Our model can make consistent predictions of the right kidney regardless of the scan’s orientation, allowing it to focus on learning the critical features of the organs."
+            ]
+        },
+        "7(a)": {
+            "4.5": [
+                "Figure 7 left visualizes the t-SNE embeddings of free-form text prompts corresponding to all 13 FLARE22 data classes, including liver, right kidney, spleen, and others.",
+                "The text prompt encoder effectively clusters these prompts, revealing anatomically structured semantics.",
+                "This demonstrates FLanS has a strong capability in understanding and distinguishing free-form text prompts."
+            ],
+            "4.6": [
+                "The right side of Figure 7 shows the canonicalized CT scans from and canonicalization networks for a batch of original scans from the FLARE22 dataset applied with random transformations from group.",
+                "As the group order of the canonicalization network increases, the scans become more consistently aligned to a particular canonical orientation.",
+                "The canonicalization networks use a shallow architecture with three layers, a hidden dimension of 8, and a kernel size of 9, demonstrating that even a simple network with a larger kernel can effectively achieve canonicalization.",
+                "More importantly, applying canonicalization before feeding the scans into the main segmentation network and making the entire architecture equivariant or invarianthelps prevent confusion caused by positional terms in the organ name.",
+                "A text-prompt segmentation model understands positional cues such as “left” vs “right” but it may get confused between the anatomical position and the organ’s appearance in the scan.",
+                "For example, Figure 6 shows segmentation predictions from models with and without canonicalization, given the anatomy-informed text prompt, “Highlight the right renal organ.” Since the CT scan is not in the standard orientation, the right kidney appears on the left side of the image.",
+                "Without canonicalization, the non-equivariant model incorrectly segments the left kidney, which appears on the right side.",
+                "Our model can make consistent predictions of the right kidney regardless of the scan’s orientation, allowing it to focus on learning the critical features of the organs."
+            ]
+        },
+        "7(b)": {
+            "4.5": [
+                "Figure 7 left visualizes the t-SNE embeddings of free-form text prompts corresponding to all 13 FLARE22 data classes, including liver, right kidney, spleen, and others.",
+                "The text prompt encoder effectively clusters these prompts, revealing anatomically structured semantics.",
+                "This demonstrates FLanS has a strong capability in understanding and distinguishing free-form text prompts."
+            ],
+            "4.6": [
+                "The right side of Figure 7 shows the canonicalized CT scans from and canonicalization networks for a batch of original scans from the FLARE22 dataset applied with random transformations from group.",
+                "As the group order of the canonicalization network increases, the scans become more consistently aligned to a particular canonical orientation.",
+                "The canonicalization networks use a shallow architecture with three layers, a hidden dimension of 8, and a kernel size of 9, demonstrating that even a simple network with a larger kernel can effectively achieve canonicalization.",
+                "More importantly, applying canonicalization before feeding the scans into the main segmentation network and making the entire architecture equivariant or invarianthelps prevent confusion caused by positional terms in the organ name.",
+                "A text-prompt segmentation model understands positional cues such as “left” vs “right” but it may get confused between the anatomical position and the organ’s appearance in the scan.",
+                "For example, Figure 6 shows segmentation predictions from models with and without canonicalization, given the anatomy-informed text prompt, “Highlight the right renal organ.” Since the CT scan is not in the standard orientation, the right kidney appears on the left side of the image.",
+                "Without canonicalization, the non-equivariant model incorrectly segments the left kidney, which appears on the right side.",
+                "Our model can make consistent predictions of the right kidney regardless of the scan’s orientation, allowing it to focus on learning the critical features of the organs."
+            ]
+        },
+        "8": {},
+        "9": {
+            "3.1": [
+                "To equip a MIS model with language comprehension abilities, it is essential to prepare a suitable natural language query 222Throughout the paper, we use the terms “query” and “prompt” interchangeably.",
+                "corpus in correspondence with the target organ label set , where , , etc., as in Appendix Figure 9 .",
+                "Since manual annotation is time-consuming and can be biased towards individual linguistic habits, we designed a RAG-based free-form text prompts generator to automate this process.",
+                "RAG allows pre-trained LLMs to retain their free-form language generation capabilities while incorporating domain-specific knowledge and style from the provided data source .",
+                "We collect corpus from three types of data sources.",
+                "Two of these, , , serve as the corpus set to simulate various styles of descriptions for segmentation purposes,.",
+                "The third source, , is directly generated by GPT-4o to imitate descriptions for segmentation purposes.",
+                "For , we collected over 7,000 reports written by doctors and identified 4,990 clinical diagnosis records that are relevant to 24 labeled organs for this study.",
+                "After de-identification, we embed such Electronic Medical Records (EMRs) into semantic vector space through Med-BERT [45 ], which outperforms the general language embedding models such as Bert or GPTs in the bioinformatics context understandings.",
+                "Then, we built a retrieval augmented generation fashion generator agent , as shown in Figure 2 , provided with medical domain corpus and practitioner’s language usage preference.",
+                "It retains the original LLM’s natural language ability such as sentences extension and rephrasing.",
+                "Finally, we construct a query prompt template: “System: You are an agent able to query for segmenting label {Liver} in this {CT} scan.",
+                "Please write the query sentence and output it.” Given a label = Liver, where regarding an arbitrary organ label with CT modality, the produces a free-form query , this query is taken as prompt in the later text-aware segment model training.",
+                "E.g., “(1) Examine this CT scan to determine the extent of hepatic damage present.",
+                "(2) As the symptoms suggest cirrhosis, we should analyze the related part in this CT scan for any signs of the disease”.",
+                "These retrieved augmented results show that the interested organ may not always be explicitly mentioned, but can be inferred based on terms like ‘cirrhosis’ and ‘hepatic’, which are all liver-specific illnesses in clinical practice.",
+                "For , we collected queries from people without medical training who lack knowledge of the anatomy structures to formulate the segmentation queries.",
+                "For , the corpus is directly generated by LLMs.",
+                "Both and are combined with and processed by to produce diverse and rich expression text queries for any given organ.",
+                "Anatomy-agnostic queries are crucial for training models to handle more plain descriptions (i.e., positions, sizes) that lack explicit organ names or related anatomy information.",
+                "To align the anatomy-agnostic queries, , with training images and their ground truth masks, we follow the process shown in Figure 3 .",
+                "Given a training sample , we first retrieve spatial information for each of its mask using Bboxes, deriving spatial categories based on their positions and sizes, , where the set represents six categories: largest, smallest, left-most, right-most, upmost, and bottom.",
+                "The RAG generator then extends this information into full language descriptions for the masks that belong to one of these six categories, generating anatomy-agnostic text queries to augment for each .",
+                "This pipeline, as Figure 3 , ensures sufficient anatomy-agnostic queries are provided to train the model to segment the accurate organ masks without needing to know the organ label names."
+            ]
+        },
+        "10": {},
+        "11": {
+            "3.3": [
+                "We incorporate roto-reflection symmetry [11 ] into our architecture for two key reasons: 1) Organs and anatomical structures can appear in various orientations and positions due to differences in patient positioning, imaging techniques, or inherent anatomical variations.",
+                "Equivariance ensures that the model’s segmentation adapts predictably to transformations of the input image.",
+                "2) We aim to ensure our model reliably interprets and segments organs that have positional terms in their names, such as “left” or “right kidney” from text prompts regardless of the scan’s orientation, thereby enhancing the model’s robustness and accuracy.",
+                "Following [25 , 41 ], we train a separate canonicalization network , where represents the medical image sample space, represents the desired group, and is equivariant to .",
+                "This network generates group elements that transform input images into canonical frames, standardizing the image orientation before applying the prediction function.",
+                "The Eq.",
+                "2 shows how this canonicalization process maps the transformed input back to a common space where the segmentation prediction network operates, Where is the segmentation prediction network (composed of the Image Encoder and Mask Decoder in Figure 11 ), t is the text prompt embedding produced by our text encoder, and and are input and output representations.",
+                "The segmented images or masks produced by can be transformed back with as needed.",
+                "Without this transformation, is invariant; otherwise, it is equivariant.",
+                "Thus, the FLanS architecture visualized in Figure 11 is invariant.",
+                "We use ESCNN [5 ] to build the canonicalization network.",
+                "This approach has the advantage of removing the constraint from the main prediction network and placing it on the network that learns the canonicalization function.",
+                "Appendix A provides a detailed introduction of symmetry and equivariant networks.",
+                "As the entire architecture achieves invariance or equivariance through canonicalization, the model produces the same segmentation or consistently transforms the segmentation according to the transformed input.",
+                "In other words, the model always segment the same areas of interest regardless of the image’s orientation with the same text prompt.",
+                "For example, as long as the ground truth “right kidney” mask of a CT image has been shown to the model once, no matter how the orientation of the CT image and the location of the right kidney changes, the model will always segment the same area.",
+                "However, without proper training, might map different images to inconsistent canonical frames, causing a distribution shift in the inputs to the prediction network and affecting performance.",
+                "Thus, training the canonicalization network togther with the segmentation prediction network is essential to ensure consistent mapping to the desired frame.",
+                "It is worth noting that users can choose to disable the canonicalizer when working with anatomy-agnostic prompts, as the segmented organ may differ if the original image is not in the canonical frame.",
+                "The decision depends on whether the user wants to segment the original or the canonicalized image, as the model will segment whatever image is fed into the image encoder based on the provided text prompts."
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {},
+        "2": {
+            "4.2": [
+                "We first compare our model, FLanS, with the SOTA baselines on a held-out subset of the FLARE22 training set (FLARE), the public WORD validation set (WORD), and RAOs cancer CT images (RAOS).",
+                "Both FLARE22 and WORD serve as in-domain test sets, while RAOS is an out-of-domain test set, as neither our model nor the baselines were trained on this dataset.",
+                "Although the original test sets already contain scans with varying orientations, we further evaluated the models’ robustness by applying random O(2) transformations to the three test sets, creating additional sets: TransFLARE, TransWORD, and TransRAOS.",
+                "More importantly, we tested the models using Anatomy-Informed text prompts, which included two types: purely organ names and free-form text descriptions.",
+                "As for the baselines, the Universal Model [33 ] is the only published medical imaging foundation model that considers free-form text descriptions.",
+                "This model integrates text description embeddings during training, while segmentation at the testing and inference stages is performed using organ IDs.",
+                "Consequently, we evaluate this model with prompts consisting solely of organ names.",
+                "Another widely used approach for text-prompt segmentation involves combining CLIP-based models [44 ] with segmentation models [32 , 54 ].",
+                "In these methods, segmentation models first generate potential masks based on a set of random bounding box or point prompts that span the entire image.",
+                "CLIP-based models then embed both the text prompt and the cropped images from these masks.",
+                "The final mask is selected based on the highest similarity between the cropped image embedding and the text embedding.",
+                "To cover this approach, we include two additional baselines: 1) CLIP + MedSAM, where MedSAM [62 ] is SAM [28 ] fine-tuned on medical imaging datasets; and 2) MedCLIP + MedSAM, where MedCLIP [59 ], a contrastive learning framework trained on diverse medical image-text datasets, is paired with MedSAM for segmentation.",
+                "As we can see from Table 2 , FLanS achieves superior performance in segmenting based on organ name.",
+                "More importantly, FLanS significantly outperforms the baselines on free-form text prompts segmentation, where the baselines struggle with more complex language input.",
+                "This suggests that training with diverse free-form text prompts enhances the model’s ability to understand language and the relationship between text descriptions and medical images.",
+                "Furthermore, FLanS maintains high Dice and NSD scores on the transformed test sets thanks to the help of the canonicalization network.",
+                "The left panel of Figure 5 visualizes the segmentations generated by the best baseline and FLanS, alongside their corresponding text prompts, illustrating our model’s superior language understanding and segmentation accuracy."
+            ]
+        },
+        "3": {
+            "4.3": [
+                "To evaluate our model’s ability to understand anatomy-agnostic text prompts, we tested its segmentation performance using prompts that contain only positional or size-related information.",
+                "To the best of our knowledge, no existing model is designed to handle anatomy-agnostic text prompts.",
+                "Therefore, we chose state-of-the-art MedSAM [62 ] (SAM fine-tuned on medical imaging datasets) and the latest SAM2 [46 ] as baselines.",
+                "However, instead of text prompts, these models were provided with ground-truth organ Bboxes or point prompts.",
+                "Our goal in this experiment is for FLanS to achieve comparable results to the baselines because FLanS is only given text prompts with positional or size information while the baselines are given the bounding box or point prompts of ground truth organ.",
+                "As shown in Table 3 , FLanS the best or second-best performance across both in-domain and out-of-domain test sets.",
+                "MedSAM performs well on the FLARE and WORD test sets but struggles on the RAOS test set due to the lack of training on that dataset.",
+                "SAM2, when provided with bounding box prompts, consistently performs well across all test sets and demonstrates strong generalizability.",
+                "However, its performance significantly degrades with point prompts, likely because medical scans lack the distinct edges present in the datasets SAM2 was originally trained on.",
+                "The right panel of Figure 5 visualizes the segmentations produced by the best baseline and FLanS, along with their corresponding anatomy-agnostic text prompts.",
+                "It demonstrates that FLanS can reliably segment the correct organs based on the provided positional or size information, such as largest and lower right."
+            ]
+        },
+        "4": {
+            "4.4": [
+                "We conducted an ablation study of FLanS on the FLARE22 dataset [39 ] to understand the contribution of each component, as presented in Table 4 .",
+                "Using an 80%-10%-10% train-validation-test split on the public FLARE22 training set, we evaluate the models’ performance on both the held-out test set and a transformed test set, which contained samples applied with random transformations from .",
+                "Table 4 shows the prediction performance of FLanS and its variants, with components progressively removed.",
+                "The results highlight that each component plays a crucial role in the model’s overall performance.",
+                "Notably, while data augmentation improved the model’s robustness to random transformations, it slightly reduced performance on the canonical test set, as the model had to handle various transformations.",
+                "However, by canonicalization network, the segmentation backbone focuses specifically on canonicalized medical images, thus achieving the best performance on both test sets."
+            ]
+        },
+        "5": {}
+    },
+    "image_result": {
+        "7(a)": {
+            "4.5": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2
+                ]
+            },
+            "4.6": {}
+        },
+        "9": {
+            "3.1": {
+                "related_sentences_ids": [
+                    1
+                ]
+            }
+        },
+        "11": {
+            "3.3": {
+                "related_sentences_ids": [
+                    6,
+                    10
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "2": {
+            "4.2": {
+                "related_sentences_ids": [
+                    12,
+                    13,
+                    14,
+                    15
+                ]
+            }
+        },
+        "3": {
+            "4.3": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    10
+                ]
+            }
+        },
+        "4": {
+            "4.4": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,1064 @@
+{
+    "title": "Autoregressive Generation Strategies for Top-K Sequential Recommendations",
+    "abstract": "The goal of modern sequential recommender systems is often formulated in terms of next-item prediction. In this paper, we explore the applicability of generative transformer-based models for the Top-K sequential recommendation task, where the goal is to predict items a user is likely to interact with in the “near future”.",
+    "sections": [
+        {
+            "section_id": "1",
+            "parent_section_id": null,
+            "section_name": "1. Introduction",
+            "text": "Sequential recommender systems with Transformer-based models are a popular area of research. Such systems aim to leverage the order of user-item interactions in historical data to predict future user interactions. However, previous works that have significantly shaped the direction of research within the field, such as SASRec (Kang and McAuley, 2018  ###reference_b22###) and BERT4Rec (Sun et al., 2019  ###reference_b44###) were focused on the next-item prediction task. In this formulation, the goal of the model is to predict only one next item in a user sequence. While it is a valid and useful approach for many applications, such as music services or video streaming, prediction over a longer time horizon draws the attention of the scientific community as well (Villatel et al., 2018  ###reference_b48###; Pancha et al., 2022  ###reference_b31###; Kolesnikov et al., 2021  ###reference_b24###; Devooght and Bersini, 2017  ###reference_b13###; Bacciu et al., 2023  ###reference_b5###).\nFurther, we denote the number of recommendations by K and the number of ground truth items for each user by N. The goal of Top-K sequential recommendations is to predict a ranked list of K items a user is likely to interact with in the ”near future” (Tang and Wang, 2018  ###reference_b46###). Following (Villatel et al., 2018  ###reference_b48###), we aim to correctly predict exactly N hidden future user’s actions. This validation strategy allows to easily compare short-term and longer-term performance of considered approaches.\nOne option to solve this task is to use the Top-K recommendation strategy commonly applied to the next-item prediction task as in (Villatel et al., 2018  ###reference_b48###; Devooght and Bersini, 2017  ###reference_b13###). The first limitation of this approach is that the model is not directly trained to predict several next items, so the training objective and final task are not aligned. Second, in this approach, the model scores all candidates simultaneously and independently. So, similar items may have close scores and dominate the recommendation list.\nWe propose to use a model trained for the next-item prediction task and modify the inference scheme to suit the Top-K sequential recommendation task better. This approach allows to adapt the widely-used Transformer-based models without training objective modification and use the same model for the next-item prediction and the Top-K sequential recommendation.\nWe train the GPT-2 model to predict the next item in a sequence, similar to the popular SASRec model (Kang and McAuley, 2018  ###reference_b22###). After that, we autoregressively generate recommendations item-by-item: at each step, we include already generated items in a sequence to generate the following item. So, the model considers already recommended items at each subsequent step and can adjust predictions accordingly. This way, the model can predict more complex and interdependent recommendation lists; for example, it can generate complementary items. The apparent drawback of autoregressive generation is that it is more computationally expensive because we need to score all items  times.\nIn our paper, we adopt different generation strategies, commonly used for text generation, namely greedy decoding, temperature sampling, and beam search for the Top-K sequential recommendation task. Besides single sequence continuation generation, it is also possible to generate diverse future sequences (several possible realizations of future user behavior) with the same model and combine them into one final recommendation list. We introduce novel approaches with multi-sequence aggregation to make more robust and powerful recommendations.\nThis approach leads to some computational overhead but significantly boosts the performance of recommendations. It acts as an ensemble of models, reducing error accumulation on a longer prediction horizon. The difference with standard ensemble methods is that we sample multiple sequences using the same single model, so we don’t need to train several models. As we do not aim to predict the exact user sequence ordered by interaction time, we could aggregate generated sequences to enhance the quality of the recommendations.\nIn short, the main contributions of this paper are:\nWe evaluate several commonly used autoregressive generation strategies and compare them with the Top-K prediction approach to determine their applicability to the Top-K recommendation task.\nWe propose novel multi-sequence generation approaches, Reciprocal\nRank Aggregation and Relevance Aggregation, which are based on the generation of several sequences and subsequent aggregation.\nProposed approaches enhance the performance GPT-2 on Top-K sequential recommendations and could be applied to a wide range of generative models trained for the next-item prediction task."
+        },
+        {
+            "section_id": "2",
+            "parent_section_id": null,
+            "section_name": "2. Related Work",
+            "text": ""
+        },
+        {
+            "section_id": "2.1",
+            "parent_section_id": "2",
+            "section_name": "2.1. Top-K sequential recommendation task",
+            "text": "Recent works on sequential recommendations often consider short-term predictions and namely next-item prediction task, aiming to predict the item a user is going to interact with next (Quadrana et al., 2018  ###reference_b37###).\nCurrent state-of-the-art approaches for this task are based on Transformer models, such as SASRec (Kang and McAuley, 2018  ###reference_b22###) and BERT4Rec (Sun et al., 2019  ###reference_b44###). In the Top-K and long-term sequential recommendations, the goal is to understand what the user will do at a longer time horizon. Works (Devooght and Bersini, 2017  ###reference_b13###; Villatel et al., 2018  ###reference_b48###) investigate approaches based on recurrent neural networks for long-term sequential recommendations. The Caser model’s (Tang and Wang, 2018  ###reference_b46###) authors propose the Top-K sequential recommendation approach with convolutional networks. The PinnerFormer paper (Pancha et al., 2022  ###reference_b31###) uses a Transformer-based model to predict user interactions over a horizon of several days and introduce the new Dense All Action loss designed specifically for this task. In recent work (Bacciu et al., 2023  ###reference_b5###), authors argue for the importance of predicting several next items and also create a specific loss function for the SASRec model."
+        },
+        {
+            "section_id": "2.2",
+            "parent_section_id": "2",
+            "section_name": "2.2. Generative approaches to sequential recommendations",
+            "text": "Generative language models such as T5 (Raffel et al., 2020  ###reference_b40###), GPT-2 (Radford et al., 2019  ###reference_b39###), and GPT-3 (Brown et al., 2020  ###reference_b8###) show significant progress on a wide range of tasks. Adoption of language models’ architectures to a recommendation domain is a promising research direction as stated in (de Souza Pereira Moreira et al., 2021  ###reference_b12###) and additionally confirmed by the popularity of the corresponding Transformers4Rec library, which adopts the latest Transformer architectures for sequential recommendation tasks.\nSome works, like P5 (Geng et al., 2022  ###reference_b18###) and GPT4Rec (Li et al., 2023  ###reference_b26###), adopt pre-trained language models and consider recommendations as text generation tasks. Unlike this work, we consider sequences of item IDs as input and train the model from scratch.\nRecent paper (Petrov and Macdonald, 2023a  ###reference_b34###) also formulates recommendation as an autoregressive item sequence generation with GPT-2. In contrast to our work, the authors evaluate the model on the next-item prediction task while we consider long-term recommendations. In addition, we explore existing commonly used decoding strategies for text generation from NLP (Welleck et al., 2020  ###reference_b50###; Holtzman et al., 2019  ###reference_b21###; Zarrieß et al., 2021  ###reference_b54###) and introduce a novel multi-sequence aggregation approach.\nAutoregressive generation could also be applied to solve the other related sequential recommendation tasks, such as bundle recommendation (Bai et al., 2019  ###reference_b6###), aimed at the generation of a collection of associated products that users consume as a whole under the circumstances, e.g., specific intents.\nRecent work (Sun et al., 2023  ###reference_b45###) uses autoregressive generation with a Transformer-based model for next-basket recommendation, which refers to the task of predicting a set of items that a user will purchase in the next session, rather than in the current session. Apart from the different tasks, this work considers the Encoder-Decoder model type while we consider the Decoder-only model."
+        },
+        {
+            "section_id": "3",
+            "parent_section_id": null,
+            "section_name": "3. Proposed approach",
+            "text": ""
+        },
+        {
+            "section_id": "3.1",
+            "parent_section_id": "3",
+            "section_name": "3.1. Recommendation model",
+            "text": "In our work, we evaluate the performance of commonly used generation strategies in a Top-K sequential recommendation task and propose novel multi-sequence aggregation strategies. Those strategies may be applied to any autoregressive model, which returns the next-item probability distribution. Proposed approaches do not affect model training and do not impose additional training costs. In our work, we use GPT-2 to conduct experiments. We motivate the model choice and briefly describe GPT-2 architecture and training process in 4.1.3  ###reference_.SSS3###."
+        },
+        {
+            "section_id": "3.2",
+            "parent_section_id": "3",
+            "section_name": "3.2. Generation strategies",
+            "text": "The first proposed aggregation strategy is Reciprocal Rank Aggregation, adapted from the popular Reciprocal Rank method from Information Retrieval (Wegmann and Henrich, 2018  ###reference_b49###; Macdonald and Ounis, 2006  ###reference_b27###; Robertson et al., 1995  ###reference_b43###).\nRRA strategy is illustrated with pseudocode in Algorithm 1  ###reference_thm1###. Single-sequence generation and aggregation of scores with RRA strategy consists of the following steps:\nGenerate sequence continuations of length  with temperature sampling. Repetition of already generated items at subsequent generation steps is prohibited.\nEach item in the generated sequence is assigned relevance equal to an item’s reciprocal position (i.e. rank), which gives a relevance sequence of (1, 1/2, 1/3, …), the relevance of the remaining items is 0.\nThus, we promote items from the beginning of generated sequences to remain in recommendations and simultaneously allow items that frequently appear in continuation to be present in final recommendations.\nThe second aggregation strategy we consider is based on the CombSUM method (Oliveira et al., 2020  ###reference_b29###; Bałchanowski and Boryczka, 2023  ###reference_b7###). According to it, we aggregate predicted scores (relevances) for each item from each generation step instead of reciprocal ranks of generated items. RA strategy is illustrated with pseudocode in Algorithm 2  ###reference_thm2###. Single-sequence generation and scores aggregation with RA strategy consists of the following steps:\nGenerate sequence continuations of length  with temperature sampling. This time we allow the model to predict already generated items and keep predicted relevances  for all items on each generation step . Also, for this approach, we don’t use top-k sampling.\nEach item in the catalog is assigned relevance equal to the sum of its relevances at each generation step.\nThis way, we don’t promote items from the beginning of generated sequences and consider all generated steps equivalent."
+        },
+        {
+            "section_id": "3.2.1",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.1. Top-K prediction approach",
+            "text": "Suppose we have a sequence of user interactions , and aim to get the Top-K sequential recommendations. One of the commonly used recommendation strategies with sequential models is to apply the model to a known user’s interactions sequence, get the model scores for next-item and recommend the Top-K items with the highest score as is done in (Villatel et al., 2018  ###reference_b48###; Devooght and Bersini, 2017  ###reference_b13###)."
+        },
+        {
+            "section_id": "3.2.2",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.2. Autoregressive generation",
+            "text": "In our work, we examine commonly used generation strategies performance in a Top-K sequential recommendation task and propose novel strategies, based on existing ones. Thus, we provide a brief description of the standard generation strategies below.\nAutoregressive generation is based on the assumption that the probability distribution of the sequence continuation can be decomposed into the product of conditional distributions:\nVarious sequence generation strategies are used and under development in the NLP area (Zarrieß et al., 2021  ###reference_b54###). Some methods, such as greedy decoding, beam search, and temperature sampling, may be adopted for sequential recommendation tasks."
+        },
+        {
+            "section_id": "3.2.3",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.3. Commonly used autoregressive generation strategies",
+            "text": "Each generation strategy described below is based on the next item probability distribution , which is inferred as a softmax over an output vector of the last transformer block multiplied by the transposed embedding matrix (Radford et al., 2018  ###reference_b38###).\nFor the recommendation task, one needs to convert the generated sequence into a sorted recommendation list. For the commonly used generation strategies we adopt an intuitive approach, which was also used in (Petrov and Macdonald, 2023a  ###reference_b34###), and consider the first item in the generated sequence as the first item in a list, the item in the second position as the second item in the recommendation list, and so on.\nGreedy decoding. Greedy decoding, or greedy search, selects the most probable item as the next item of a sequence:\nBeam search. Beam search with B beams, where B is known as the beam width, leaves top-B most probable sequence continuations at each generation step, where sequence continuation probability is calculated by the equation (1  ###reference_###).\nMore details of beam search implementation for NLP tasks and its modifications can be found in (Vijayakumar et al., 2016  ###reference_b47###) and (Graves, 2012  ###reference_b19###).\nTemperature sampling. Another prominent generation strategy is sampling. Following the sampling strategy, the next item is randomly chosen according to its conditional probability distribution:\nSoftmax temperature tuning may be used to modify probability distribution , e.g., to increase probabilities of the most probable items and lower probabilities of long-tail items. Temperature tuning is widely used in text generation (Holtzman et al., 2019  ###reference_b21###) and could be used in recommendation tasks to balance the recommendation’s accuracy and diversity. For input sequence , given the output model scores before softmax (logits)  for each item  in the item set  and temperature , the softmax is re-estimated as:\nTemperature sampling may be combined with top-k sampling (Fan et al., 2018  ###reference_b15###) or Nucleus sampling (Holtzman et al., 2019  ###reference_b21###). These approaches cut off long-tail items and redistribute the probability mass among selected top items. Following the generation strategy utilized by the original GPT-2 model (Radford et al., 2019  ###reference_b39###), we applied top-k sampling in our experiments. According to this approach, the k most likely next items are filtered, all other items are discarded, and probabilities for those k items are re-normalized. We refer to the sampling strategy as ”top-k sampling” and to the baseline prediction strategy as ”Top-K prediction strategy” to prevent ambiguity."
+        },
+        {
+            "section_id": "3.2.4",
+            "parent_section_id": "3.2",
+            "section_name": "3.2.4. Proposed multi-sequence aggregation strategies.",
+            "text": "We propose to generate multiple diverse sequences with temperature sampling and aggregate generation results into one recommendation list. For this purpose, we introduce and explore two different aggregation strategies described below.\nThe proposed approach is closely connected to ensemble techniques, which are widely known to be effective in machine learning (Dietterich, 2000  ###reference_b14###; Caruana et al., 2004  ###reference_b9###). The classic ensemble approach consists of training several models and combining their predictions to make the model more robust and outperform single models’ quality. With the generative model, we can sample multiple sequences using a single model, which is significantly cheaper in terms of computation.\nBoth proposed strategies share common parts related to the results aggregation. The general pipeline and common parts are described below:\nGiven a sequence of user interactions  of length  generate  sequence continuations of length  with the trained autoregressive ;\nSingle-sequence generation and aggregation: For each sequence continuation, calculate scores for all items, which are referred to as  in Algorithms 1  ###reference_thm1###, 2  ###reference_thm2###.  is a number of items in the catalog and  is a considered sequence continuation number. The proposed approaches differ in this step, therefore, it will be additionally explained in the following subsections.\nMulti-sequence aggregation:\nAggregate scores are obtained from each sequence continuation, so the final relevance is equal to the sum of previously assigned scores . The  most relevant items from  constitute the user’s recommendations.\nThe first proposed aggregation strategy is Reciprocal Rank Aggregation, adapted from the popular Reciprocal Rank method from Information Retrieval (Wegmann and Henrich, 2018  ###reference_b49###  ###reference_b49###; Macdonald and Ounis, 2006  ###reference_b27###  ###reference_b27###; Robertson et al., 1995  ###reference_b43###  ###reference_b43###).\nRRA strategy is illustrated with pseudocode in Algorithm 1  ###reference_thm1###  ###reference_thm1###. Single-sequence generation and aggregation of scores with RRA strategy consists of the following steps:\nGenerate sequence continuations of length  with temperature sampling. Repetition of already generated items at subsequent generation steps is prohibited.\nEach item in the generated sequence is assigned relevance equal to an item’s reciprocal position (i.e. rank), which gives a relevance sequence of (1, 1/2, 1/3, …), the relevance of the remaining items is 0.\nThus, we promote items from the beginning of generated sequences to remain in recommendations and simultaneously allow items that frequently appear in continuation to be present in final recommendations.\nThe second aggregation strategy we consider is based on the CombSUM method (Oliveira et al., 2020  ###reference_b29###  ###reference_b29###; Bałchanowski and Boryczka, 2023  ###reference_b7###  ###reference_b7###). According to it, we aggregate predicted scores (relevances) for each item from each generation step instead of reciprocal ranks of generated items. RA strategy is illustrated with pseudocode in Algorithm 2  ###reference_thm2###  ###reference_thm2###. Single-sequence generation and scores aggregation with RA strategy consists of the following steps:\nGenerate sequence continuations of length  with temperature sampling. This time we allow the model to predict already generated items and keep predicted relevances  for all items on each generation step . Also, for this approach, we don’t use top-k sampling.\nEach item in the catalog is assigned relevance equal to the sum of its relevances at each generation step.\nThis way, we don’t promote items from the beginning of generated sequences and consider all generated steps equivalent."
+        },
+        {
+            "section_id": "4",
+            "parent_section_id": null,
+            "section_name": "4. Experiments",
+            "text": "In this section, we present our experimental setup and\nempirical results. Our experiments are designed to answer the following research questions:\nHow well do the autoregressive generation strategies, such as greedy and beam search, perform in the Top-K sequential recommendation task compared to the Top-K prediction approach?\nDo the proposed multi-sequence aggregation strategies outperform the autoregressive generation strategies? How do the hyperparameters affect their performance?\nHow significant the computational overhead of multi-sequence aggregation is compared to standard generation approaches?\nHow well do all the considered strategies perform on a longer prediction horizon? Do the proposed multi-sequence aggregation strategies perform better in predicting longer-term user preferences?"
+        },
+        {
+            "section_id": "4.1",
+            "parent_section_id": "4",
+            "section_name": "4.1. Experimental Settings",
+            "text": ""
+        },
+        {
+            "section_id": "4.1.1",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.1. Datasets",
+            "text": "We conduct experiments on six datasets collected from real-world platforms. The datasets vary significantly in domains, sparsity, and types of feedback:\nMovieLens-20M (ML-20M) (Harper and Konstan, 2015  ###reference_b20###): This is a movie recommendation dataset, which is widely used for benchmarking sequential recommenders (Wu et al., 2021  ###reference_b53###; Cho et al., 2020  ###reference_b11###; Zhao et al., 2020  ###reference_b56###; Li et al., 2021  ###reference_b25###; Fischer et al., 2020  ###reference_b16###). In this work, ML-20M is the dataset with the largest number of user-item interactions after preprocessing.\nYelp (Asghar, 2016  ###reference_b4###): This is a business reviews dataset and is another popular benchmark for sequential recommendations (Padungkiatwattana et al., 2022  ###reference_b30###; Amjadi et al., 2021  ###reference_b3###; Qiu et al., 2022  ###reference_b36###), and is the sparsest dataset in the list.\nSteam (Pathak et al., 2017  ###reference_b32###): This is a dataset collected from Steam, a large online video game distribution platform.\nGowalla (Cho et al., 2011  ###reference_b10###): The dataset from Gowalla – location-based social networking platform, where users share their locations by checking in.\nTwitch-100k (Rappaz et al., 2021  ###reference_b41###): This is a dataset of 100 thousand users consuming streaming content on Twitch.\nBeerAdvocate (McAuley et al., 2012  ###reference_b28###): This dataset consists of beer reviews from BeerAdvocate and has the highest average interaction length of all datasets.\nAs in previous publications (Tang and Wang, 2018  ###reference_b46###; Kang and McAuley, 2018  ###reference_b22###; Sun et al., 2019  ###reference_b44###), the presence of a review or rating is considered implicit feedback.\nFor testing a model’s ability to make long-term recommendations, it’s essential to use datasets with a long enough history of interactions for each user. We filter out users with fewer than 20 interaction records for these purposes. Following common practice (Zhang et al., 2019  ###reference_b55###; Rendle et al., 2010  ###reference_b42###), we also discard unpopular items with less than five interactions. The final statistics of datasets are summarized in Table 1  ###reference_###."
+        },
+        {
+            "section_id": "4.1.2",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.2. Evaluation",
+            "text": "We applied the following recommendation list generation constraints: we do not generate items already presented in the user history and forbid items repetition in the generated sequence (except for the singe-sequence generation step in RA approach, see section 3.2.4  ###reference_.SSS4###).\nWe follow (Villatel et al., 2018  ###reference_b48###) and hold the last  items of each user interaction sequence for validation and testing with . All previous interactions are used for training. Data with the last  items is further split into validation and test set randomly by users. Hyperparameter tuning is performed on the validation set, and the final performance is evaluated on the test set.\nFor performance evaluation, we use three commonly used ranking metrics: Normalized Discounted Cumulative Gain (NDCG@10), Recall@10, and Mean Average Precision (MAP@10) from the popular library Recommenders111https://github.com/recommenders-team/recommenders  ###reference_menders###. In addition, we look at the performance for each position in a test sequence separately. In this case, ground truth consists of only one item on the corresponding position in the original ground truth sequence. Such an approach was used in (Villatel et al., 2018  ###reference_b48###). This is done to more thoroughly evaluate how generation strategy influences predictions on longer-term horizons."
+        },
+        {
+            "section_id": "4.1.3",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.3. Generative model (GPT-2)",
+            "text": "We use GPT-2 (Radford et al., 2019  ###reference_b39###) model in our experiments as it is a popular generative model architecturally close to SASRec (Petrov and Macdonald, 2023a  ###reference_b34###). To be able to use a wide range of sequence generation methods (decoding strategies) out of the box222https://huggingface.co/blog/how-to-generate  ###reference_e### we utilized its implementation in HuggingFace Transformers library (Wolf et al., 2019  ###reference_b52###).\nWe train GPT-2 from scratch using standard language modeling objective (with item IDs instead of token IDs as inputs). The model aims to predict the input sequence shifted by one item to the left. Item probabilities are modeled with softmax operation over model outputs. The model is trained with the cross-entropy loss, which corresponds to the maximum likelihood principle, and is used in language modeling and many sequential recommendations models (Sun et al., 2019  ###reference_b44###; Klenitskiy and Vasilev, 2023  ###reference_b23###; Petrov and Macdonald, 2023a  ###reference_b34###)."
+        },
+        {
+            "section_id": "4.1.4",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.4. Baseline methods",
+            "text": "The proposed generation strategies may be applied to any autoregressive model, which can return the next-item probability distribution. Thus, our main goal is to compare suggested generation approaches with standard prediction approach without generation. According to this, our primary baseline for comparison is the same GPT-2 model with a standard Top-K prediction strategy.\nAdditional baselines are BPR-MF (classic matrix factorization-based approach with a\npairwise BPR loss) and two the most widely used state-of-the-art baselines in sequential recommendations - SASRec and BERT4Rec. In recent papers (Klenitskiy and Vasilev, 2023  ###reference_b23###; Wilm et al., 2023  ###reference_b51###; Petrov and Macdonald, 2023b  ###reference_b35###), it was shown that the SASRec model could achieve much better performance if trained with the cross-entropy loss or sampled cross-entropy loss instead of original binary cross-entropy loss. So we train SASRec with the cross-entropy loss and refer to it as SASRec+ following (Klenitskiy and Vasilev, 2023  ###reference_b23###)."
+        },
+        {
+            "section_id": "4.1.5",
+            "parent_section_id": "4.1",
+            "section_name": "4.1.5. Implementation Details",
+            "text": "We choose the hidden representation size to be equal to 256 for MovieLens-20M and 64 for all other datasets based on the results of hyperparameter tuning.\nFor all models, we use a dropout rate of 0.1, two self-attention blocks, and one attention head (except for two attention heads for BERT4Rec). The masking probability for BERT4Rec was set to 0.2. These settings are consistent with parameters used in previous papers (Kang and McAuley, 2018  ###reference_b22###; Sun et al., 2019  ###reference_b44###; Petrov and Macdonald, 2022  ###reference_b33###). We set a maximum sequence length of 128. All models were trained with a batch size of 64 and Adam optimizer with a learning rate 1e-3. We use the early stopping criterion to determine the number of training epochs.\nFor temperature sampling and Reciprocal Rank Aggregation strategy, there is an additional parameter top-k to cut off long-tail items. We set its value to 10 as we find this to work the best experimentally (see section 4.3.1  ###reference_.SSS1###).\nFor BPR-MF, we use fast GPU implementation from the Implicit library (Frederickson, 2018  ###reference_b17###) and tuned the number of latent components, regularization, and the learning rate with Optuna (Akiba et al., 2019  ###reference_b2###).\nThe code to reproduce experiments is provided in the corresponding GitHub repository333https://github.com/dalibra/autoregressive-generation-strategies-longterm-seqrec  ###reference_generation-strategies-longterm-seqrec###.\nHuggingFace Transformers sequence generation functionality was used in this code. All experiments were conducted using an NVIDIA Tesla V100 GPU."
+        },
+        {
+            "section_id": "4.2",
+            "parent_section_id": "4",
+            "section_name": "4.2. Single Sequence Generation",
+            "text": "We tuned the main parameters for beam search and temperature sampling (number of beams and temperature respectively) and found that none of these strategies outperform simple greedy decoding. This is expected for temperature sampling, as sampling means taking more random and less optimal predictions. However, it is less expected for beam search and contradicts experience from text generation. We analyze these results in the following sections."
+        },
+        {
+            "section_id": "4.2.1",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.1. Temperature sampling.",
+            "text": "Figure 1  ###reference_### demonstrates performance for different temperature values. A low-temperature setting is effectively equivalent to greedy decoding. As the temperature increases, model performance degrades. This degradation occurs because sampling at higher temperatures introduces a greater degree of randomness into the prediction process. Instead of prioritizing the most probable item, the model selects items with lower confidence levels at each step, leading to a decline in performance metrics. Despite this drawback, sampling with high enough temperatures can enhance the diversity recommendations and plays an important role in multi-sequence aggregation strategies."
+        },
+        {
+            "section_id": "4.2.2",
+            "parent_section_id": "4.2",
+            "section_name": "4.2.2. Beam search.",
+            "text": "The observation that beam search, despite its efficiency in NLP tasks, does not outperform greedy decoding in the field of recommender systems is a less expected result. Figure 1  ###reference_### illustrates that the optimal number of beams is one, which corresponds to greedy generation.\nTo explain this observation, we note that in text generation the goal is to produce plausible and coherent text. Each step in the sequence is equally important, with the end of the sentence requiring as much accuracy and relevance as the beginning. In the context of recommender systems, the situation is different. Predicting the initial steps is inherently simpler while predicting subsequent steps is significantly more challenging due to an error accumulation. In the process of choosing the optimal beam, beam search considers the probabilities of later items and makes less probable choices for the first steps. While this approach might slightly improve the quality of later steps, early step errors lead to overall performance degradation. With the greedy approach, on the contrary, the most probable items are chosen for the first steps, which leads to better results.\nTo confirm this explanation, we measure HitRate for each generation step separately in both greedy and beam search scenarios (Table 2  ###reference_###). In the first step, the difference is significant, with beam search severely degrading the quality due to choosing less probable items. This gap diminishes in later steps, and towards the sequence’s end, beam search performs better.\n###figure_1### ###figure_2### [Comparison of different generation strategies]Comparison of different generation strategiesy"
+        },
+        {
+            "section_id": "4.3",
+            "parent_section_id": "4",
+            "section_name": "4.3. Multi-Sequence Aggregation",
+            "text": ""
+        },
+        {
+            "section_id": "4.3.1",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.1. Choosing top-k for reciprocal rank aggregation.",
+            "text": "When we use temperature sampling and reciprocal rank aggregation, there is an additional hyperparameter to tune - top-k (see section 3.2.3  ###reference_.SSS3###). The best top-k value can depend on temperature. So, we perform a grid search for top-k and temperature for reciprocal rank aggregation with 30 sequences on two datasets, MovieLens-20M and Yelp. The results are shown in Figure 2  ###reference_###. For low-temperature performance for different top-k values is the same. With lower temperatures, only the most relevant items are generated, which makes the generated sequences more similar, and thus, aggregation of those sequences does not allow to to achieve competitive quality. But for higher temperature values, dependence on top-k becomes significant. With high top-k values (or without top-k sampling), the model generates more irrelevant items which leads to a decrease in quality. We choose top-k=10 for all experiments with the Reciprocal Rank Aggregation strategy based on the grid search results.\n###figure_3### [NDCG for different top-k and temperature values]NDCG for different top-k and temperature values"
+        },
+        {
+            "section_id": "4.3.2",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.2. Dependency on temperature value.",
+            "text": "When we aggregate multiple sequences, sampling with temperature turns from weakness to strength. To take advantage of combining several predictions, we need to generate diverse enough sequences, thus, relatively high temperature values are desirable. Figure 3  ###reference_### demonstrates NDCG@10 for different temperature values for proposed aggregation strategies on all datasets. We chose 30 sequences for aggregation as a reasonable trade-off between quality and speed. As shown in section 4.3.3  ###reference_.SSS3###, taking more sequences won’t result in significant improvements.\nFor MovieLens-20M, Yelp, BeerAdvocate, and Steam, both aggregation strategies consistently outperform standard Top-K prediction for a wide range of temperature values. There is not enough diversity for too low temperature, while for too high temperature, there is too much randomness, so proper tuning of this parameter is essential. The Relevance Aggregation strategy shows better results than the Reciprocal Rank Aggregation on all datasets except for Gowalla.\n###figure_4### [NDCG for different values of temperature]NDCG for different values of temperature"
+        },
+        {
+            "section_id": "4.3.3",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.3. Dependency on the number of sequences.",
+            "text": "Figure 4  ###reference_### demonstrates NDCG@10 for different number of sequences to aggregate on MovieLens-20M and Yelp datasets. The results for both aggregation strategies are very similar. Metrics are constantly growing with the addition of sequences, but most of the improvement is achieved in the beginning. This result is expected because aggregating multiple sequences acts are similar to the models’ ensemble. Around 30 sequences, performance saturates and starts to grow slower, so we fixed this number of sequences for the other experiments. Certainly, there is a trade-off between performance improvement and the additional computational cost of adding more sequences. Aggregating too many sequences will not be practically useful.\n###figure_5### ###figure_6### [Comparative analysis of different multi-sequence aggregation strategies]Comparative analysis of different multi-sequence aggregation strategies"
+        },
+        {
+            "section_id": "4.3.4",
+            "parent_section_id": "4.3",
+            "section_name": "4.3.4. Inference speed considerations.",
+            "text": "Generating multiple sequences with subsequent aggregation brings additional computation costs compared with the baseline Top-K prediction approach. We report an inference time for the entire set of users on Movielens-20M and Yelp datasets in Table 3  ###reference_###. The computational overhead of aggregation strategies for the entire test set with fixed GPU resources is significant.\nHowever, in real-world systems, inference is highly parallelized by users. Besides, multiple sequence generation could be performed in parallel for a single user, so the latency overhead is manageable and could be further reduced. We analyzed the inference time per user based on the number of generated sequences (see Figure 4  ###reference_###) and confirmed that the dependence is close to linear with a relatively slight slope. The inference time for 30 sequences is only 1.5 times longer than the inference time for one sequence. In addition, the inference time per user for 30 sequences is less than 50 ms, which demonstrates the efficiency of the proposed approach in terms of latency. This paves the way for further refinement and potential deployment of multi-sequence aggregation strategies in industrial applications."
+        },
+        {
+            "section_id": "4.4",
+            "parent_section_id": "4",
+            "section_name": "4.4. Overall Performance",
+            "text": "Table 4  ###reference_### summarizes the main results of experiments on all datasets. We compare the baseline autoregressive generation strategy (greedy decoding) with the two proposed multi-sequence aggregation strategies (Reciprocal Rank Aggregation and Relevance Aggregation) and the baselines from section 4.1.4  ###reference_.SSS4###. We don’t include beam search and temperature sampling in the final comparison because optimal parameters for these strategies correspond to greedy decoding (number of beams equals one and the lowest considered temperature); see section 4.2  ###reference_###.\nFor multi-sequence aggregation, 30 sequences and the best value of temperature for each dataset are used (for reciprocal rank aggregation and relevance aggregation respectively: 0.5 and 1.2 for Movielens-20M, 0.5 and 1.8 for Yelp, 0.3 and 1.0 for Steam, 0.8 and 1.6 for Gowalla, 0.4 and 5.0 for Twitch-100k, 0.5 and 2.0 for BeerAdvocate).\nGeneration with greedy decoding is comparable with the standard Top-K prediction strategy. It is slightly better on some datasets (MovieLens-20M, Yelp, Steam) and a little worse on others (Gowalla, BeerAdvocate). However, as shown in section 4.5  ###reference_###, it could be better at predicting later time steps. With multi-sequence aggregation, it is possible to significantly outperform baselines on 4 of 6 datasets (MovieLens-20M, Yelp, BeerAdvocate, and Steam). For Gowalla and Twitch-100k improvements are very small. The relevance aggregation strategy is consistently better than reciprocal rank aggregation. To summarize, we noted statistically significant improvement in quality metrics for the majority of considered datasets. Thus, we confirmed that proposed generation strategies could be applied for datasets significantly varying in domains and sparsity. In the next section, the influence on longer time horizons is investigated further."
+        },
+        {
+            "section_id": "4.5",
+            "parent_section_id": "4",
+            "section_name": "4.5. Performance by Ground Truth Item Position",
+            "text": "To more thoroughly evaluate long-term predictions, we have inspected the performance for each item position in test sequences separately. We consider only one item at a time from each user’s sequence in the test set as ground truth and compare it with our recommendation list. Figure 5  ###reference_### shows how HitRate@10 (HR@10) depends on ground truth item position for MovieLens-20M and Yelp datasets. When looking at longer time horizons, performance degrades very quickly. However, degradation is less severe for recommendations made with the autoregressive generation strategies. Curves for MovieLens-20M are much smoother as this dataset is much bigger. The Top-K prediction strategy is better for the first positions, which is reasonable, as the model was directly trained to predict the next item in a sequence. For later positions, generation strategies outperform the Top-K prediction strategy. Our experimental evaluation confirms that autoregressive generation could be a valuable option for longer-term recommendations. Interestingly, greedy decoding and multi-sequence aggregation perform similarly for later positions on MovieLens-20M. The main difference is that aggregation is better for short-term predictions.\n###figure_7### [Performance by ground truth item position]Performance by ground truth item position"
+        },
+        {
+            "section_id": "5",
+            "parent_section_id": null,
+            "section_name": "5. Conclusion",
+            "text": "In this work, we explored different strategies for the autoregressive generation for the Top-K Sequential recommendation task. We found that commonly used single-sequence autoregressive generation strategies such as greedy, beam search, and temperature sampling do not outperform the Top-K prediction approach. However, the autoregressive generation strategies show higher performance in predicting longer-term user preferences. Next, we found that greedy decoding outperforms temperature sampling and beam search. This observation contradicts experience in text generation, so we analyzed the reasons to explain this behavior.\nProposed multi-sequence aggregation approaches, Reciprocal Rank Aggregation strategy and Relevance Aggregation strategy, outperform single-sequence generation and Top-K prediction approaches. They require additional computational resources and increase inference time compared to single sequence generation approaches, but the inference time increase could be negligible due to parallelization.\nThe multi-sequence aggregation strategies may be used with various backbone models. Evaluation of proposed strategies with the other backbone models besides GPT-2 is one of the possible future research directions that can build upon this work."
+        }
+    ],
+    "appendix": [],
+    "tables": {
+        "1": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T1\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T1.3.1.1\" style=\"font-size:90%;\">Table 1</span>. </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.4.2\" style=\"font-size:90%;\">Statistics of the datasets after preprocessing.</span></figcaption>\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T1.5\" style=\"width:433.6pt;height:159.3pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(45.3pt,-16.6pt) scale(1.26419593067967,1.26419593067967) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T1.5.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T1.5.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_t\" id=\"S4.T1.5.1.1.1.1\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.5.1.1.1.1.1\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.5.1.1.1.2\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.5.1.1.1.2.1\">#Users</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.5.1.1.1.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.5.1.1.1.3.1\">#Items</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.5.1.1.1.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.5.1.1.1.4.1\">#Interactions</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.5.1.1.1.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.5.1.1.1.5.1\">Avg. length</span></th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_t\" id=\"S4.T1.5.1.1.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T1.5.1.1.1.6.1\">Density</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T1.5.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T1.5.1.2.1.1\">ML-20M</th>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T1.5.1.2.1.2\">138,476</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T1.5.1.2.1.3\">18,345</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T1.5.1.2.1.4\">19,983,706</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T1.5.1.2.1.5\">144.3</td>\n<td class=\"ltx_td ltx_align_right ltx_border_t\" id=\"S4.T1.5.1.2.1.6\">0.79%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.5.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.5.1.3.2.1\">Yelp</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.3.2.2\">42,429</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.3.2.3\">137,039</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.3.2.4\">2,294,804</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.3.2.5\">54.1</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.3.2.6\">0.04%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.5.1.4.3\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.5.1.4.3.1\">Steam</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.4.3.2\">33,375</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.4.3.3\">11,945</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.4.3.4\">1,448,441</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.4.3.5\">43.4</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.4.3.6\">0.36%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.5.1.5.4\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.5.1.5.4.1\">Gowalla</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.5.4.2\">27,516</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.5.4.3\">173,511</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.5.4.4\">2,627,663</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.5.4.5\">95.5</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.5.4.6\">0.06%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.5.1.6.5\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T1.5.1.6.5.1\">Twitch-100k</th>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.6.5.2\">20,899</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.6.5.3\">28,339</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.6.5.4\">1,577,168</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.6.5.5\">75.5</td>\n<td class=\"ltx_td ltx_align_right\" id=\"S4.T1.5.1.6.5.6\">0.27%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T1.5.1.7.6\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b\" id=\"S4.T1.5.1.7.6.1\">BeerAdvocate</th>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T1.5.1.7.6.2\">7,606</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T1.5.1.7.6.3\">22,307</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T1.5.1.7.6.4\">1,409,494</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T1.5.1.7.6.5\">185.3</td>\n<td class=\"ltx_td ltx_align_right ltx_border_b\" id=\"S4.T1.5.1.7.6.6\">0.83%</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 1. Statistics of the datasets after preprocessing."
+        },
+        "2": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T2\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T2.3.1.1\" style=\"font-size:90%;\">Table 2</span>. </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T2.4.2\" style=\"font-size:90%;\">Dependence of the HitRate on generation step for Steam dataset.</span></figcaption>\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T2.5\" style=\"width:433.6pt;height:56.6pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(9.9pt,-1.3pt) scale(1.04767406361042,1.04767406361042) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T2.5.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T2.5.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row\" id=\"S4.T2.5.1.1.1.1\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.1.1\" style=\"font-size:90%;\">Generation step #</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.2\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.2.1\" style=\"font-size:90%;\">1</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.3\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.3.1\" style=\"font-size:90%;\">2</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.4\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.4.1\" style=\"font-size:90%;\">3</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.5\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.5.1\" style=\"font-size:90%;\">4</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.6\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.6.1\" style=\"font-size:90%;\">5</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.7\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.7.1\" style=\"font-size:90%;\">6</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.8\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.8.1\" style=\"font-size:90%;\">7</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.9\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.9.1\" style=\"font-size:90%;\">8</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.10\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.10.1\" style=\"font-size:90%;\">9</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column\" id=\"S4.T2.5.1.1.1.11\"><span class=\"ltx_text\" id=\"S4.T2.5.1.1.1.11.1\" style=\"font-size:90%;\">10</span></th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T2.5.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_t\" id=\"S4.T2.5.1.2.1.1\">\n<span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.1.1\" style=\"font-size:90%;\">Greedy</span><sub class=\"ltx_sub\" id=\"S4.T2.5.1.2.1.1.2\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.1.2.1\" style=\"font-size:90%;\">GPT-2</span></sub>\n</th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.2\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.2.1\" style=\"font-size:90%;\">0.101</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.3\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.3.1\" style=\"font-size:90%;\">0.083</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.4\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.4.1\" style=\"font-size:90%;\">0.077</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.5\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.5.1\" style=\"font-size:90%;\">0.074</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.6\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.6.1\" style=\"font-size:90%;\">0.070</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.7\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.7.1\" style=\"font-size:90%;\">0.066</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.8\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.8.1\" style=\"font-size:90%;\">0.061</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.9\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.9.1\" style=\"font-size:90%;\">0.056</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.10\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.10.1\" style=\"font-size:90%;\">0.055</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T2.5.1.2.1.11\"><span class=\"ltx_text\" id=\"S4.T2.5.1.2.1.11.1\" style=\"font-size:90%;\">0.050</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T2.5.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row\" id=\"S4.T2.5.1.3.2.1\">\n<span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.1.1\" style=\"font-size:90%;\">Beam search</span><sub class=\"ltx_sub\" id=\"S4.T2.5.1.3.2.1.2\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.1.2.1\" style=\"font-size:90%;\">GPT-2</span></sub>\n</th>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.2\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.2.1\" style=\"font-size:90%;\">0.076</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.3\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.3.1\" style=\"font-size:90%;\">0.075</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.4\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.4.1\" style=\"font-size:90%;\">0.074</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.5\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.5.1\" style=\"font-size:90%;\">0.070</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.6\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.6.1\" style=\"font-size:90%;\">0.063</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.7\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.7.1\" style=\"font-size:90%;\">0.059</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.8\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.8.1\" style=\"font-size:90%;\">0.060</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.9\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.9.1\" style=\"font-size:90%;\">0.053</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.10\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.10.1\" style=\"font-size:90%;\">0.056</span></td>\n<td class=\"ltx_td ltx_align_center\" id=\"S4.T2.5.1.3.2.11\"><span class=\"ltx_text\" id=\"S4.T2.5.1.3.2.11.1\" style=\"font-size:90%;\">0.057</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 2. Dependence of the HitRate on generation step for Steam dataset."
+        },
+        "3": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T3\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T3.3.1.1\" style=\"font-size:90%;\">Table 3</span>. </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T3.4.2\" style=\"font-size:90%;\">Prediction time in seconds for entire set of users on Movielens-20M and Yelp datasets. For the Reciprocal Rank Aggregation and Relevance Aggregation strategies, the number of sequences equals 30. The test batch sizes for the Movielens-20M and Yelp are set at 72 and 12, respectively.</span></figcaption>\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T3.5\" style=\"width:346.9pt;height:70.8pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(41.2pt,-8.4pt) scale(1.31108527878811,1.31108527878811) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T3.5.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T3.5.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.5.1.1.1.1\"><span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.1.1\" style=\"font-size:90%;\">Dataset</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.5.1.1.1.2\"><span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.2.1\" style=\"font-size:90%;\">GPT-2</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.5.1.1.1.3\">\n<span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.3.1\" style=\"font-size:90%;\">Greedy</span><sub class=\"ltx_sub\" id=\"S4.T3.5.1.1.1.3.2\"><span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.3.2.1\" style=\"font-size:90%;\">GPT-2</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.5.1.1.1.4\">\n<span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.4.1\" style=\"font-size:90%;\">RRA</span><sub class=\"ltx_sub\" id=\"S4.T3.5.1.1.1.4.2\"><span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.4.2.1\" style=\"font-size:90%;\">GPT-2</span></sub>\n</th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_column ltx_border_t\" id=\"S4.T3.5.1.1.1.5\">\n<span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.5.1\" style=\"font-size:90%;\">RA</span><sub class=\"ltx_sub\" id=\"S4.T3.5.1.1.1.5.2\"><span class=\"ltx_text\" id=\"S4.T3.5.1.1.1.5.2.1\" style=\"font-size:90%;\">GPT-2</span></sub>\n</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T3.5.1.2.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.5.1.2.1.1\"><span class=\"ltx_text\" id=\"S4.T3.5.1.2.1.1.1\" style=\"font-size:90%;\">ML-20M</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_r ltx_border_t\" id=\"S4.T3.5.1.2.1.2\"><span class=\"ltx_text\" id=\"S4.T3.5.1.2.1.2.1\" style=\"font-size:90%;\">32</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.5.1.2.1.3\"><span class=\"ltx_text\" id=\"S4.T3.5.1.2.1.3.1\" style=\"font-size:90%;\">89</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.5.1.2.1.4\"><span class=\"ltx_text\" id=\"S4.T3.5.1.2.1.4.1\" style=\"font-size:90%;\">1281</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_t\" id=\"S4.T3.5.1.2.1.5\"><span class=\"ltx_text\" id=\"S4.T3.5.1.2.1.5.1\" style=\"font-size:90%;\">874</span></td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T3.5.1.3.2\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"S4.T3.5.1.3.2.1\"><span class=\"ltx_text\" id=\"S4.T3.5.1.3.2.1.1\" style=\"font-size:90%;\">Yelp</span></th>\n<th class=\"ltx_td ltx_align_center ltx_th ltx_th_row ltx_border_b ltx_border_r\" id=\"S4.T3.5.1.3.2.2\"><span class=\"ltx_text\" id=\"S4.T3.5.1.3.2.2.1\" style=\"font-size:90%;\">31</span></th>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.5.1.3.2.3\"><span class=\"ltx_text\" id=\"S4.T3.5.1.3.2.3.1\" style=\"font-size:90%;\">122</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.5.1.3.2.4\"><span class=\"ltx_text\" id=\"S4.T3.5.1.3.2.4.1\" style=\"font-size:90%;\">709</span></td>\n<td class=\"ltx_td ltx_align_center ltx_border_b\" id=\"S4.T3.5.1.3.2.5\"><span class=\"ltx_text\" id=\"S4.T3.5.1.3.2.5.1\" style=\"font-size:90%;\">570</span></td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 3. Prediction time in seconds for entire set of users on Movielens-20M and Yelp datasets. For the Reciprocal Rank Aggregation and Relevance Aggregation strategies, the number of sequences equals 30. The test batch sizes for the Movielens-20M and Yelp are set at 72 and 12, respectively."
+        },
+        "4": {
+            "table_html": "<figure class=\"ltx_table\" id=\"S4.T4\">\n<figcaption class=\"ltx_caption\"><span class=\"ltx_tag ltx_tag_table\"><span class=\"ltx_text\" id=\"S4.T4.4.2.1\" style=\"font-size:90%;\">Table 4</span>. </span><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.2.1\" style=\"font-size:90%;\">Performance comparison on all datasets. Bold scores are the best in the baselines/proposed strategies subgroups, while underlined scores are the second best. The last column represents the relative improvement of the best-proposed strategy over the best baseline. The symbol * denotes the statistical significance via paired t-test at  when comparing the proposed strategy performance with the best baseline. GPT-2 stands for Top-K prediction strategy, Greedy<sub class=\"ltx_sub\" id=\"S4.T4.2.1.1\">GPT-2</sub> - greedy decoding, RRA<sub class=\"ltx_sub\" id=\"S4.T4.2.1.2\">GPT-2</sub> - Reciprocal Rank Aggregation, RA<sub class=\"ltx_sub\" id=\"S4.T4.2.1.3\">GPT-2</sub>- Relevance Aggregation.</span></figcaption>\n<div class=\"ltx_inline-block ltx_transformed_outer\" id=\"S4.T4.5\" style=\"width:346.9pt;height:201.9pt;vertical-align:-0.0pt;\"><span class=\"ltx_transformed_inner\" style=\"transform:translate(-120.4pt,70.1pt) scale(0.590239471834447,0.590239471834447) ;\">\n<table class=\"ltx_tabular ltx_guessed_headers ltx_align_middle\" id=\"S4.T4.5.1\">\n<thead class=\"ltx_thead\">\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.1.1\">\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.1.1.1\">Dataset</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.1.1.2\">Metric</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S4.T4.5.1.1.1.3\">BPR-MF</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S4.T4.5.1.1.1.4\">BERT4Rec</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S4.T4.5.1.1.1.5\">SASRec+</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.1.1.6\">GPT-2</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S4.T4.5.1.1.1.7\">Greedy<sub class=\"ltx_sub\" id=\"S4.T4.5.1.1.1.7.1\">GPT-2</sub>\n</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_t\" id=\"S4.T4.5.1.1.1.8\">RRA<sub class=\"ltx_sub\" id=\"S4.T4.5.1.1.1.8.1\">GPT-2</sub>\n</th>\n<th class=\"ltx_td ltx_align_left ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.1.1.9\">RA<sub class=\"ltx_sub\" id=\"S4.T4.5.1.1.1.9.1\">GPT-2</sub>\n</th>\n<th class=\"ltx_td ltx_align_right ltx_th ltx_th_column ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.1.1.10\">Improv.</th>\n</tr>\n</thead>\n<tbody class=\"ltx_tbody\">\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.2.1\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.2.1.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T4.5.1.2.1.1.1\">ML-20M</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.2.1.2\">NDCG@10</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.2.1.3\">0.0732</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.2.1.4\">0.1713</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.2.1.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.2.1.5.1\">0.1852</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.2.1.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.2.1.6.1\">0.1876</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.2.1.7\">0.1897*</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.2.1.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.2.1.8.1\">0.2103*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.2.1.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.2.1.9.1\">0.2280*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.2.1.10\">21.54%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.3.2\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.3.2.1\">Recall@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.3.2.2\">0.0682</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.3.2.3\">0.1553</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.3.2.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.3.2.4.1\">0.1677</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.3.2.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.3.2.5.1\">0.1693</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.3.2.6\">0.1691</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.3.2.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.3.2.7.1\">0.1933*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.3.2.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.3.2.8.1\">0.2073*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.3.2.9\">22.45%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.4.3\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.4.3.1\">MAP@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.4.3.2\">0.0313</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.4.3.3\">0.0872</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.4.3.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.4.3.4.1\">0.0961</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.4.3.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.4.3.5.1\">0.0979</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.4.3.6\">0.1055*</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.4.3.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.4.3.7.1\">0.1165*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.4.3.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.4.3.8.1\">0.1277*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.4.3.9\">30.44%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.5.4\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.5.4.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T4.5.1.5.4.1.1\">Yelp</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.5.4.2\">NDCG@10</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.5.4.3\">0.0179</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.5.4.4\">0.0268</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.5.4.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.5.4.5.1\">0.0301</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.5.4.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.5.4.6.1\">0.0305</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.5.4.7\">0.0310*</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.5.4.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.5.4.8.1\">0.0323*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.5.4.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.5.4.9.1\">0.0339*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.5.4.10\">11.15%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.6.5\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.6.5.1\">Recall@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.6.5.2\">0.0161</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.6.5.3\">0.0253</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.6.5.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.6.5.4.1\">0.0283</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.6.5.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.6.5.5.1\">0.0286</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.6.5.6\">0.0293*</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.6.5.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.6.5.7.1\">0.0304*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.6.5.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.6.5.8.1\">0.0315*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.6.5.9\">10.14%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.7.6\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.7.6.1\">MAP@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.7.6.2\">0.0058</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.7.6.3\">0.0091</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.7.6.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.7.6.4.1\">0.0105</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.7.6.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.7.6.5.1\">0.0106</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.7.6.6\">0.0109*</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.7.6.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.7.6.7.1\">0.0113*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.7.6.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.7.6.8.1\">0.0119*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.7.6.9\">12.26%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.8.7\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.8.7.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T4.5.1.8.7.1.1\">Steam</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.8.7.2\">NDCG@10</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.8.7.3\">0.0434</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.8.7.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.8.7.4.1\">0.0689</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.8.7.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.8.7.5.1\">0.0682</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.8.7.6\">0.0657</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.8.7.7\">0.0706*</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.8.7.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.8.7.8.1\">0.0743*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.8.7.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.8.7.9.1\">0.0777*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.8.7.10\">12.77%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.9.8\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.9.8.1\">Recall@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.9.8.2\">0.0395</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.9.8.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.9.8.3.1\">0.0621</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.9.8.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.9.8.4.1\">0.0608</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.9.8.5\">0.0586</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.9.8.6\">0.0644*</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.9.8.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.9.8.7.1\">0.0681*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.9.8.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.9.8.8.1\">0.0698*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.9.8.9\">12.40%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.10.9\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.10.9.1\">MAP@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.10.9.2\">0.0156</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.10.9.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.10.9.3.1\">0.0258</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.10.9.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.10.9.4.1\">0.0257</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.10.9.5\">0.0248</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.10.9.6\">0.0271*</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.10.9.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.10.9.7.1\">0.0287*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.10.9.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.10.9.8.1\">0.0303*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.10.9.9\">17.44%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.11.10\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.11.10.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T4.5.1.11.10.1.1\">Gowalla</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.11.10.2\">NDCG@10</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.11.10.3\">0.0119</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.11.10.4\">0.0296</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.11.10.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.11.10.5.1\">0.0470</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.11.10.6\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.11.10.6.1\">0.0471</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.11.10.7\">0.0430</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.11.10.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.11.10.8.1\">0.0477</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.11.10.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.11.10.9.1\">0.0480*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.11.10.10\">1.91%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.12.11\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.12.11.1\">Recall@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.12.11.2\">0.0085</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.12.11.3\">0.0260</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.12.11.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.12.11.4.1\">0.0402</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.12.11.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.12.11.5.1\">0.0404</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.12.11.6\">0.0355</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.12.11.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.12.11.7.1\">0.0411*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.12.11.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.12.11.8.1\">0.0414*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.12.11.9\">2.48%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.13.12\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.13.12.1\">MAP@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.13.12.2\">0.0033</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.13.12.3\">0.0122</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.13.12.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.13.12.4.1\">0.0207</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.13.12.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.13.12.5.1\">0.0209</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.13.12.6\">0.0195</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.13.12.7\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.13.12.7.1\">0.0210</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.13.12.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.13.12.8.1\">0.0207</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.13.12.9\">0.48%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.14.13\">\n<td class=\"ltx_td ltx_align_left ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.14.13.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T4.5.1.14.13.1.1\">Twitch-100k</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.14.13.2\">NDCG@10</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.14.13.3\">0.0822</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.14.13.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.14.13.4.1\">0.0849</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.14.13.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.14.13.5.1\">0.0853</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.14.13.6\">0.0847</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.14.13.7\">0.0852</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.14.13.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.14.13.8.1\">0.0863</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.14.13.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.14.13.9.1\">0.0882*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.14.13.10\">3.40%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.15.14\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.15.14.1\">Recall@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.15.14.2\">0.0514</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.15.14.3\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.15.14.3.1\">0.0726</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.15.14.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.15.14.4.1\">0.0728</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.15.14.5\">0.0721</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.15.14.6\">0.0732</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.15.14.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.15.14.7.1\">0.0740*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.15.14.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.15.14.8.1\">0.0745*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.15.14.9\">2.34%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.16.15\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.16.15.1\">MAP@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.16.15.2\">0.0275</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.16.15.3\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.16.15.3.1\">0.0401</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.16.15.4\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.16.15.4.1\">0.0397</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.16.15.5\">0.0392</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.16.15.6\">0.0394</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.16.15.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.16.15.7.1\">0.0399</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.16.15.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.16.15.8.1\">0.0416*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.16.15.9\">3.74%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.17.16\">\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_l ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.17.16.1\" rowspan=\"3\"><span class=\"ltx_text\" id=\"S4.T4.5.1.17.16.1.1\">BeerAdvocate</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.17.16.2\">NDCG@10</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.17.16.3\">0.0358</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.17.16.4\">0.0407</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.17.16.5\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.17.16.5.1\">0.0514</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.17.16.6\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.17.16.6.1\">0.0498</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.17.16.7\">0.0476</td>\n<td class=\"ltx_td ltx_align_left ltx_border_t\" id=\"S4.T4.5.1.17.16.8\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.17.16.8.1\">0.0537*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.17.16.9\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.17.16.9.1\">0.0569*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r ltx_border_t\" id=\"S4.T4.5.1.17.16.10\">10.70%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.18.17\">\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.18.17.1\">Recall@10</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.18.17.2\">0.0328</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.18.17.3\">0.0374</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.18.17.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.18.17.4.1\">0.0465</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.18.17.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.18.17.5.1\">0.0451</span></td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.18.17.6\">0.0421</td>\n<td class=\"ltx_td ltx_align_left\" id=\"S4.T4.5.1.18.17.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.18.17.7.1\">0.0484*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_r\" id=\"S4.T4.5.1.18.17.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.18.17.8.1\">0.0524*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_r\" id=\"S4.T4.5.1.18.17.9\">12.69%</td>\n</tr>\n<tr class=\"ltx_tr\" id=\"S4.T4.5.1.19.18\">\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r\" id=\"S4.T4.5.1.19.18.1\">MAP@10</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T4.5.1.19.18.2\">0.0128</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T4.5.1.19.18.3\">0.0147</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T4.5.1.19.18.4\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.19.18.4.1\">0.0200</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S4.T4.5.1.19.18.5\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.19.18.5.1\">0.0190</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T4.5.1.19.18.6\">0.0184</td>\n<td class=\"ltx_td ltx_align_left ltx_border_b\" id=\"S4.T4.5.1.19.18.7\"><span class=\"ltx_text ltx_framed ltx_framed_underline\" id=\"S4.T4.5.1.19.18.7.1\">0.0205*</span></td>\n<td class=\"ltx_td ltx_align_left ltx_border_b ltx_border_r\" id=\"S4.T4.5.1.19.18.8\"><span class=\"ltx_text ltx_font_bold\" id=\"S4.T4.5.1.19.18.8.1\">0.0212*</span></td>\n<td class=\"ltx_td ltx_align_right ltx_border_b ltx_border_r\" id=\"S4.T4.5.1.19.18.9\">6.00%</td>\n</tr>\n</tbody>\n</table>\n</span></div>\n</figure>",
+            "capture": "Table 4. Performance comparison on all datasets. Bold scores are the best in the baselines/proposed strategies subgroups, while underlined scores are the second best. The last column represents the relative improvement of the best-proposed strategy over the best baseline. The symbol * denotes the statistical significance via paired t-test at  when comparing the proposed strategy performance with the best baseline. GPT-2 stands for Top-K prediction strategy, GreedyGPT-2 - greedy decoding, RRAGPT-2 - Reciprocal Rank Aggregation, RAGPT-2- Relevance Aggregation."
+        }
+    },
+    "image_paths": {
+        "1(a)": {
+            "figure_path": "2409.17730v1_figure_1(a).png",
+            "caption": "(a) Temperature sampling. The left point is close to greedy decoding.\nFigure 1. Comparison of different generation strategies and their impact on NDCG@10 on Movielens-20M and Yelp datasets. The horizontal dashed lines correspond to the Top-K prediction strategy without generation.",
+            "url": "http://arxiv.org/html/2409.17730v1/extracted/5845354/recsys_content/images/temp.png"
+        },
+        "1(b)": {
+            "figure_path": "2409.17730v1_figure_1(b).png",
+            "caption": "(b) Beam search. The leftmost point is equivalent to greedy decoding.\nFigure 1. Comparison of different generation strategies and their impact on NDCG@10 on Movielens-20M and Yelp datasets. The horizontal dashed lines correspond to the Top-K prediction strategy without generation.",
+            "url": "http://arxiv.org/html/2409.17730v1/extracted/5845354/recsys_content/images/num_beams.png"
+        },
+        "2": {
+            "figure_path": "2409.17730v1_figure_2.png",
+            "caption": "Figure 2. NDCG@10 for different top-k and temperature values. Reciprocal Rank Aggregation with 30 sequences.",
+            "url": "http://arxiv.org/html/2409.17730v1/extracted/5845354/recsys_content/images/top_k.png"
+        },
+        "3": {
+            "figure_path": "2409.17730v1_figure_3.png",
+            "caption": "Figure 3. NDCG@10 for different values of temperature. Multi-sequence aggregation with 30 sequences on all datasets. The horizontal dashed line corresponds to the Top-K prediction strategy without generation.",
+            "url": "http://arxiv.org/html/2409.17730v1/extracted/5845354/recsys_content/images/temp_agg.png"
+        },
+        "4(a)": {
+            "figure_path": "2409.17730v1_figure_4(a).png",
+            "caption": "(a) NDCG@10 for a different number of sequences.\nFigure 4. Comparative analysis of different multi-sequence aggregation strategies with the best temperature on Movielens-20M and Yelp datasets. The vertical dashed line marks the number of sequences equal to 30, which was used in other experiments.",
+            "url": "http://arxiv.org/html/2409.17730v1/extracted/5845354/recsys_content/images/num_seq.png"
+        },
+        "4(b)": {
+            "figure_path": "2409.17730v1_figure_4(b).png",
+            "caption": "(b) Prediction time for a single user for different numbers of sequences in milliseconds.\nFigure 4. Comparative analysis of different multi-sequence aggregation strategies with the best temperature on Movielens-20M and Yelp datasets. The vertical dashed line marks the number of sequences equal to 30, which was used in other experiments.",
+            "url": "http://arxiv.org/html/2409.17730v1/extracted/5845354/recsys_content/images/time.png"
+        },
+        "5": {
+            "figure_path": "2409.17730v1_figure_5.png",
+            "caption": "Figure 5. Performance by ground truth item position on Movielens-20M and Yelp datasets. The dashed green line corresponds to the standard Top-K prediction strategy without generation.",
+            "url": "http://arxiv.org/html/2409.17730v1/extracted/5845354/recsys_content/images/positionn.png"
+        }
+    },
+    "validation": true,
+    "references": [
+        {
+            "1": {
+                "title": "Optuna: A Next-generation Hyperparameter Optimization\nFramework.",
+                "author": "Takuya Akiba, Shotaro\nSano, Toshihiko Yanase, Takeru Ohta,\nand Masanori Koyama. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "2": {
+                "title": "Katrec: Knowledge aware attentive sequential\nrecommendations. In Discovery Science: 24th\nInternational Conference, DS 2021, Halifax, NS, Canada, October 11–13, 2021,\nProceedings 24. Springer, 305–320.",
+                "author": "Mehrnaz Amjadi,\nSeyed Danial Mohseni Taheri, and Theja\nTulabandhula. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "3": {
+                "title": "Yelp Dataset Challenge: Review Rating Prediction.",
+                "author": "Nabiha Asghar.\n2016.",
+                "venue": "arXiv preprint arXiv:1605.05362\n(2016).",
+                "url": null
+            }
+        },
+        {
+            "4": {
+                "title": "Integrating Item Relevance in Training Loss for\nSequential Recommender Systems.",
+                "author": "Andrea Bacciu, Federico\nSiciliano, Nicola Tonellotto, and\nFabrizio Silvestri. 2023.",
+                "venue": "arXiv preprint arXiv:2305.10824\n(2023).",
+                "url": null
+            }
+        },
+        {
+            "5": {
+                "title": "Personalized bundle list recommendation. In\nThe World Wide Web Conference.\n60–71.",
+                "author": "Jinze Bai, Chang Zhou,\nJunshuai Song, Xiaoru Qu,\nWeiting An, Zhao Li, and\nJun Gao. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "6": {
+                "title": "A Comparative Study of Rank Aggregation Methods in\nRecommendation Systems.",
+                "author": "Michał Bałchanowski and\nUrszula Boryczka. 2023.",
+                "venue": "Entropy (2023).",
+                "url": null
+            }
+        },
+        {
+            "7": {
+                "title": "Language models are few-shot learners.",
+                "author": "Tom Brown, Benjamin Mann,\nNick Ryder, Melanie Subbiah,\nJared D Kaplan, Prafulla Dhariwal,\nArvind Neelakantan, Pranav Shyam,\nGirish Sastry, Amanda Askell,\net al. 2020.",
+                "venue": "Advances in neural information processing\nsystems 33 (2020),\n1877–1901.",
+                "url": null
+            }
+        },
+        {
+            "8": {
+                "title": "Ensemble selection from libraries of models. In\nProceedings of the twenty-first international\nconference on Machine learning. 18.",
+                "author": "Rich Caruana, Alexandru\nNiculescu-Mizil, Geoff Crew, and Alex\nKsikes. 2004.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "9": {
+                "title": "Friendship and mobility: user movement in\nlocation-based social networks. In Knowledge\nDiscovery and Data Mining.",
+                "author": "Eunjoon Cho, Seth A.\nMyers, and Jure Leskovec.\n2011.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "10": {
+                "title": "MEANTIME: Mixture of attention mechanisms with\nmulti-temporal embeddings for sequential recommendation. In\nProceedings of the 14th ACM Conference on\nRecommender Systems. 515–520.",
+                "author": "Sung Min Cho, Eunhyeok\nPark, and Sungjoo Yoo. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "11": {
+                "title": "Transformers4rec: Bridging the gap between nlp and\nsequential/session-based recommendation. In\nProceedings of the 15th ACM conference on\nrecommender systems. 143–153.",
+                "author": "Gabriel de Souza Pereira Moreira,\nSara Rabhi, Jeong Min Lee,\nRonay Ak, and Even Oldridge.\n2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "12": {
+                "title": "Long and short-term recommendations with recurrent\nneural networks. In Proceedings of the 25th\nconference on user modeling, adaptation and personalization.\n13–21.",
+                "author": "Robin Devooght and\nHugues Bersini. 2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "13": {
+                "title": "Ensemble methods in machine learning. In\nInternational workshop on multiple classifier\nsystems. Springer, 1–15.",
+                "author": "Thomas G Dietterich.\n2000.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "14": {
+                "title": "Hierarchical neural story generation.",
+                "author": "Angela Fan, Mike Lewis,\nand Yann Dauphin. 2018.",
+                "venue": "arXiv preprint arXiv:1805.04833\n(2018).",
+                "url": null
+            }
+        },
+        {
+            "15": {
+                "title": "Integrating Keywords into BERT4Rec for Sequential\nRecommendation. In Deutsche Jahrestagung für\nKünstliche Intelligenz.",
+                "author": "Elisabeth Fischer, Daniel\nZoller, Alexander Dallmann, and Andreas\nHotho. 2020.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "16": {
+                "title": "Fast python collaborative filtering for implicit\ndatasets.",
+                "author": "Ben Frederickson.\n2018.",
+                "venue": "URL https://github. com/benfred/implicit\n(2018).",
+                "url": null
+            }
+        },
+        {
+            "17": {
+                "title": "Recommendation as language processing (rlp): A\nunified pretrain, personalized prompt & predict paradigm (p5). In\nProceedings of the 16th ACM Conference on\nRecommender Systems. 299–315.",
+                "author": "Shijie Geng, Shuchang\nLiu, Zuohui Fu, Yingqiang Ge, and\nYongfeng Zhang. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "18": {
+                "title": "Sequence transduction with recurrent neural\nnetworks.",
+                "author": "Alex Graves.\n2012.",
+                "venue": "arXiv preprint arXiv:1211.3711\n(2012).",
+                "url": null
+            }
+        },
+        {
+            "19": {
+                "title": "The movielens datasets: History and context.",
+                "author": "F Maxwell Harper and\nJoseph A Konstan. 2015.",
+                "venue": "Acm transactions on interactive intelligent\nsystems (tiis) 5, 4\n(2015), 1–19.",
+                "url": null
+            }
+        },
+        {
+            "20": {
+                "title": "The curious case of neural text degeneration.",
+                "author": "Ari Holtzman, Jan Buys,\nLi Du, Maxwell Forbes, and\nYejin Choi. 2019.",
+                "venue": "arXiv preprint arXiv:1904.09751\n(2019).",
+                "url": null
+            }
+        },
+        {
+            "21": {
+                "title": "Self-attentive sequential recommendation. In\n2018 IEEE international conference on data mining\n(ICDM). IEEE, 197–206.",
+                "author": "Wang-Cheng Kang and\nJulian McAuley. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "22": {
+                "title": "Turning Dross Into Gold Loss: is BERT4Rec really\nbetter than SASRec?. In Proceedings of the 17th\nACM Conference on Recommender Systems. 1120–1125.",
+                "author": "Anton Klenitskiy and\nAlexey Vasilev. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "23": {
+                "title": "TTRS: Tinkoff Transactions Recommender System\nbenchmark.",
+                "author": "Sergey Kolesnikov, Oleg\nLashinin, Michail Pechatov, and\nAlexander Kosov. 2021.",
+                "venue": "arXiv e-prints (2021),\narXiv–2110.",
+                "url": null
+            }
+        },
+        {
+            "24": {
+                "title": "Intention-Aware Sequential Recommendation With\nStructured Intent Transition.",
+                "author": "Haoyang Li, Xin Wang,\nZiwei Zhang, Jianxin Ma,\nPeng Cui, and Wenwu Zhu.\n2021.",
+                "venue": "IEEE Transactions on Knowledge and Data\nEngineering PP (2021),\n1–1.",
+                "url": null
+            }
+        },
+        {
+            "25": {
+                "title": "GPT4Rec: A generative framework for personalized\nrecommendation and user interests interpretation.",
+                "author": "Jinming Li, Wentao Zhang,\nTian Wang, Guanglei Xiong,\nAlan Lu, and Gerard Medioni.\n2023.",
+                "venue": "arXiv preprint arXiv:2304.03879\n(2023).",
+                "url": null
+            }
+        },
+        {
+            "26": {
+                "title": "Voting for candidates: adapting data fusion\ntechniques for an expert search task. In\nInternational Conference on Information and\nKnowledge Management.",
+                "author": "Craig Macdonald and Iadh\nOunis. 2006.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "27": {
+                "title": "Learning attitudes and attributes from multi-aspect\nreviews. In 2012 IEEE 12th International\nConference on Data Mining. IEEE, 1020–1025.",
+                "author": "Julian McAuley, Jure\nLeskovec, and Dan Jurafsky.\n2012.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "28": {
+                "title": "Is Rank Aggregation Effective in Recommender\nSystems? An Experimental Analysis.",
+                "author": "Samuel E. L. Oliveira,\nVictor Diniz, Anísio Mendes Lacerda,\nLuiz Merschmanm, and Gisele Lobo\nPappa. 2020.",
+                "venue": "ACM Transactions on Intelligent Systems and\nTechnology (TIST) (2020), 1 – 26.",
+                "url": null
+            }
+        },
+        {
+            "29": {
+                "title": "ARERec: Attentive Local Interaction Model for\nSequential Recommendation.",
+                "author": "Umaporn Padungkiatwattana,\nThitiya Sae-diae, Saranya Maneeroj, and\nAtsuhiro Takasu. 2022.",
+                "venue": "IEEE Access 10\n(2022), 31340–31358.",
+                "url": null
+            }
+        },
+        {
+            "30": {
+                "title": "PinnerFormer: Sequence Modeling for User\nRepresentation at Pinterest. In Proceedings of the\n28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining.\n3702–3712.",
+                "author": "Nikil Pancha, Andrew\nZhai, Jure Leskovec, and Charles\nRosenberg. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "31": {
+                "title": "Generating and Personalizing Bundle Recommendations\non Steam. 1073–1076.",
+                "author": "Apurva Pathak, Kshitiz\nGupta, and Julian McAuley.\n2017.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "32": {
+                "title": "A Systematic Review and Replicability Study of\nBERT4Rec for Sequential Recommendation. In\nProceedings of the 16th ACM Conference on\nRecommender Systems. 436–447.",
+                "author": "Aleksandr Petrov and\nCraig Macdonald. 2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "33": {
+                "title": "Generative Sequential Recommendation with GPTRec.",
+                "author": "Aleksandr V Petrov and\nCraig Macdonald. 2023a.",
+                "venue": "arXiv preprint arXiv:2306.11114\n(2023).",
+                "url": null
+            }
+        },
+        {
+            "34": {
+                "title": "gSASRec: Reducing Overconfidence in Sequential\nRecommendation Trained with Negative Sampling. In\nProceedings of the 17th ACM Conference on\nRecommender Systems. 116–128.",
+                "author": "Aleksandr Vladimirovich Petrov and\nCraig Macdonald. 2023b.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "35": {
+                "title": "Contrastive Learning for Representation\nDegeneration Problem in Sequential Recommendation.\n813–823.",
+                "author": "Ruihong Qiu, Zi Huang,\nHongzhi Yin, and Zijian Wang.\n2022.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "36": {
+                "title": "Sequence-aware recommender systems.",
+                "author": "Massimo Quadrana, Paolo\nCremonesi, and Dietmar Jannach.\n2018.",
+                "venue": "ACM computing surveys (CSUR)\n51, 4 (2018),\n1–36.",
+                "url": null
+            }
+        },
+        {
+            "37": {
+                "title": "Improving language understanding by generative\npre-training.",
+                "author": "Alec Radford, Karthik\nNarasimhan, Tim Salimans, Ilya\nSutskever, et al. 2018.",
+                "venue": "(2018).",
+                "url": null
+            }
+        },
+        {
+            "38": {
+                "title": "Language models are unsupervised multitask\nlearners.",
+                "author": "Alec Radford, Jeffrey Wu,\nRewon Child, David Luan,\nDario Amodei, Ilya Sutskever,\net al. 2019.",
+                "venue": "OpenAI blog 1,\n8 (2019), 9.",
+                "url": null
+            }
+        },
+        {
+            "39": {
+                "title": "Exploring the limits of transfer learning with a\nunified text-to-text transformer.",
+                "author": "Colin Raffel, Noam\nShazeer, Adam Roberts, Katherine Lee,\nSharan Narang, Michael Matena,\nYanqi Zhou, Wei Li, and\nPeter J Liu. 2020.",
+                "venue": "The Journal of Machine Learning Research\n21, 1 (2020),\n5485–5551.",
+                "url": null
+            }
+        },
+        {
+            "40": {
+                "title": "Recommendation on Live-Streaming Platforms: Dynamic\nAvailability and Repeat Consumption. 390–399.",
+                "author": "Jérémie Rappaz, Julian\nMcAuley, and Karl Aberer.\n2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "41": {
+                "title": "Factorizing personalized markov chains for\nnext-basket recommendation. In Proceedings of the\n19th international conference on World wide web. 811–820.",
+                "author": "Steffen Rendle, Christoph\nFreudenthaler, and Lars Schmidt-Thieme.\n2010.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "42": {
+                "title": "Okapi at TREC-4. In Text\nRetrieval Conference.",
+                "author": "Stephen E. Robertson,\nSteve Walker, Micheline Hancock-Beaulieu,\nMike Gatford, and A. Payne.\n1995.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "43": {
+                "title": "BERT4Rec: Sequential recommendation with\nbidirectional encoder representations from transformer. In\nProceedings of the 28th ACM international\nconference on information and knowledge management.\n1441–1450.",
+                "author": "Fei Sun, Jun Liu,\nJian Wu, Changhua Pei,\nXiao Lin, Wenwu Ou, and\nPeng Jiang. 2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "44": {
+                "title": "Generative Next-Basket Recommendation. In\nProceedings of the 17th ACM Conference on\nRecommender Systems. 737–743.",
+                "author": "Wenqi Sun, Ruobing Xie,\nJunjie Zhang, Wayne Xin Zhao,\nLeyu Lin, and Ji-Rong Wen.\n2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "45": {
+                "title": "Personalized top-n sequential recommendation via\nconvolutional sequence embedding. In Proceedings\nof the eleventh ACM international conference on web search and data mining.\n565–573.",
+                "author": "Jiaxi Tang and Ke\nWang. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "46": {
+                "title": "Diverse beam search: Decoding diverse solutions\nfrom neural sequence models.",
+                "author": "Ashwin K Vijayakumar,\nMichael Cogswell, Ramprasath R Selvaraju,\nQing Sun, Stefan Lee,\nDavid Crandall, and Dhruv Batra.\n2016.",
+                "venue": "arXiv preprint arXiv:1610.02424\n(2016).",
+                "url": null
+            }
+        },
+        {
+            "47": {
+                "title": "Recurrent neural networks for long and short-term\nsequential recommendation.",
+                "author": "Kiewan Villatel, Elena\nSmirnova, Jérémie Mary, and\nPhilippe Preux. 2018.",
+                "venue": "arXiv preprint arXiv:1807.09142\n(2018).",
+                "url": null
+            }
+        },
+        {
+            "48": {
+                "title": "Search for an Appropriate Journal - In Depth\nEvaluation of Data Fusion Techniques. In Lernen,\nWissen, Daten, Analysen.",
+                "author": "Markus Wegmann and\nAndreas Henrich. 2018.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "49": {
+                "title": "Consistency of a recurrent language model with\nrespect to incomplete decoding.",
+                "author": "Sean Welleck, Ilia\nKulikov, Jaedeok Kim, Richard Yuanzhe\nPang, and Kyunghyun Cho.\n2020.",
+                "venue": "arXiv preprint arXiv:2002.02492\n(2020).",
+                "url": null
+            }
+        },
+        {
+            "50": {
+                "title": "Scaling Session-Based Transformer Recommendations\nusing Optimized Negative Sampling and Loss Functions. In\nProceedings of the 17th ACM Conference on\nRecommender Systems. 1023–1026.",
+                "author": "Timo Wilm, Philipp\nNormann, Sophie Baumeister, and\nPaul-Vincent Kobow. 2023.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "51": {
+                "title": "Huggingface’s transformers: State-of-the-art\nnatural language processing.",
+                "author": "Thomas Wolf, Lysandre\nDebut, Victor Sanh, Julien Chaumond,\nClement Delangue, Anthony Moi,\nPierric Cistac, Tim Rault,\nRémi Louf, Morgan Funtowicz,\net al. 2019.",
+                "venue": "arXiv preprint arXiv:1910.03771\n(2019).",
+                "url": null
+            }
+        },
+        {
+            "52": {
+                "title": "Seq2Bubbles: Region-Based Embedding Learning for\nUser Behaviors in Sequential Recommenders. 2160–2169.",
+                "author": "Qitian Wu, Chenxiao Yang,\nShuodian Yu, Xiaofeng Gao, and\nGuihai Chen. 2021.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "53": {
+                "title": "Decoding methods in neural language generation: a\nsurvey.",
+                "author": "Sina Zarrieß, Henrik\nVoigt, and Simeon Schüz.\n2021.",
+                "venue": "Information 12,\n9 (2021), 355.",
+                "url": null
+            }
+        },
+        {
+            "54": {
+                "title": "Feature-level Deeper Self-Attention Network for\nSequential Recommendation. In International Joint\nConference on Artificial Intelligence.",
+                "author": "Tingting Zhang, Pengpeng\nZhao, Yanchi Liu, Victor S. Sheng,\nJiajie Xu, Deqing Wang,\nGuanfeng Liu, and Xiaofang Zhou.\n2019.",
+                "venue": "",
+                "url": null
+            }
+        },
+        {
+            "55": {
+                "title": "Adversarial Oracular Seq2seq Learning for\nSequential Recommendation. In Proceedings of the\nTwenty-Ninth International Joint Conference on Artificial Intelligence,\nIJCAI-20. International Joint Conferences on\nArtificial Intelligence Organization, 1905–1911.",
+                "author": "Pengyu Zhao, Tianxiao\nShui, Yuanxing Zhang, Kecheng Xiao,\nand Kaigui Bian. 2020.",
+                "venue": "",
+                "url": null
+            }
+        }
+    ],
+    "url": "http://arxiv.org/html/2409.17730v1",
+    "Chart": [
+        "1(a)",
+        "1(b)",
+        "2",
+        "3",
+        "4(a)",
+        "4(b)",
+        "5"
+    ],
+    "extract_figure_info": {
+        "1(a)": {
+            "4.2.1": [
+                "Figure 1 demonstrates performance for different temperature values.",
+                "A low-temperature setting is effectively equivalent to greedy decoding.",
+                "As the temperature increases, model performance degrades.",
+                "This degradation occurs because sampling at higher temperatures introduces a greater degree of randomness into the prediction process.",
+                "Instead of prioritizing the most probable item, the model selects items with lower confidence levels at each step, leading to a decline in performance metrics.",
+                "Despite this drawback, sampling with high enough temperatures can enhance the diversity recommendations and plays an important role in multi-sequence aggregation strategies."
+            ],
+            "4.2.2": [
+                "The observation that beam search, despite its efficiency in NLP tasks, does not outperform greedy decoding in the field of recommender systems is a less expected result.",
+                "Figure 1 illustrates that the optimal number of beams is one, which corresponds to greedy generation.",
+                "To explain this observation, we note that in text generation the goal is to produce plausible and coherent text.",
+                "Each step in the sequence is equally important, with the end of the sentence requiring as much accuracy and relevance as the beginning.",
+                "In the context of recommender systems, the situation is different.",
+                "Predicting the initial steps is inherently simpler while predicting subsequent steps is significantly more challenging due to an error accumulation.",
+                "In the process of choosing the optimal beam, beam search considers the probabilities of later items and makes less probable choices for the first steps.",
+                "While this approach might slightly improve the quality of later steps, early step errors lead to overall performance degradation.",
+                "With the greedy approach, on the contrary, the most probable items are chosen for the first steps, which leads to better results.",
+                "To confirm this explanation, we measure HitRate for each generation step separately in both greedy and beam search scenarios (Table 2 ).",
+                "In the first step, the difference is significant, with beam search severely degrading the quality due to choosing less probable items.",
+                "This gap diminishes in later steps, and towards the sequence’s end, beam search performs better.",
+                "[Comparison of different generation strategies]Comparison of different generation strategiesy"
+            ]
+        },
+        "1(b)": {
+            "4.2.1": [
+                "Figure 1 demonstrates performance for different temperature values.",
+                "A low-temperature setting is effectively equivalent to greedy decoding.",
+                "As the temperature increases, model performance degrades.",
+                "This degradation occurs because sampling at higher temperatures introduces a greater degree of randomness into the prediction process.",
+                "Instead of prioritizing the most probable item, the model selects items with lower confidence levels at each step, leading to a decline in performance metrics.",
+                "Despite this drawback, sampling with high enough temperatures can enhance the diversity recommendations and plays an important role in multi-sequence aggregation strategies."
+            ],
+            "4.2.2": [
+                "The observation that beam search, despite its efficiency in NLP tasks, does not outperform greedy decoding in the field of recommender systems is a less expected result.",
+                "Figure 1 illustrates that the optimal number of beams is one, which corresponds to greedy generation.",
+                "To explain this observation, we note that in text generation the goal is to produce plausible and coherent text.",
+                "Each step in the sequence is equally important, with the end of the sentence requiring as much accuracy and relevance as the beginning.",
+                "In the context of recommender systems, the situation is different.",
+                "Predicting the initial steps is inherently simpler while predicting subsequent steps is significantly more challenging due to an error accumulation.",
+                "In the process of choosing the optimal beam, beam search considers the probabilities of later items and makes less probable choices for the first steps.",
+                "While this approach might slightly improve the quality of later steps, early step errors lead to overall performance degradation.",
+                "With the greedy approach, on the contrary, the most probable items are chosen for the first steps, which leads to better results.",
+                "To confirm this explanation, we measure HitRate for each generation step separately in both greedy and beam search scenarios (Table 2 ).",
+                "In the first step, the difference is significant, with beam search severely degrading the quality due to choosing less probable items.",
+                "This gap diminishes in later steps, and towards the sequence’s end, beam search performs better.",
+                "[Comparison of different generation strategies]Comparison of different generation strategiesy"
+            ]
+        },
+        "2": {
+            "4.3.1": [
+                "When we use temperature sampling and reciprocal rank aggregation, there is an additional hyperparameter to tune - top-k (see section 3.2.3 ).",
+                "The best top-k value can depend on temperature.",
+                "So, we perform a grid search for top-k and temperature for reciprocal rank aggregation with 30 sequences on two datasets, MovieLens-20M and Yelp.",
+                "The results are shown in Figure 2 .",
+                "For low-temperature performance for different top-k values is the same.",
+                "With lower temperatures, only the most relevant items are generated, which makes the generated sequences more similar, and thus, aggregation of those sequences does not allow to to achieve competitive quality.",
+                "But for higher temperature values, dependence on top-k becomes significant.",
+                "With high top-k values (or without top-k sampling), the model generates more irrelevant items which leads to a decrease in quality.",
+                "We choose top-k=10 for all experiments with the Reciprocal Rank Aggregation strategy based on the grid search results.",
+                "[NDCG for different top-k and temperature values]NDCG for different top-k and temperature values"
+            ]
+        },
+        "3": {
+            "4.3.2": [
+                "When we aggregate multiple sequences, sampling with temperature turns from weakness to strength.",
+                "To take advantage of combining several predictions, we need to generate diverse enough sequences, thus, relatively high temperature values are desirable.",
+                "Figure 3 demonstrates NDCG@10 for different temperature values for proposed aggregation strategies on all datasets.",
+                "We chose 30 sequences for aggregation as a reasonable trade-off between quality and speed.",
+                "As shown in section 4.3.3 , taking more sequences won’t result in significant improvements.",
+                "For MovieLens-20M, Yelp, BeerAdvocate, and Steam, both aggregation strategies consistently outperform standard Top-K prediction for a wide range of temperature values.",
+                "There is not enough diversity for too low temperature, while for too high temperature, there is too much randomness, so proper tuning of this parameter is essential.",
+                "The Relevance Aggregation strategy shows better results than the Reciprocal Rank Aggregation on all datasets except for Gowalla.",
+                "[NDCG for different values of temperature]NDCG for different values of temperature"
+            ]
+        },
+        "4(a)": {
+            "4.3.3": [
+                "Figure 4 demonstrates NDCG@10 for different number of sequences to aggregate on MovieLens-20M and Yelp datasets.",
+                "The results for both aggregation strategies are very similar.",
+                "Metrics are constantly growing with the addition of sequences, but most of the improvement is achieved in the beginning.",
+                "This result is expected because aggregating multiple sequences acts are similar to the models’ ensemble.",
+                "Around 30 sequences, performance saturates and starts to grow slower, so we fixed this number of sequences for the other experiments.",
+                "Certainly, there is a trade-off between performance improvement and the additional computational cost of adding more sequences.",
+                "Aggregating too many sequences will not be practically useful.",
+                "[Comparative analysis of different multi-sequence aggregation strategies]Comparative analysis of different multi-sequence aggregation strategies"
+            ],
+            "4.3.4": [
+                "Generating multiple sequences with subsequent aggregation brings additional computation costs compared with the baseline Top-K prediction approach.",
+                "We report an inference time for the entire set of users on Movielens-20M and Yelp datasets in Table 3 .",
+                "The computational overhead of aggregation strategies for the entire test set with fixed GPU resources is significant.",
+                "However, in real-world systems, inference is highly parallelized by users.",
+                "Besides, multiple sequence generation could be performed in parallel for a single user, so the latency overhead is manageable and could be further reduced.",
+                "We analyzed the inference time per user based on the number of generated sequences (see Figure 4 ) and confirmed that the dependence is close to linear with a relatively slight slope.",
+                "The inference time for 30 sequences is only 1.5 times longer than the inference time for one sequence.",
+                "In addition, the inference time per user for 30 sequences is less than 50 ms, which demonstrates the efficiency of the proposed approach in terms of latency.",
+                "This paves the way for further refinement and potential deployment of multi-sequence aggregation strategies in industrial applications."
+            ]
+        },
+        "4(b)": {
+            "4.3.3": [
+                "Figure 4 demonstrates NDCG@10 for different number of sequences to aggregate on MovieLens-20M and Yelp datasets.",
+                "The results for both aggregation strategies are very similar.",
+                "Metrics are constantly growing with the addition of sequences, but most of the improvement is achieved in the beginning.",
+                "This result is expected because aggregating multiple sequences acts are similar to the models’ ensemble.",
+                "Around 30 sequences, performance saturates and starts to grow slower, so we fixed this number of sequences for the other experiments.",
+                "Certainly, there is a trade-off between performance improvement and the additional computational cost of adding more sequences.",
+                "Aggregating too many sequences will not be practically useful.",
+                "[Comparative analysis of different multi-sequence aggregation strategies]Comparative analysis of different multi-sequence aggregation strategies"
+            ],
+            "4.3.4": [
+                "Generating multiple sequences with subsequent aggregation brings additional computation costs compared with the baseline Top-K prediction approach.",
+                "We report an inference time for the entire set of users on Movielens-20M and Yelp datasets in Table 3 .",
+                "The computational overhead of aggregation strategies for the entire test set with fixed GPU resources is significant.",
+                "However, in real-world systems, inference is highly parallelized by users.",
+                "Besides, multiple sequence generation could be performed in parallel for a single user, so the latency overhead is manageable and could be further reduced.",
+                "We analyzed the inference time per user based on the number of generated sequences (see Figure 4 ) and confirmed that the dependence is close to linear with a relatively slight slope.",
+                "The inference time for 30 sequences is only 1.5 times longer than the inference time for one sequence.",
+                "In addition, the inference time per user for 30 sequences is less than 50 ms, which demonstrates the efficiency of the proposed approach in terms of latency.",
+                "This paves the way for further refinement and potential deployment of multi-sequence aggregation strategies in industrial applications."
+            ]
+        },
+        "5": {
+            "4.5": [
+                "To more thoroughly evaluate long-term predictions, we have inspected the performance for each item position in test sequences separately.",
+                "We consider only one item at a time from each user’s sequence in the test set as ground truth and compare it with our recommendation list.",
+                "Figure 5 shows how HitRate@10 (HR@10) depends on ground truth item position for MovieLens-20M and Yelp datasets.",
+                "When looking at longer time horizons, performance degrades very quickly.",
+                "However, degradation is less severe for recommendations made with the autoregressive generation strategies.",
+                "Curves for MovieLens-20M are much smoother as this dataset is much bigger.",
+                "The Top-K prediction strategy is better for the first positions, which is reasonable, as the model was directly trained to predict the next item in a sequence.",
+                "For later positions, generation strategies outperform the Top-K prediction strategy.",
+                "Our experimental evaluation confirms that autoregressive generation could be a valuable option for longer-term recommendations.",
+                "Interestingly, greedy decoding and multi-sequence aggregation perform similarly for later positions on MovieLens-20M.",
+                "The main difference is that aggregation is better for short-term predictions.",
+                "[Performance by ground truth item position]Performance by ground truth item position"
+            ]
+        }
+    },
+    "extract_table_info": {
+        "1": {
+            "4.1.1": [
+                "We conduct experiments on six datasets collected from real-world platforms.",
+                "The datasets vary significantly in domains, sparsity, and types of feedback: MovieLens-20M (ML-20M) (Harper and Konstan, 2015 ): This is a movie recommendation dataset, which is widely used for benchmarking sequential recommenders (Wu et al., 2021 ; Cho et al., 2020 ; Zhao et al., 2020 ; Li et al., 2021 ; Fischer et al., 2020 ).",
+                "In this work, ML-20M is the dataset with the largest number of user-item interactions after preprocessing.",
+                "Yelp (Asghar, 2016 ): This is a business reviews dataset and is another popular benchmark for sequential recommendations (Padungkiatwattana et al., 2022 ; Amjadi et al., 2021 ; Qiu et al., 2022 ), and is the sparsest dataset in the list.",
+                "Steam (Pathak et al., 2017 ): This is a dataset collected from Steam, a large online video game distribution platform.",
+                "Gowalla (Cho et al., 2011 ): The dataset from Gowalla – location-based social networking platform, where users share their locations by checking in.",
+                "Twitch-100k (Rappaz et al., 2021 ): This is a dataset of 100 thousand users consuming streaming content on Twitch.",
+                "BeerAdvocate (McAuley et al., 2012 ): This dataset consists of beer reviews from BeerAdvocate and has the highest average interaction length of all datasets.",
+                "As in previous publications (Tang and Wang, 2018 ; Kang and McAuley, 2018 ; Sun et al., 2019 ), the presence of a review or rating is considered implicit feedback.",
+                "For testing a model’s ability to make long-term recommendations, it’s essential to use datasets with a long enough history of interactions for each user.",
+                "We filter out users with fewer than 20 interaction records for these purposes.",
+                "Following common practice (Zhang et al., 2019 ; Rendle et al., 2010 ), we also discard unpopular items with less than five interactions.",
+                "The final statistics of datasets are summarized in Table 1 ."
+            ]
+        },
+        "2": {
+            "4.2.2": [
+                "The observation that beam search, despite its efficiency in NLP tasks, does not outperform greedy decoding in the field of recommender systems is a less expected result.",
+                "Figure 1 illustrates that the optimal number of beams is one, which corresponds to greedy generation.",
+                "To explain this observation, we note that in text generation the goal is to produce plausible and coherent text.",
+                "Each step in the sequence is equally important, with the end of the sentence requiring as much accuracy and relevance as the beginning.",
+                "In the context of recommender systems, the situation is different.",
+                "Predicting the initial steps is inherently simpler while predicting subsequent steps is significantly more challenging due to an error accumulation.",
+                "In the process of choosing the optimal beam, beam search considers the probabilities of later items and makes less probable choices for the first steps.",
+                "While this approach might slightly improve the quality of later steps, early step errors lead to overall performance degradation.",
+                "With the greedy approach, on the contrary, the most probable items are chosen for the first steps, which leads to better results.",
+                "To confirm this explanation, we measure HitRate for each generation step separately in both greedy and beam search scenarios (Table 2 ).",
+                "In the first step, the difference is significant, with beam search severely degrading the quality due to choosing less probable items.",
+                "This gap diminishes in later steps, and towards the sequence’s end, beam search performs better.",
+                "[Comparison of different generation strategies]Comparison of different generation strategiesy"
+            ]
+        },
+        "3": {
+            "4.3.4": [
+                "Generating multiple sequences with subsequent aggregation brings additional computation costs compared with the baseline Top-K prediction approach.",
+                "We report an inference time for the entire set of users on Movielens-20M and Yelp datasets in Table 3 .",
+                "The computational overhead of aggregation strategies for the entire test set with fixed GPU resources is significant.",
+                "However, in real-world systems, inference is highly parallelized by users.",
+                "Besides, multiple sequence generation could be performed in parallel for a single user, so the latency overhead is manageable and could be further reduced.",
+                "We analyzed the inference time per user based on the number of generated sequences (see Figure 4 ) and confirmed that the dependence is close to linear with a relatively slight slope.",
+                "The inference time for 30 sequences is only 1.5 times longer than the inference time for one sequence.",
+                "In addition, the inference time per user for 30 sequences is less than 50 ms, which demonstrates the efficiency of the proposed approach in terms of latency.",
+                "This paves the way for further refinement and potential deployment of multi-sequence aggregation strategies in industrial applications."
+            ]
+        },
+        "4": {
+            "4.4": [
+                "Table 4 summarizes the main results of experiments on all datasets.",
+                "We compare the baseline autoregressive generation strategy (greedy decoding) with the two proposed multi-sequence aggregation strategies (Reciprocal Rank Aggregation and Relevance Aggregation) and the baselines from section 4.1.4 .",
+                "We don’t include beam search and temperature sampling in the final comparison because optimal parameters for these strategies correspond to greedy decoding (number of beams equals one and the lowest considered temperature); see section 4.2 .",
+                "For multi-sequence aggregation, 30 sequences and the best value of temperature for each dataset are used (for reciprocal rank aggregation and relevance aggregation respectively: 0.5 and 1.2 for Movielens-20M, 0.5 and 1.8 for Yelp, 0.3 and 1.0 for Steam, 0.8 and 1.6 for Gowalla, 0.4 and 5.0 for Twitch-100k, 0.5 and 2.0 for BeerAdvocate).",
+                "Generation with greedy decoding is comparable with the standard Top-K prediction strategy.",
+                "It is slightly better on some datasets (MovieLens-20M, Yelp, Steam) and a little worse on others (Gowalla, BeerAdvocate).",
+                "However, as shown in section 4.5 , it could be better at predicting later time steps.",
+                "With multi-sequence aggregation, it is possible to significantly outperform baselines on 4 of 6 datasets (MovieLens-20M, Yelp, BeerAdvocate, and Steam).",
+                "For Gowalla and Twitch-100k improvements are very small.",
+                "The relevance aggregation strategy is consistently better than reciprocal rank aggregation.",
+                "To summarize, we noted statistically significant improvement in quality metrics for the majority of considered datasets.",
+                "Thus, we confirmed that proposed generation strategies could be applied for datasets significantly varying in domains and sparsity.",
+                "In the next section, the influence on longer time horizons is investigated further."
+            ]
+        }
+    },
+    "image_result": {
+        "1(a)": {
+            "4.2.1": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                ]
+            },
+            "4.2.2": {
+                "related_sentences_ids": [
+                    1,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "1(b)": {
+            "4.2.1": {
+                "related_sentences_ids": [
+                    1
+                ]
+            },
+            "4.2.2": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "2": {
+            "4.3.1": {
+                "related_sentences_ids": [
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ]
+            }
+        },
+        "3": {
+            "4.3.2": {
+                "related_sentences_ids": [
+                    2,
+                    3,
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "4(a)": {
+            "4.3.3": {
+                "related_sentences_ids": [
+                    0,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            },
+            "4.3.4": {}
+        },
+        "4(b)": {
+            "4.3.3": {
+                "related_sentences_ids": [
+                    4,
+                    5,
+                    6
+                ]
+            },
+            "4.3.4": {
+                "related_sentences_ids": [
+                    5,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "5": {
+            "4.5": {
+                "related_sentences_ids": [
+                    0,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                ]
+            }
+        }
+    },
+    "table_result": {
+        "1": {
+            "4.1.1": {
+                "related_sentences_ids": [
+                    11,
+                    12
+                ]
+            }
+        },
+        "2": {
+            "4.2.2": {
+                "related_sentences_ids": [
+                    9,
+                    10,
+                    11
+                ]
+            }
+        },
+        "3": {
+            "4.3.4": {
+                "related_sentences_ids": [
+                    1,
+                    2,
+                    6,
+                    7,
+                    8
+                ]
+            }
+        },
+        "4": {
+            "4.4": {
+                "related_sentences_ids": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12
+                ]
+            }
+        }
+    }
+}
