@@ -1,5 +1,11 @@
 import os
 import json
+import ssl
+import certifi
+from openai import OpenAI
+import time
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from tqdm import tqdm
 
 def load_text(file_path: str) -> str:
     with open(file_path, "r", encoding="utf-8") as f:
@@ -233,16 +239,11 @@ Ontology:
 """
     return prompt
 
-import os
-import ssl
-import certifi
+
 # Point Python SSL to certifi's CA bundle
 os.environ["SSL_CERT_FILE"] = certifi.where()
 ssl._create_default_https_context = ssl.create_default_context(cafile=certifi.where())
 
-from openai import OpenAI
-import time
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
 OPENAI_KEY = "..."
 HUGGING_FACE_TOKEN =  '...'
@@ -353,7 +354,6 @@ def claim_to_sparql(claim, ontology, model, model_name, prompt_type, tokenizer=N
         return call_local_llm(messages, model, tokenizer)
     
     
-from tqdm import tqdm
 
 models=[
        'gpt-4.1-mini',  
