@@ -2,26 +2,26 @@
 
 This repository contains code, data organization, and model outputs for automated evidence-based verification of scientific claims.
 
-The project studies how scientific claims can be represented semantically and checked automatically against the evidence provided in scientific papers. The central idea is to model evidence as an ontology / knowledge graph and to use language models to translate natural-language scientific claims into executable SPARQL `ASK` queries. The generated queries are then evaluated against the knowledge graph to determine whether each claim is supported by the evidence.
+The project studies how scientific claims can be represented semantically and checked automatically against the evidence provided in scientific papers. The central idea is to model evidence as an ontology-based evidence graph and to use language models to translate natural-language scientific claims into executable SPARQL `ASK` queries. The generated queries are then evaluated against the evidence graph to determine whether each claim is supported by the evidence.
 
 ## Method Overview
 
 The workflow combines manual knowledge engineering with LLM-based semantic query generation:
 
-1. Scientific evidence from papers is represented as an ontology / knowledge graph.
+1. Scientific evidence from papers is represented as an evidence graph.
 2. A natural-language claim and its corresponding ontology are provided to an LLM.
 3. The LLM generates a SPARQL `ASK` query intended to verify the claim.
 4. The generated query is executed against the ontology using `rdflib`.
 5. The execution result is compared with the original claim label.
 6. The generated query is also compared with a manually written ground-truth SPARQL query.
 
-In this setup, the knowledge graph represents the evidence, while the SPARQL `ASK` query represents the claim in a computationally testable form.
+In this setup, the evidence graph represents the evidence, while the SPARQL `ASK` query represents the claim in a computationally testable form.
 
 ## Dataset
 
 The project uses samples from the **SciVer** benchmark. SciVer was selected because its samples are expert-annotated, making it suitable for a high-quality evaluation of claim verification over scientific evidence.
 
-From the original SciVer data, 127 samples were selected. Each selected sample corresponds to an image of a scientific table. For every selected sample, a knowledge graph was manually created using Protege, and a reference SPARQL `ASK` query was manually written and tested in GraphDB.
+From the original SciVer data, 127 samples were selected to create **SciVerSPARQL**, a curated subset for SPARQL-based scientific claim verification. Each sample corresponds to an image of a scientific table and includes a manually constructed ontology / evidence graph created with Protege, together with a manually written reference SPARQL `ASK` query tested in GraphDB.
 The source benchmark can be accessed via the [SciVer dataset on Hugging Face](https://huggingface.co/datasets/chengyewang/SciVer) and the [SciVer GitHub repository](https://github.com/QDRhhhh/SciVer).
 
 ## Sample Structure
@@ -45,7 +45,7 @@ Each sample folder contains:
 - The table image used as evidence, for example `2409.00700v1-Table1-1.png`.
 - The claim metadata extracted from `testset.json` or `valset.json`, saved as `claim.json`.
 - The extracted table information in JSON / HTML-like format, for example `2409.00700v1-Table1.json`.
-- The manually constructed ontology / knowledge graph in Turtle format, for example `2409_00700v1.ttl`.
+- The manually constructed ontology / evidence graph in Turtle format, for example `2409_00700v1.ttl`.
 - The manually written ground-truth SPARQL `ASK` query, for example `10-2409.00700v1.txt`.
 
 ## LLM Query Generation
@@ -111,7 +111,7 @@ The following similarity metrics are used:
 - chrF
 - BLEU
 
-These metrics help evaluate how close each generated query is to the reference query, while execution-based metrics show whether the query actually works against the knowledge graph.
+These metrics help evaluate how close each generated query is to the reference query, while execution-based metrics show whether the query actually works against the evidence graph.
 
 ## Repository Layout
 
@@ -139,4 +139,4 @@ To run the LLM generation pipeline, configure the required OpenAI API key and Hu
 
 ## Research Contribution
 
-This repository provides a feasibility study for automated evidence-based scientific claim verification through semantic modeling. It shows how scientific-table evidence can be transformed into knowledge graphs and how LLMs can be evaluated on their ability to generate executable SPARQL `ASK` queries for validating claims against those graphs.
+This repository provides a feasibility study for automated evidence-based scientific claim verification through semantic modeling. It shows how scientific-table evidence can be transformed into evidence graphs and how LLMs can be evaluated on their ability to generate executable SPARQL `ASK` queries for validating claims against those graphs.
